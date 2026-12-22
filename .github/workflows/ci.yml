@@ -1,0 +1,29 @@
+name: StudyOS
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: studyos_test
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql+asyncpg://postgres:ci@localhost/studyos_test
+      POSTGRES_PASSWORD: ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: echo "JWT_SECRET_KEY=$(openssl rand -hex 48)" >> "$GITHUB_ENV"
+      - run: cd backend && uv sync --frozen --python 3.11 && ./check.sh
+      - run: cd frontend && npm ci && npm run build && npx playwright install --with-deps chromium && npm test
+      - run: docker compose config --quiet && docker compose build

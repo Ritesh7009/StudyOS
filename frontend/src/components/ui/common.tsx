@@ -1,0 +1,139 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import { X, Sun, Moon, RefreshCw } from "lucide-react";
+import { useRef, useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { Button } from "./button";
+export function Logo() {
+  return (
+    <div className="logo">
+      <img src="/logo.svg" alt="" width="34" />
+      StudyOS
+    </div>
+  );
+}
+export function Icon({
+  title,
+  onClick,
+  children,
+  disabled = false,
+}: {
+  title: string;
+  onClick: () => void;
+  children: ReactNode;
+  disabled?: boolean;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      className="icon"
+      title={title}
+      aria-label={title}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {children}
+    </Button>
+  );
+}
+function subscribe(fn: () => void) {
+  window.addEventListener("studyos:theme", fn);
+  return () => window.removeEventListener("studyos:theme", fn);
+}
+export function toggleTheme() {
+  localStorage.theme = document.documentElement.classList.toggle("light")
+    ? "light"
+    : "dark";
+  window.dispatchEvent(new Event("studyos:theme"));
+}
+export function Theme() {
+  const light = useSyncExternalStore(subscribe, () =>
+    document.documentElement.classList.contains("light"),
+  );
+  return (
+    <Icon title="Toggle theme" onClick={toggleTheme}>
+      {light ? <Moon /> : <Sun />}
+    </Icon>
+  );
+}
+export function Modal({
+  title,
+  close,
+  children,
+}: {
+  title: string;
+  close: () => void;
+  children: ReactNode;
+}) {
+  const dirty = useRef(false);
+  const check = [
+    "New lesson",
+    "Lesson properties",
+    "Course settings",
+    "Create course",
+    "New module",
+    "Rename module",
+  ].includes(title);
+  useEffect(() => {
+    function warn(e: BeforeUnloadEvent) {
+      if (dirty.current) e.preventDefault();
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+  function dismiss() {
+    if (!dirty.current || confirm("Discard your unsaved changes?")) close();
+  }
+  return (
+    <Dialog.Root open onOpenChange={(v) => !v && dismiss()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="overlay" />
+        <Dialog.Content
+          onChangeCapture={() => {
+            if (check) dirty.current = true;
+          }}
+          className="modal stack"
+          aria-describedby={undefined}
+        >
+          <div className="row">
+            <Dialog.Title>{title}</Dialog.Title>
+            <span className="grow" />
+            <Icon title="Close" onClick={dismiss}>
+              <X />
+            </Icon>
+          </div>
+          {children}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+export function Loading({ error }: { error?: Error | null }) {
+  return error ? (
+    <div className="card stack" role="alert">
+      {error.message}
+      <Button onClick={() => location.reload()}>
+        <RefreshCw />
+        Retry
+      </Button>
+    </div>
+  ) : (
+    <div className="skeleton" aria-label="Loading" role="status" />
+  );
+}
+export function values(form: HTMLFormElement) {
+  return Object.fromEntries(new FormData(form)) as Record<string, string>;
+}
+export function time(n: number) {
+  return [
+    Math.floor(n / 3600) || null,
+    Math.floor((n % 3600) / 60),
+    Math.floor(n % 60),
+  ]
+    .filter((i) => i !== null)
+    .map((i) => String(i).padStart(2, "0"))
+    .join(":");
+}
+export function mins(seconds: number) {
+  const n = Math.ceil(seconds / 60);
+  return n > 59 ? Math.floor(n / 60) + "h " + (n % 60) + "m" : n + " min";
+}

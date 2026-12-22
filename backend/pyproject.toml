@@ -1,0 +1,13 @@
+[project]
+name="studyos"
+version="1.0.0"
+requires-python=">=3.11"
+dependencies=["fastapi>=0.115","uvicorn[standard]","sqlalchemy[asyncio]>=2.0","asyncpg","alembic","httpx","pyjwt","argon2-cffi","pydantic-settings","email-validator","isodate","slowapi"]
+
+[dependency-groups]
+dev=["pytest","pytest-asyncio","ruff"]
+
+[tool.pytest.ini_options]
+asyncio_mode="auto"
+pythonpath=["."]
+asyncio_default_fixture_loop_scope="function"

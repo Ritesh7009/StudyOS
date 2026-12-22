@@ -1,0 +1,91 @@
+.home {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(270px, 30%);
+  gap: 34px;
+}
+.banner {
+  padding: 30px;
+  align-items: flex-start;
+  border-radius: 12px;
+  background:
+    linear-gradient(90deg, #0d1631f0, #0c153876),
+    url(/alpine.webp) center 44% / cover;
+  color: white;
+  justify-content: center;
+  min-height: 216px;
+}
+.banner p,
+.banner small {
+  color: #e3e7fc;
+}
+.banner h2 {
+  font-size: 26px;
+}
+.banner > .row {
+  width: 100%;
+}
+.banner progress {
+  background: #ffffff42;
+}
+.roadmap {
+  border-left: 1px solid var(--accent);
+  margin-left: 18px;
+}
+.roadmap b {
+  margin-left: -20px;
+  background: var(--accent);
+  color: var(--on);
+  border-radius: 50%;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+}
+.roadmap li {
+  padding: 6px 0;
+}
+.calendar,
+.heat {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.calendar > div {
+  border: 1px solid var(--line);
+  padding: 7px;
+  min-height: 70px;
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+}
+.heat {
+  grid-template-columns: repeat(21, 1fr);
+  max-width: 540px;
+}
+.heat span {
+  aspect-ratio: 1;
+  border-radius: 3px;
+}
+@media (max-width: 1060px) {
+  .home {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 540px) {
+  .banner {
+    padding: 18px;
+  }
+  .calendar > div {
+    font-size: 12px;
+    padding: 3px;
+  }
+  .calendar button {
+    font-size: 0;
+  }
+  .calendar button:before {
+    content: "●";
+    font-size: 14px;
+  }
+  .modal {
+    overflow-wrap: anywhere;
+  }
+}
