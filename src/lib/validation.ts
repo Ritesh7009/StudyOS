@@ -49,6 +49,8 @@ export function validateMcqOptions(rawLines: string): {
   const options: string[] = [];
   for (const line of rawLines.split("\n")) {
     const trimmed = line.trim();
+    if (!trimmed && rawLines.length) return { options, error: "Remove blank options." };
+    if (trimmed.length > 500) return { options, error: "Limit each option to 500 characters." };
     if (!trimmed) continue;
     const key = trimmed.toLowerCase();
     if (seen.has(key)) {

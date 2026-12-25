@@ -27,7 +27,7 @@ import { manageResourceCollection } from "../../services/firestoreApi";
 import { confirmDialog } from "../../stores/confirm";
 import { validateSafeUrl } from "../../lib/validation";
 import { Button } from "../../components/ui/button";
-import { Icon, Loading, Modal, values } from "../../components/ui/common";
+import { Icon, Modal, values } from "../../components/ui/common";
 import { ListPageSkeleton } from "../../components/ui/Skeletons";
 import ActionMenu from "../../components/ui/ActionMenu";
 import {
@@ -563,7 +563,7 @@ export default function Resources({ lesson }: { lesson?: string }) {
       )}
 
       {!items ? (
-        <ListPageSkeleton error={error} />
+        <ListPageSkeleton kind="resources" section error={error} />
       ) : !items.length ? (
         <p>No matching resources. Save a link to keep it close at hand.</p>
       ) : (
@@ -750,7 +750,7 @@ export function Bookmarks() {
     <>
       <h1>Bookmarks</h1>
       {!data ? (
-        <Loading error={error} />
+        <ListPageSkeleton section kind="bookmarks" error={error} />
       ) : !data.length ? (
         <p>Bookmark a lesson from the learning workspace to revisit it here.</p>
       ) : (

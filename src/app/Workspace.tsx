@@ -4,6 +4,7 @@ import {
   Route,
   useNavigate,
   useMatch,
+  useLocation,
   Navigate,
 } from "react-router-dom";
 import {
@@ -21,7 +22,12 @@ import {
   ArrowRight,
 } from "lucide-react";
 import Shell, { nav } from "../components/layout/Shell";
-import { Modal, Loading, resolveLightTheme, toggleTheme } from "../components/ui/common";
+import {
+  Modal,
+  Loading,
+  resolveLightTheme,
+  toggleTheme,
+} from "../components/ui/common";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
 import { open, close, useDialog } from "../stores/dialog";
 import { CourseForm, LessonForm, ModuleForm } from "../features/courses/Forms";
@@ -139,7 +145,10 @@ function Palette({ create }: { create: boolean }) {
     if (recent.data?.[0]?.lastLessonId)
       actions.unshift([
         "Continue learning",
-        "/courses/" + recent.data[0].id + "/learn/" + recent.data[0].lastLessonId,
+        "/courses/" +
+          recent.data[0].id +
+          "/learn/" +
+          recent.data[0].lastLessonId,
       ]);
   }
   function run(path: string) {
@@ -151,7 +160,8 @@ function Palette({ create }: { create: boolean }) {
   }
   const grouped = (data || []).reduce<Record<string, SearchHit[]>>(
     (acc, item) => {
-      const k = GROUP_LABELS[(item.kind || "").toLowerCase()] || item.kind || "Other";
+      const k =
+        GROUP_LABELS[(item.kind || "").toLowerCase()] || item.kind || "Other";
       (acc[k] ||= []).push(item);
       return acc;
     },
@@ -176,7 +186,8 @@ function Palette({ create }: { create: boolean }) {
             aria-label="Search workspace"
             onKeyDown={(e) => {
               if (e.key === "ArrowDown" || e.key === "Enter") {
-                const container = e.currentTarget.closest(".input")?.nextElementSibling;
+                const container =
+                  e.currentTarget.closest(".input")?.nextElementSibling;
                 const first = container?.querySelector("button");
                 if (e.key === "Enter") first?.click();
                 else first?.focus();
@@ -233,11 +244,7 @@ function Palette({ create }: { create: boolean }) {
               </div>
             )}
             {filteredActions.map(([label, path]) => (
-              <button
-                key={path}
-                className="cmd-item"
-                onClick={() => run(path)}
-              >
+              <button key={path} className="cmd-item" onClick={() => run(path)}>
                 {actionIcon(path)}
                 <span className="truncate grow">{label}</span>
               </button>
@@ -254,6 +261,19 @@ function Palette({ create }: { create: boolean }) {
   );
 }
 
+function StudioLink() {
+  const { mode, ctx } = useDialog();
+  const nav = useNavigate();
+  useEffect(() => {
+    const query = new URLSearchParams({ method: mode });
+    if (ctx.course) query.set("course", ctx.course.id);
+    if (ctx.module) query.set("module", ctx.module.id);
+    close();
+    nav("/courses/import?" + query);
+  }, [mode, ctx, nav]);
+  return null;
+}
+
 function Dialogs() {
   const mode = useDialog((s) => s.mode);
   const hasCourse = useDialog((s) => Boolean(s.ctx.course));
@@ -262,7 +282,7 @@ function Dialogs() {
     case "search":
       return <Palette create={mode === "create"} />;
     case "course":
-      return hasCourse ? <CourseForm /> : <Import />;
+      return hasCourse ? <CourseForm /> : <Import scratch />;
     case "lesson":
       return <LessonForm />;
     case "module":
@@ -270,7 +290,7 @@ function Dialogs() {
     case "playlist":
     case "video":
     case "multi":
-      return <Import />;
+      return <StudioLink />;
     case "path":
       return <PathForm close={close} />;
     case "note":
@@ -280,11 +300,44 @@ function Dialogs() {
   }
 }
 
+import {
+  DashboardSkeleton,
+  CoursesSkeleton,
+  BuilderSkeleton,
+  LearnSkeleton,
+  NotesSkeleton,
+  AnalyticsSkeleton,
+  ListPageSkeleton,
+  ImportStudioSkeleton,
+} from "../components/ui/Skeletons";
+
+function RouteSkeleton() {
+  const path = useLocation().pathname;
+  if (path === "/") return <DashboardSkeleton />;
+  if (path === "/courses") return <CoursesSkeleton />;
+  if (path === "/courses/import") return <ImportStudioSkeleton />;
+  if (path.startsWith("/courses/")) return <BuilderSkeleton />;
+  if (path === "/notes") return <NotesSkeleton />;
+  if (path === "/analytics") return <AnalyticsSkeleton />;
+  const kinds = [
+    "planner",
+    "revision",
+    "practice",
+    "resources",
+    "bookmarks",
+    "paths",
+    "settings",
+    "help",
+  ] as const;
+  return <ListPageSkeleton kind={kinds.find((k) => path === "/" + k)} />;
+}
+
 export default function Workspace() {
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
-        !useDialog.getState().mode && !document.querySelector('[role="dialog"], [role="menu"]') &&
+        !useDialog.getState().mode &&
+        !document.querySelector('[role="dialog"], [role="menu"]') &&
         (e.ctrlKey || e.metaKey) &&
         e.key.toLowerCase() === "k"
       ) {
@@ -294,7 +347,10 @@ export default function Workspace() {
     }
     function onStorage(e: StorageEvent) {
       if (e.key === "theme") {
-        document.documentElement.classList.toggle("light", resolveLightTheme(e.newValue));
+        document.documentElement.classList.toggle(
+          "light",
+          resolveLightTheme(e.newValue),
+        );
         window.dispatchEvent(new Event("studyos:theme"));
       }
     }
@@ -305,6 +361,7 @@ export default function Workspace() {
       window.removeEventListener("storage", onStorage);
     };
   }, []);
+  const studio = useMatch("/courses/import");
   const learning = useMatch("/courses/:id/learn/:lid");
   return (
     <>
@@ -312,15 +369,19 @@ export default function Workspace() {
       <Suspense fallback={<Loading />}>
         <Dialogs />
       </Suspense>
-      {learning ? (
-        <Suspense fallback={<Loading />}>
+      {studio ? (
+        <Suspense fallback={<ImportStudioSkeleton />}>
+          <Import key={location.search} />
+        </Suspense>
+      ) : learning ? (
+        <Suspense fallback={<LearnSkeleton />}>
           <Routes>
             <Route path="/courses/:id/learn/:lid" element={<Learn />} />
           </Routes>
         </Suspense>
       ) : (
         <Shell command={open}>
-          <Suspense fallback={<Loading />}>
+          <Suspense fallback={<RouteSkeleton />}>
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/courses" element={<List />} />

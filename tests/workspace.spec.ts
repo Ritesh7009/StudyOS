@@ -22,6 +22,17 @@ test.beforeEach(async ({ page }) => {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.route("**/*", async (route) => {
     const u = new URL(route.request().url());
+    if (
+      process.env.TEST_PLAYER === "1" &&
+      test.info().title.startsWith("Live iframe") &&
+      u.protocol === "https:" &&
+      /(^|\.)(youtube\.com|ytimg\.com|googlevideo\.com|gstatic\.com|ggpht\.com|youtubei\.googleapis\.com)$/.test(
+        u.hostname,
+      )
+    )
+      return route.continue();
+    if (u.hostname === "apis.google.com" && process.env.TEST_GAPI === "1")
+      return route.continue();
     if (u.hostname === "127.0.0.1") return route.continue();
     if (u.href === "https://www.youtube.com/iframe_api")
       return route.fulfill({
@@ -53,6 +64,11 @@ test("sign in, empty library, create and edit curriculum", async ({ page }) => {
   await expect(page.getByText("No courses yet")).toBeVisible();
   await button(page, "New course").click();
   await dialog(page).locator("[name=title]").fill("Manual course");
+  await page.keyboard.press("Escape");
+  await button(page, "Keep editing").click();
+  await expect(dialog(page).locator("[name=title]")).toHaveValue(
+    "Manual course",
+  );
   await save(page, "Create course");
   await save(page, "Edit curriculum");
   await button(page, "Add module").click();
@@ -67,14 +83,20 @@ test("sign in, empty library, create and edit curriculum", async ({ page }) => {
   const builder = page.url();
   await button(page, "Course settings").click();
   await dialog(page).locator("[name=title]").fill("Edited course");
+  await button(page, "Close").click();
+  await button(page, "Keep editing").click();
   await save(page, "Save changes");
   await button(page, "Actions for module Basics").click();
   await page.getByRole("menuitem", { name: "Edit module" }).click();
   await dialog(page).locator("[name=title]").fill("Edited module");
+  await button(page, "Close").click();
+  await button(page, "Keep editing").click();
   await save(page, "Save module");
   await button(page, "Actions for lesson Manual lesson").click();
   await page.getByRole("menuitem", { name: "Edit lesson" }).click();
   await dialog(page).locator("[name=title]").fill("Edited lesson");
+  await button(page, "Close").click();
+  await button(page, "Keep editing").click();
   await save(page, "Save lesson");
   await expect(button(page, "Actions for lesson Edited lesson")).toBeVisible();
   await page.getByRole("link", { name: "Preview course" }).click();
@@ -105,6 +127,8 @@ test("authenticated playlist preview, player checkpoint, notes autosave and resu
     .getByLabel("YouTube playlist URL", { exact: true })
     .fill("https://www.youtube.com/playlist?list=PL1234567890");
   await button(page, "Preview playlist").click();
+  await button(page, "Next").click();
+  await button(page, "Next").click();
   await button(page, "Create course (2 lessons)").click();
   await save(page, "Start learning");
   await page
@@ -279,7 +303,9 @@ test("route sweep and responsive widths", async ({ page }) => {
     await expect(page.getByRole("alert")).toHaveCount(0);
     if (path === "/bookmarks")
       await expect(page.getByText(/Bookmark a lesson/)).toBeVisible();
-    for (const width of [360, 768, 1440]) {
+    for (const width of [
+      320, 360, 375, 390, 430, 768, 1024, 1280, 1440, 1920,
+    ]) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(() => document.fonts.ready);
       expect
@@ -396,4 +422,349 @@ test("resource validation, filter selection, cancellation and bulk deletion", as
   await button(page, "Delete selected").click();
   await save(page, "Delete resources");
   await expect(page.getByText(/No matching resources/)).toBeVisible();
+});
+
+test("explicit quiz answer, dirty form cancellation, editing and validation", async ({
+  page,
+}) => {
+  await login(page);
+  await page.goto("/practice");
+  await button(page, "Add practice").click();
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  await button(page, "Add practice").click();
+  await dialog(page).locator("[name=kind]").selectOption("Multiple choice");
+  const title = dialog(page).locator("[name=title]");
+  await title.fill("Choose the second option");
+  const options = dialog(page).locator("[name=options_raw]");
+  await options.fill("First\nSecond");
+  const answer = dialog(page).locator("[name=correct_answer]");
+  await expect(answer).toHaveValue("");
+  await expect(button(page, "Save practice item")).toBeDisabled();
+  await answer.selectOption("Second");
+  await options.fill("First\nFirst");
+  await expect(answer).toHaveValue("");
+  await expect(button(page, "Save practice item")).toBeDisabled();
+  await options.fill("First\nSecond");
+  await answer.selectOption("Second");
+  await page.keyboard.press("Escape");
+  await button(page, "Keep editing").click();
+  await expect(title).toHaveValue("Choose the second option");
+  await save(page, "Save practice item");
+  await button(page, "Edit practice").click();
+  await expect(answer).toHaveValue("Second");
+  await options.fill("Second\nThird");
+  await expect(answer).toHaveValue("Second");
+  await button(page, "Close").click();
+  await button(page, "Discard changes").click();
+  await expect(dialog(page)).toHaveCount(0);
+  await page.goto("/planner");
+  await expect(page.getByText("0 of 60 minutes scheduled")).toBeVisible();
+  await button(page, "New task").click();
+  await page.getByLabel("Task title").fill("Draft");
+  await button(page, "Close").click();
+  await button(page, "Keep editing").click();
+  await page.getByLabel("Task title").fill("");
+  await button(page, "Close").click();
+  await expect(dialog(page)).toHaveCount(0);
+});
+
+const widths = [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920];
+async function checkLayout(page: Page, name: string) {
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 850 });
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+    });
+    const over = await page.evaluate(() =>
+      [
+        document.documentElement,
+        ...document.querySelectorAll(
+          ".studio-main,.lesson,.study-pane,.page,.modal",
+        ),
+      ]
+        .map((el) => [el.className, el.scrollWidth - el.clientWidth])
+        .filter(([, d]) => Number(d) > 2),
+    );
+    expect.soft(over, name + " @ " + width).toEqual([]);
+    if ([375, 1440].includes(width))
+      await page.screenshot({
+        path: test.info().outputPath(name + "-" + width + ".png"),
+      });
+  }
+}
+test("large playlist subset, module splits, library layouts and study panels", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  const user = await login(page);
+  await page.setViewportSize({ width: 375, height: 850 });
+  await page.getByRole("link", { name: "Import course" }).click();
+  await page.getByRole("button", { name: /YouTube playlist/ }).click();
+  await page
+    .getByLabel("YouTube playlist URL", { exact: true })
+    .fill("https://www.youtube.com/playlist?list=PLcurrioLarge01");
+  await button(page, "Preview playlist").click();
+  await expect(page.locator("footer")).toContainText("120 selected");
+  await checkLayout(page, "select");
+  await page.setViewportSize({ width: 375, height: 850 });
+  await button(page, "Deselect all").click();
+  await page.getByLabel("Range end").fill("9");
+  await button(page, "Check").click();
+  await button(page, "Next").click();
+  await button(page, "Divide into multiple modules").click();
+  await page.getByLabel("Number of modules").fill("4");
+  await button(page, "Equal modules").click();
+  await page.getByLabel("Module 1 title").fill("Foundations");
+  await checkLayout(page, "organize");
+  await page.setViewportSize({ width: 375, height: 850 });
+  await button(page, "Next").click();
+  await expect(page.getByText(/4 modules · 9 lessons/)).toBeVisible();
+  await button(page, "Back").click();
+  await expect(page.getByLabel("Module 1 title")).toHaveValue("Foundations");
+  await button(page, "Next").click();
+  await button(page, "Create course (9 lessons)").click();
+  await save(page, "Edit curriculum");
+  await expect(page.locator(".module")).toHaveCount(4);
+  const root = store.doc("users/" + user.uid);
+  const course = (await root.collection("courses").get()).docs[0];
+  expect(course.data().playlistThumbnail).toContain("i.ytimg.com");
+  expect((await course.ref.collection("lessons").get()).size).toBe(9);
+  await checkLayout(page, "builder");
+  await button(page, "Move module down").click();
+  await expect(button(page, "Undo order")).toBeEnabled();
+  await button(page, "Undo order").click();
+  await expect(button(page, "Redo order")).toBeEnabled();
+  await page.goto("/courses");
+  await button(page, "Grid view").click();
+  await expect(page.locator(".course-card")).toBeVisible();
+  await checkLayout(page, "grid");
+  await button(page, "List view").click();
+  await checkLayout(page, "list");
+  await page.goto("/");
+  await expect(
+    page.getByRole("link", { name: "Start learning", exact: true }),
+  ).toBeVisible();
+  await checkLayout(page, "overview");
+  await page.getByRole("link", { name: "Start learning", exact: true }).click();
+  await expect(page.locator("[data-start]")).toBeVisible();
+  await checkLayout(page, "player");
+  const duration = page.locator(".lesson-nav-dur").first();
+  await expect(duration).toBeVisible();
+  expect(await duration.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe(
+    "nowrap",
+  );
+  await page.getByRole("tab", { name: "Notes" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "Practice" })).toBeFocused();
+  await page.keyboard.press("f");
+  await expect(page.locator(".outline")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(duration).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 740 });
+  await button(page, "Toggle outline").click();
+  await expect(duration).toBeVisible();
+  await page.getByLabel("Search lessons").fill("lecture 8");
+  await expect(page.locator(".lesson-nav-row")).toHaveCount(1);
+  await page.locator(".lesson-nav-row").click();
+  await expect(page.locator(".lesson h1")).toContainText("lecture 8");
+});
+
+test("templates, navigation, theme persistence and CSV import", async ({
+  page,
+}) => {
+  await login(page);
+  await page.goto("/paths");
+  await page.getByLabel("Roadmap template").selectOption({ label: "DevOps" });
+  await button(page, "Customize template").click();
+  await expect(dialog(page).locator("[name=title]")).toHaveValue("DevOps");
+  await save(page, "Save path");
+  await expect(
+    page.getByRole("heading", { name: "Linux and networking" }),
+  ).toBeVisible();
+  await page.keyboard.press("Control+k");
+  await dialog(page).getByText("Toggle light/dark theme").click();
+  await expect(page.locator("html")).toHaveClass(/light/);
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Linux and networking" }),
+  ).toBeVisible();
+  await expect(page.locator("html")).toHaveClass(/light/);
+  await page.keyboard.press("Control+k");
+  await dialog(page).getByText("Toggle light/dark theme").click();
+  await expect(page.locator("html")).not.toHaveClass(/light/);
+  await page.goto("/revision");
+  await button(page, "New deck").click();
+  await page.getByLabel("Deck title").fill("Test deck");
+  await save(page, "Save deck");
+  await page.locator("input[type=file]").setInputFiles({
+    name: "cards.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("Front,Back\nWhat?,Answer\nWhat?,Answer"),
+  });
+  await dialog(page).locator("select").selectOption({ label: "Test deck" });
+  await save(page, "Import cards");
+  await expect(page.getByText("What?", { exact: true })).toBeVisible();
+  await expect(page.getByText(/1 cards · 1 decks/)).toBeVisible();
+});
+
+if (process.env.TEST_GAPI === "1")
+  test("Google provider sign-in through Firebase Auth emulator persists on reload", async ({
+    page,
+  }) => {
+    await page.goto("/login");
+    const popup = page.waitForEvent("popup", { timeout: 10000 });
+    await button(page, "Continue with Google").click();
+    const idp = await popup;
+    // The emulator renders the account button before attaching the form listener.
+    await idp.waitForLoadState("load");
+    await expect(idp.locator(".provider-name").first()).toHaveText(/Google.com/i);
+    await idp.getByRole("button", { name: /Add new account/i }).click();
+    await idp
+      .locator("#email-input")
+      .first()
+      .fill("learner-" + crypto.randomUUID() + "@example.test");
+    await idp.locator("#sign-in").click();
+    await expect(page.getByRole("heading", { name: /Welcome,/ })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("heading", { name: /Welcome,/ })).toBeVisible();
+  });
+
+async function startDemo(page: Page) {
+  const user = await login(page);
+  await page.goto("/courses");
+  await button(page, "Import playlist").click();
+  await page
+    .getByLabel("YouTube playlist URL", { exact: true })
+    .fill("https://www.youtube.com/playlist?list=PLplayerDemo01");
+  await button(page, "Preview playlist").click();
+  await button(page, "Next").click();
+  await button(page, "Next").click();
+  await button(page, "Create course (1 lesson)").click();
+  await save(page, "Start learning");
+  await expect(button(page, "Start study timer")).toBeVisible();
+  return store.doc("users/" + user.uid);
+}
+
+test("timer pauses across reload, saves once and excludes breaks", async ({
+  page,
+}) => {
+  const root = await startDemo(page);
+  await page.clock.install();
+  await button(page, "Start study timer").click();
+  await page.clock.fastForward(4500);
+  await button(page, "Pause timer").click();
+  const paused = await page.getByRole("timer").innerText();
+  await page.reload();
+  await expect(button(page, "Resume timer")).toBeVisible();
+  await page.clock.fastForward(10000);
+  await expect(page.getByRole("timer")).toHaveText(paused);
+  await button(page, "Resume timer").click();
+  await page.clock.fastForward(2000);
+  await button(page, "Stop & save").click();
+  await expect(button(page, "Start break")).toBeVisible();
+  await page.getByLabel("Interval minutes").fill("1");
+  await button(page, "Start break").click();
+  await page.clock.fastForward(61000);
+  await expect(page.getByText("Break complete")).toBeVisible();
+  await button(page, "End break").click();
+  const sessions = await root.collection("sessions").get();
+  expect(sessions.size).toBe(1);
+  expect(sessions.docs[0].data().seconds).toBeGreaterThanOrEqual(6);
+  expect(sessions.docs[0].data().seconds).toBeLessThan(15);
+});
+
+if (process.env.TEST_PLAYER === "1")
+  test("Live iframe playback with a disposable emulator account", async ({
+    page,
+  }) => {
+    const root = await startDemo(page);
+    const player = page.locator(".player iframe");
+    await expect(player).toBeVisible({ timeout: 20000 });
+    const frame = page.frameLocator(".player iframe");
+    await frame
+      .getByRole("button", { name: "Play video", exact: true })
+      .click();
+    await expect
+      .poll(
+        () =>
+          frame
+            .locator("video")
+            .evaluate((video: HTMLVideoElement) =>
+              Math.floor(video.currentTime),
+            ),
+        { timeout: 20000 },
+      )
+      .toBeGreaterThan(3);
+    await player.click();
+    await expect
+      .poll(
+        async () =>
+          (await root.collection("progress").get()).docs[0]?.data().seconds,
+      )
+      .toBeGreaterThan(2);
+    await page.reload();
+    await expect(player).toHaveAttribute("src", /[?&]start=[1-9]/);
+  });
+
+test("phone navigation, focus return and abandoned manual imports", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await login(page);
+  const toggle = button(page, "Toggle sidebar");
+  await toggle.click();
+  const drawer = page.getByRole("complementary", {
+    name: "Primary navigation",
+  });
+  await expect(drawer.getByRole("link", { name: "Currio home" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(toggle).toBeFocused();
+  await toggle.click();
+  await drawer.getByRole("link", { name: "My Courses" }).click();
+  await expect(drawer).toBeHidden();
+  await button(page, "Import playlist").click();
+  await button(page, "Back").click();
+  await page.getByRole("button", { name: /Multiple playlists/ }).click();
+  await button(page, "Manual link entry").click();
+  await page.getByLabel("Lesson title").fill("Lesson draft");
+  await button(page, "Back").click();
+  await page.getByRole("button", { name: /Multiple playlists/ }).click();
+  await expect(page.getByLabel("Lesson title")).toHaveValue("Lesson draft");
+  await page.getByLabel("Lesson title").clear();
+  await page.locator(".studio header button").first().click();
+  await expect(page).toHaveURL(/\/courses$/);
+});
+
+test("phone coding drafts survive reload and reset only after confirmation", async ({
+  page,
+}) => {
+  const user = await login(page);
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto("/practice");
+  await button(page, "Add practice").click();
+  await dialog(page).locator("[name=kind]").selectOption("Coding exercise");
+  await dialog(page).locator("[name=title]").fill("Add numbers");
+  await dialog(page).locator("[name=starter_code]").fill("a = 1");
+  await save(page, "Save practice item");
+  const editor = page.getByLabel("Code editor for Add numbers");
+  await editor.fill("a = 3");
+  await expect(page.getByText("Draft on this device")).toBeVisible();
+  await page.reload();
+  await expect(editor).toHaveValue("a = 3");
+  await button(page, "Save draft").click();
+  await expect(page.getByText("Code draft saved")).toBeVisible();
+  await button(page, "Reset").click();
+  await page.keyboard.press("Escape");
+  await expect(editor).toHaveValue("a = 3");
+  await button(page, "Reset").click();
+  await save(page, "Reset draft");
+  await expect(editor).toHaveValue("a = 1");
+  const items = store.collection("users/" + user.uid + "/practice");
+  await expect
+    .poll(async () => (await items.get()).docs[0].data().draft_code)
+    .toBe("a = 1");
 });

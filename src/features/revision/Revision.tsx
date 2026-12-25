@@ -1,9 +1,21 @@
+import { readCardsCsv } from "./csv";
+import { qc } from "../../services/api";
+import { ListPageSkeleton } from "../../components/ui/Skeletons";
 import { useEffect, useState } from "react";
-import { Plus, Pencil, Trash2, Layers, RotateCcw, Pause, Play, Download } from "lucide-react";
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  Layers,
+  RotateCcw,
+  Pause,
+  Play,
+  Download,
+} from "lucide-react";
 import { toast } from "sonner";
 import { useData, save, remove, download } from "../../services/api";
 import { Button } from "../../components/ui/button";
-import { Icon, Loading, Modal, values } from "../../components/ui/common";
+import { Icon, Modal, values } from "../../components/ui/common";
 import ActionMenu from "../../components/ui/ActionMenu";
 import { Render } from "../notes/Notes";
 import type { CardReview, Deck, Flashcard, Summary } from "../../types";
@@ -16,7 +28,17 @@ function csvCell(value: string | number | boolean | null | undefined): string {
 
 function buildCardsCsv(cards: Flashcard[], decks: Deck[]): string {
   const deckMap = new Map(decks.map((d) => [d.id, d.title]));
-  const header = ["Deck", "Type", "Front", "Back", "Due Date", "Interval Days", "Ease Factor", "Repetitions", "Suspended"]
+  const header = [
+    "Deck",
+    "Type",
+    "Front",
+    "Back",
+    "Due Date",
+    "Interval Days",
+    "Ease Factor",
+    "Repetitions",
+    "Suspended",
+  ]
     .map(csvCell)
     .join(",");
   const rows = cards.map((c) =>
@@ -38,7 +60,10 @@ function buildCardsCsv(cards: Flashcard[], decks: Deck[]): string {
 }
 
 export default function Revision() {
-  const [tab, setTab] = useState<"queue" | "decks" | "cards" | "history">("queue");
+  const [tab, setTab] = useState<"queue" | "decks" | "cards" | "history">(
+    "queue",
+  );
+  const [csv, setCsv] = useState<ReturnType<typeof readCardsCsv>>([]);
   const [deckFilter, setDeckFilter] = useState("");
   const [search, setSearch] = useState("");
   const [deckEdit, setDeckEdit] = useState<Deck | null>();
@@ -51,50 +76,84 @@ export default function Revision() {
   const rawCards = useData<Flashcard[]>("cards");
   const [visible, setVisible] = useState(50);
   const reviews = useData<CardReview[]>("cards/reviews", tab === "history");
-  useEffect(() => { setVisible(50); }, [tab, deckFilter, search]);
   useEffect(() => {
-    if (decks.data && deckFilter && !decks.data.some(d => d.id === deckFilter)) setDeckFilter("");
+    setVisible(50);
+  }, [tab, deckFilter, search]);
+  useEffect(() => {
+    if (
+      decks.data &&
+      deckFilter &&
+      !decks.data.some((d) => d.id === deckFilter)
+    )
+      setDeckFilter("");
   }, [decks.data, deckFilter]);
-  const history = reviews.data?.filter(r => !deckFilter || r.deck_id === deckFilter);
+  const history = reviews.data?.filter(
+    (r) => !deckFilter || r.deck_id === deckFilter,
+  );
   const courses = useData<Summary[]>("courses?sort=name");
 
   const todayStr = new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
     .toISOString()
     .slice(0, 10);
-  const q = tab === "cards" || tab === "decks" ? search.trim().toLowerCase() : "";
-  const allUnfilteredDue = rawCards.data?.filter(
-    (c) => !c.suspended && c.due_date <= todayStr,
-  ).sort((a,b) => a.due_date.localeCompare(b.due_date));
+  const q =
+    tab === "cards" || tab === "decks" ? search.trim().toLowerCase() : "";
+  const allUnfilteredDue = rawCards.data
+    ?.filter((c) => !c.suspended && c.due_date <= todayStr)
+    .sort((a, b) => a.due_date.localeCompare(b.due_date));
   const allCards = {
     data: rawCards.data?.filter((c) => {
       if (deckFilter && c.deck_id !== deckFilter) return false;
-      if (tab === "cards" && q && !`${c.front} ${c.back} ${c.kind}`.toLowerCase().includes(q))
+      if (
+        tab === "cards" &&
+        q &&
+        !`${c.front} ${c.back} ${c.kind}`.toLowerCase().includes(q)
+      )
         return false;
       return true;
     }),
     error: rawCards.error,
   };
   const totalInDeck =
-    rawCards.data?.filter((c) => !deckFilter || c.deck_id === deckFilter).length || 0;
+    rawCards.data?.filter((c) => !deckFilter || c.deck_id === deckFilter)
+      .length || 0;
   const due = {
-    data: allUnfilteredDue?.filter((c) => !deckFilter || c.deck_id === deckFilter),
+    data: allUnfilteredDue?.filter(
+      (c) => !deckFilter || c.deck_id === deckFilter,
+    ),
     error: rawCards.error,
   };
-  const overdueCount = due.data?.filter((c) => c.due_date < todayStr).length || 0;
+  const overdueCount =
+    due.data?.filter((c) => c.due_date < todayStr).length || 0;
   const filteredDecks = decks.data?.filter(
-    (d) => (!deckFilter || d.id === deckFilter) && (!q || `${d.title} ${d.description || ""} ${d.tags || ""}`.toLowerCase().includes(q)),
+    (d) =>
+      (!deckFilter || d.id === deckFilter) &&
+      (!q ||
+        `${d.title} ${d.description || ""} ${d.tags || ""}`
+          .toLowerCase()
+          .includes(q)),
   );
 
-  const countByDeck = new Map<string, {total:number;due:number}>();
+  const countByDeck = new Map<string, { total: number; due: number }>();
   for (const c of rawCards.data || []) {
-    const n = countByDeck.get(c.deck_id) || {total:0,due:0};
+    const n = countByDeck.get(c.deck_id) || { total: 0, due: 0 };
     n.total++;
     if (!c.suspended && c.due_date <= todayStr) n.due++;
     countByDeck.set(c.deck_id, n);
   }
   const current = due.data?.[0];
-  const size = (tab === "cards" ? allCards.data : tab === "decks" ? filteredDecks : tab === "history" ? history : [])?.length || 0;
-  useEffect(() => {setRevealed(false); setReviewedCount(0);}, [deckFilter]);
+  const size =
+    (tab === "cards"
+      ? allCards.data
+      : tab === "decks"
+        ? filteredDecks
+        : tab === "history"
+          ? history
+          : []
+    )?.length || 0;
+  useEffect(() => {
+    setRevealed(false);
+    setReviewedCount(0);
+  }, [deckFilter]);
 
   async function rate(rating: "again" | "hard" | "good" | "easy") {
     if (!current || busy) return;
@@ -114,14 +173,32 @@ export default function Revision() {
   }
 
   useEffect(() => {
-    if (tab !== "queue" || !current || deckEdit !== undefined || cardEdit !== undefined)
+    if (
+      tab !== "queue" ||
+      !current ||
+      deckEdit !== undefined ||
+      cardEdit !== undefined
+    )
       return;
     function onKey(e: KeyboardEvent) {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || document.querySelector('[role="dialog"], [role="menu"]')) return;
+      if (
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.repeat ||
+        document.querySelector('[role="dialog"], [role="menu"]')
+      )
+        return;
       const el = e.target as HTMLElement | null;
       const tag = el?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el?.isContentEditable)
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        el?.isContentEditable
+      )
         return;
+      if (e.key === " " && (tag === "BUTTON" || tag === "A")) return;
       if (e.key === " " && !revealed) {
         e.preventDefault();
         setRevealed(true);
@@ -136,7 +213,10 @@ export default function Revision() {
     return () => window.removeEventListener("keydown", onKey);
   }, [tab, current, revealed, busy, deckEdit, cardEdit]);
 
-  if (!decks.data || !rawCards.data) return <Loading error={decks.error || rawCards.error} />;
+  if (!decks.data || !rawCards.data)
+    return (
+      <ListPageSkeleton kind="revision" error={decks.error || rawCards.error} />
+    );
   return (
     <>
       <div className="row wrap">
@@ -161,6 +241,103 @@ export default function Revision() {
           <Download />
           Export CSV
         </Button>
+        <label className="btn secondary cursor-pointer">
+          Import CSV
+          <input
+            type="file"
+            className="sr-only"
+            accept=".csv,text/csv"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              try {
+                if (file.size > 2_000_000)
+                  throw Error("Choose a CSV under 2 MB.");
+                setCsv(readCardsCsv(await file.text()));
+              } catch (err) {
+                toast.error((err as Error).message);
+              }
+            }}
+          />
+        </label>
+        {csv.length > 0 && (
+          <Modal title="Import cards" lockClose={busy} close={() => setCsv([])}>
+            <p>
+              {csv.length} cards. Front and back are imported as new study
+              material. Existing schedules stay unchanged. Matching pairs in
+              this deck are skipped.
+            </p>
+            <form
+              className="stack"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const deck_id = values(e.currentTarget).deck;
+                if (!deck_id || busy) return;
+                setBusy(true);
+                const known = new Set(
+                  rawCards.data
+                    ?.filter((c) => c.deck_id === deck_id)
+                    .map((c) => JSON.stringify([c.front, c.back])),
+                );
+                let count = 0;
+                const failed = [];
+                try {
+                  for (const row of csv) {
+                    const key = JSON.stringify([row.front, row.back]);
+                    if (known.has(key)) continue;
+                    if (
+                      await save("cards", { ...row, deck_id }, "POST", false)
+                    ) {
+                      count++;
+                      known.add(key);
+                    } else {
+                      failed.push(...csv.slice(csv.indexOf(row)));
+                      break;
+                    }
+                  }
+                  await qc.invalidateQueries({
+                    predicate: (q) =>
+                      /^(cards|analytics|search)/.test(String(q.queryKey[0])),
+                  });
+                  setCsv(failed);
+                  if (failed.length)
+                    toast.error(
+                      count +
+                        " saved. Retry the remaining " +
+                        failed.length +
+                        " cards.",
+                    );
+                  else
+                    toast.success(
+                      count +
+                        " cards imported, " +
+                        (csv.length - count) +
+                        " skipped.",
+                    );
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              <label>
+                Destination deck
+                <select name="deck" required defaultValue={deckFilter}>
+                  <option value="">Choose a deck</option>
+                  {decks.data.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {!decks.data.length && <p>Create a deck before importing.</p>}
+              <Button disabled={busy || !decks.data.length}>
+                {busy ? "Importing…" : "Import cards"}
+              </Button>
+            </form>
+          </Modal>
+        )}
         <Button variant="secondary" onClick={() => setDeckEdit(null)}>
           <Plus />
           New deck
@@ -187,7 +364,10 @@ export default function Revision() {
             <button
               key={id}
               aria-pressed={tab === id}
-              onClick={() => {setTab(id); setSearch("");}}
+              onClick={() => {
+                setTab(id);
+                setSearch("");
+              }}
             >
               {label}
             </button>
@@ -224,7 +404,7 @@ export default function Revision() {
       {tab === "queue" && (
         <>
           {!due.data ? (
-            <Loading error={due.error} />
+            <ListPageSkeleton kind="revision" section error={due.error} />
           ) : !current ? (
             <div className="card stack">
               <div className="row">
@@ -270,8 +450,9 @@ export default function Revision() {
                   <span className="grow" />
                   <small className="tabular">
                     {reviewedCount > 0 ? `${reviewedCount} reviewed · ` : ""}
-                    {due.data.length} left · Ease {current.ease_factor.toFixed(2)} ·
-                    Interval {current.interval}d
+                    {due.data.length} left · Ease{" "}
+                    {current.ease_factor.toFixed(2)} · Interval{" "}
+                    {current.interval}d
                   </small>
                 </div>
                 <progress
@@ -353,8 +534,10 @@ export default function Revision() {
             </p>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filteredDecks.slice(0,visible).map((d) => {
-                const {total: count, due: dueCount} = countByDeck.get(d.id) || {total:0,due:0};
+              {filteredDecks.slice(0, visible).map((d) => {
+                const { total: count, due: dueCount } = countByDeck.get(
+                  d.id,
+                ) || { total: 0, due: 0 };
                 return (
                   <div className="card stack" key={d.id}>
                     <div className="row">
@@ -392,7 +575,9 @@ export default function Revision() {
                         ]}
                       />
                     </div>
-                    {d.description && <p className="text-sm">{d.description}</p>}
+                    {d.description && (
+                      <p className="text-sm">{d.description}</p>
+                    )}
                     <small className="tabular">
                       {dueCount} due · {count} total
                     </small>
@@ -418,12 +603,12 @@ export default function Revision() {
       {tab === "cards" && (
         <>
           {!allCards.data ? (
-            <Loading error={allCards.error} />
+            <ListPageSkeleton error={allCards.error} />
           ) : !allCards.data.length ? (
             <p>No flashcards in this view.</p>
           ) : (
             <div>
-              {allCards.data.slice(0,visible).map((c) => (
+              {allCards.data.slice(0, visible).map((c) => (
                 <div className="line row wrap" key={c.id}>
                   <div className="grow min-w-0">
                     <div className="text-sm font-medium truncate">
@@ -473,7 +658,9 @@ export default function Revision() {
                                       "PATCH",
                                     )
                                   ) {
-                                    toast.success(`Moved card to “${dk.title}”`);
+                                    toast.success(
+                                      `Moved card to “${dk.title}”`,
+                                    );
                                   }
                                 },
                               }))
@@ -505,12 +692,12 @@ export default function Revision() {
       {tab === "history" && (
         <>
           {!history ? (
-            <Loading error={reviews.error} />
+            <ListPageSkeleton error={reviews.error} />
           ) : !history.length ? (
             <p>No card reviews recorded yet.</p>
           ) : (
             <div>
-              {history.slice(0,visible).map((r) => (
+              {history.slice(0, visible).map((r) => (
                 <div className="line row wrap" key={r.id}>
                   <span className="grow text-sm">
                     Rating: <strong className="capitalize">{r.rating}</strong>
@@ -527,7 +714,11 @@ export default function Revision() {
         </>
       )}
 
-      {visible < size && <Button variant="secondary" onClick={() => setVisible(n => n + 50)}>Show more ({visible} of {size})</Button>}
+      {visible < size && (
+        <Button variant="secondary" onClick={() => setVisible((n) => n + 50)}>
+          Show more ({visible} of {size})
+        </Button>
+      )}
       {deckEdit !== undefined && (
         <Modal
           title={deckEdit ? "Edit deck" : "New deck"}

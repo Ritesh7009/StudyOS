@@ -19,6 +19,7 @@ import {
   type QueryDocumentSnapshot,
   type QuerySnapshot,
 } from "firebase/firestore";
+import { validateMcqOptions } from "../lib/validation";
 import { db } from "../lib/database";
 import { auth, handleFirestoreError, OperationType } from "../lib/firebase";
 
@@ -166,6 +167,9 @@ function shared(userId: string, name: string, loader: () => Promise<Record<strin
 }
 function view(userId: string, name: string) {
   return shared(userId, name, () => listAllCol(userId, name));
+}
+function moduleView(userId: string, id: string) {
+  return shared(userId, "modules/" + id, () => listAllSubCol(userId, "courses", id, "modules"));
 }
 function lessonView(userId: string, id: string) {
   return shared(userId, "lessons/" + id, () => listAllSubCol(userId, "courses", id, "lessons"));
@@ -414,12 +418,15 @@ export async function deleteCourseCascade(
     const hadEntry = entriesArr.some(
       (e) => e.course_id === courseId || (e.prerequisites || []).includes(courseId),
     );
-    if (hadCourse || hadEntry) {
+    const stages = Array.isArray(p.milestones_list) ? p.milestones_list : [];
+    const linkedStage=stages.some(m=>m?.course_id===courseId);
+    if (hadCourse || hadEntry || linkedStage) {
       cleanedPaths++;
       refOps.push({
         type: "update",
         ref: userDoc(userId, "paths", String(p.id)),
         data: {
+          ...(linkedStage?{milestones_list:stages.map(m=>m?.course_id===courseId?{...m,course_id:""}:m)}:{}),
           courses: coursesArr.filter((id) => id !== courseId).slice(0, 50),
           entries: entriesArr
             .filter((e) => e.course_id !== courseId)
@@ -751,7 +758,7 @@ async function buildCourseFull(
   }
   if (!snap.exists()) throw new Error("Course not found.");
   const [mods, lessons, progressList] = await Promise.all([
-    listAllSubCol(userId, "courses", courseId, "modules"),
+    reuse ? moduleView(userId, courseId) : listAllSubCol(userId, "courses", courseId, "modules"),
     reuse ? lessonView(userId, courseId) : listAllSubCol(userId, "courses", courseId, "lessons"),
     reuse ? view(userId, "progress") : listAllCol(userId, "progress"),
   ]);
@@ -835,6 +842,12 @@ async function findCourseForLesson(userId: string, lessonId: string): Promise<{ 
     }
   }
   return null;
+}
+
+function playlistCover(source?: Record<string, unknown>) {
+  const url = String(source?.playlistThumbnail || "");
+  if (url.length > 1000 || !/^https:\/\/i\.ytimg\.com\/\S+$/.test(url)) return {};
+  return {playlistThumbnail:url, usePlaylistCover:source?.usePlaylistCover !== false};
 }
 
 function practiceView(p: Record<string, unknown>) {
@@ -1018,7 +1031,13 @@ async function request<T>(
       } else {
         rows.sort((a: Record<string, unknown>, b: Record<string, unknown>) => String(b.accessed || "").localeCompare(String(a.accessed || "")) || String(b.updated_at).localeCompare(String(a.updated_at)));
       }
-      return rows.slice(offset, offset + lim) as T;
+      const page = rows.slice(offset, offset + lim);
+      if (params.get("modules") === "true") {
+        return await Promise.all(page.map(async row => ({
+          ...row, moduleCount:(await moduleView(userId, row.id)).length,
+        }))) as T;
+      }
+      return page as T;
     }
     if (seg.length === 1 && method === "POST") {
       const id = makeId();
@@ -1055,6 +1074,7 @@ async function request<T>(
         title: clampStr(courseMeta.title, 200, "Imported Course"),
         description: clampStr(courseMeta.description, 5000),
         category: clampStr(courseMeta.category, 80, "General"),
+        ...playlistCover(courseMeta),
         cover: ["Alpine", "Forest", "Dusk", "Slate"].includes(String(courseMeta.cover)) ? String(courseMeta.cover) : "Alpine",
         difficulty: ["Beginner", "Intermediate", "Advanced", "Mixed"].includes(String(courseMeta.difficulty)) ? String(courseMeta.difficulty) : "Beginner",
         tags: clampStr(courseMeta.tags, 255),
@@ -1135,6 +1155,7 @@ async function request<T>(
         objectives: 2000,
         prerequisites: 2000,
       };
+      if (typeof data.usePlaylistCover === "boolean") updates.usePlaylistCover = data.usePlaylistCover;
       for (const k of ["title", "description", "category", "cover", "difficulty", "tags", "objectives", "prerequisites", "deadline", "archived"]) {
         if (!(k in data)) continue;
         if (k === "archived") updates[k] = Boolean(data[k]);
@@ -1226,14 +1247,16 @@ async function request<T>(
         throw new Error("Outline changed elsewhere. Reload before editing.");
       }
       const ops: BatchOp[] = [];
+      const before = (data.previous || {}) as Record<string,string[]>;
+      const keys = Object.keys(before);
       Object.keys(modOrder).forEach((mid, mIdx) => {
-        ops.push({
+        if(keys[mIdx]!==mid) ops.push({
           type: "update",
           ref: doc(db, "users", userId, "courses", courseId, "modules", mid),
           data: { position: mIdx, updatedAt: serverTimestamp() },
         });
         modOrder[mid].forEach((lid, lIdx) => {
-          if (toRemove.includes(lid)) return;
+          if (toRemove.includes(lid) || before[mid]?.[lIdx]===lid) return;
           ops.push({
             type: "update",
             ref: doc(db, "users", userId, "courses", courseId, "lessons", lid),
@@ -1280,6 +1303,7 @@ async function request<T>(
         description: clampStr(full.description, 5000),
         category: clampStr(full.category, 80, "General"),
         cover: validCover(full.cover),
+        ...playlistCover(full),
         difficulty: validDifficulty(full.difficulty),
         tags: clampStr(full.tags, 255),
         objectives: clampStr(full.objectives, 2000),
@@ -1716,6 +1740,7 @@ async function request<T>(
         milestones: clampStr(src.milestones, 1000),
         milestones_list: Array.isArray(src.milestones_list)
           ? src.milestones_list.slice(0, 50).map((m: Record<string, unknown>) => ({
+              ...m,
               id: makeId(),
               title: clampStr(m.title, 200),
               done: false,
@@ -2101,7 +2126,8 @@ async function request<T>(
       return rows as T;
     }
     if (seg.length === 1 && method === "POST") {
-      const id = makeId();
+      const timer = typeof data.timer_id==="string" && /^[a-zA-Z0-9_-]{16,64}$/.test(data.timer_id) ? data.timer_id : null;
+      const id = timer ? "timer-"+timer : makeId();
       const payload = {
         ownerId: userId,
         lessonId: data.lesson_id ? String(data.lesson_id) : null,
@@ -2110,7 +2136,15 @@ async function request<T>(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
-      await setDoc(userDoc(userId, "sessions", id), payload);
+      const ref = userDoc(userId,"sessions",id);
+      if (timer) {
+        await runTransaction(db, async tx => {
+          const existing = await tx.get(ref);
+          if (!existing.exists()) tx.set(ref, payload);
+          else if (existing.get("lessonId") !== payload.lessonId || existing.get("date") !== payload.date || existing.get("seconds") !== payload.seconds)
+            throw new Error("This interval was already recorded from another tab.");
+        });
+      } else await setDoc(ref, payload);
       return { ...payload, id, created_at: nowIso, updated_at: nowIso } as T;
     }
     if (seg.length === 2 && method === "DELETE") {
@@ -2121,6 +2155,14 @@ async function request<T>(
 
   // Practice & Attempts
   if (seg[0] === "practice") {
+    if (method !== "GET" && data.kind === "Multiple choice") {
+      const options = Array.isArray(data.options) ? data.options.map(String) : [];
+      const check = validateMcqOptions(options.join("\n"));
+      if (check.error || !check.options.includes(String(data.correct_answer || ""))) {
+        throw new Error(check.error || "Select the correct answer.");
+      }
+      data.options = check.options;
+    }
     if (seg.length === 1 && method === "GET") {
       const rows = await view(userId, "practice");
       return rows.map((p: Record<string, unknown>) => practiceView(p)) as T;
@@ -2510,6 +2552,9 @@ async function request<T>(
       difficult_lessons: difficultLessons,
       recent: recentLessons,
       recent_resources: recentResources,
+      recent_notes: [...notes].sort((a,b)=>String(b.updated_at).localeCompare(String(a.updated_at))).slice(0,3),
+      recent_bookmarks: [...bookmarks].sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))).slice(0,3),
+      next_review: cards.filter(c=>!c.suspended).map(c=>String(c.due_date)).sort()[0],
     } as T;
   }
 
@@ -2634,6 +2679,8 @@ export type ImportCourseInput = {
     description?: string;
     category?: string;
     cover?: string;
+    playlistThumbnail?: string;
+    usePlaylistCover?: boolean;
     difficulty?: string;
     tags?: string;
     objectives?: string;
@@ -2754,6 +2801,7 @@ export async function importStructuredCourse(
         description: clampStr(input.course?.description?.trim(), 5000),
         category: clampStr(input.course?.category?.trim(), 80, "YouTube") || "YouTube",
         cover,
+        ...playlistCover(input.course),
         difficulty,
         tags: clampStr(input.course?.tags?.trim(), 255, "youtube"),
         objectives: clampStr(input.course?.objectives?.trim(), 2000),
@@ -2765,6 +2813,7 @@ export async function importStructuredCourse(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      clearStudyCache();
     } catch (e) {
       handleFirestoreError(e, OperationType.CREATE, `users/${userId}/courses/${courseId}`);
     }
@@ -2773,12 +2822,15 @@ export async function importStructuredCourse(
       listAllSubCol(userId, "courses", courseId, "modules"),
       listAllSubCol(userId, "courses", courseId, "lessons"),
     ]);
-    existingModCount = existingMods.length;
+    const destinations = new Set(existingMods.map(m=>m.id));
+    if (validModules.some(m=>m.module_id && !destinations.has(m.module_id)))
+      throw new Error("A destination module is missing. Choose an existing module and try again.");
+    existingModCount = existingMods.reduce((n,m)=>Math.max(n,Number(m.position||0)+1),0);
     for (const l of existingLessons) {
       const vid = String(l.video_id || "");
       if (vid) existingVideoIds.add(vid);
       const mid = String(l.moduleId || "");
-      if (mid) existingModuleCountMap.set(mid, (existingModuleCountMap.get(mid) || 0) + 1);
+      if (mid) existingModuleCountMap.set(mid, Math.max(existingModuleCountMap.get(mid) || 0, Number(l.position||0)+1));
     }
   }
 
@@ -2875,11 +2927,29 @@ export async function importStructuredCourse(
     });
   }
 
-  if (moduleOps.length) {
+  // Keep the course ID and acknowledged module IDs even if a later batch fails.
+  // Retrying the remaining plan then appends to this course.
+  const pending = new Set(createdModules.map(m => m.id));
+  for (let offset = 0; offset < moduleOps.length; offset += 400) {
+    const cancelled = !!options?.isCancelled?.();
     try {
-      await commitOps(moduleOps, 400);
+      if (cancelled) throw new Error("Cancelled before saving the next module batch.");
+      const ops = moduleOps.slice(offset, offset+400);
+      await commitOps(ops);
+      for (const op of ops) pending.delete(op.ref.id);
     } catch (e) {
-      handleFirestoreError(e, OperationType.CREATE, `users/${userId}/courses/${courseId}/modules`);
+      const error = e instanceof Error ? e.message : "Could not save modules.";
+      const saved = preparedModules.filter(m=>!pending.has(m.module_id));
+      return {
+        course_id:courseId, module_id:saved[0]?.module_id || "", module_count:saved.length,
+        count:0, skipped, first_lesson_id:null, partial:true, cancelled, error,
+        created_modules:createdModules.filter(m=>!pending.has(m.id)),
+        failed_count:totalLessons,
+        failed_batches:preparedModules.map(m=>({
+          module_id:pending.has(m.module_id) ? "" : m.module_id,
+          module_title:m.title, items:m.lessons.map(x=>x.item), error
+        })),
+      };
     }
   }
 
@@ -2979,7 +3049,8 @@ export async function importStructuredCourse(
       const msg = err instanceof Error ? err.message : "Batch write failed.";
       lastErrorMsg = msg;
       const byMod = new Map<string, FailedImportBatch>();
-      for (const row of slice) {
+      // Stop on failure so retrying the tail preserves lesson order.
+      for (const row of queue.slice(i)) {
         const existing = byMod.get(row.module_id);
         if (existing) existing.items.push(row.entry.item);
         else {
@@ -2992,6 +3063,7 @@ export async function importStructuredCourse(
         }
       }
       failedBatches.push(...byMod.values());
+      break;
     }
   }
 

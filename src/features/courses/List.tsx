@@ -1,3 +1,4 @@
+import { CoursesSkeleton } from "../../components/ui/Skeletons";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -19,7 +20,7 @@ import {
 import { toast } from "sonner";
 import type { Summary, Course } from "../../types";
 import { Button } from "../../components/ui/button";
-import { Icon, Loading, mins } from "../../components/ui/common";
+import { Icon, mins } from "../../components/ui/common";
 import ActionMenu from "../../components/ui/ActionMenu";
 import { api, download, save, useAuth, useData } from "../../services/api";
 import { confirmDeleteCourse } from "../../services/actions";
@@ -40,16 +41,14 @@ export function Meter({ done, total }: { done: number; total: number }) {
   );
 }
 
-function courseMenuItems(
-  c: Summary,
-  nav: ReturnType<typeof useNavigate>,
-) {
+function courseMenuItems(c: Summary, nav: ReturnType<typeof useNavigate>) {
   return [
     {
       label: c.accessed ? "Resume learning" : "Start learning",
       icon: <Play />,
       disabled: c.count === 0,
-      onSelect: () => nav("/courses/" + c.id + "/learn/" + (c.lastLessonId || "current")),
+      onSelect: () =>
+        nav("/courses/" + c.id + "/learn/" + (c.lastLessonId || "current")),
     },
     {
       label: "Edit curriculum",
@@ -77,9 +76,7 @@ function courseMenuItems(
       icon: c.archived ? <ArchiveRestore /> : <Archive />,
       separatorBefore: true,
       onSelect: async () => {
-        if (
-          await save("courses/" + c.id, { archived: !c.archived }, "PATCH")
-        ) {
+        if (await save("courses/" + c.id, { archived: !c.archived }, "PATCH")) {
           toast.success(c.archived ? "Course restored" : "Course archived");
         }
       },
@@ -107,6 +104,52 @@ function courseMenuItems(
   ];
 }
 
+export function CourseCover({
+  course,
+  className = "",
+}: {
+  course: Course;
+  className?: string;
+}) {
+  const url = course.usePlaylistCover && course.playlistThumbnail;
+  const [failed, setFailed] = useState("");
+  return (
+    <div className={["cover", course.cover, className].join(" ")}>
+      {url && url !== failed && /^https:\/\/i\.ytimg\.com\//.test(url) && (
+        <img
+          src={url}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          alt=""
+          onError={() => setFailed(url)}
+        />
+      )}
+    </div>
+  );
+}
+
+function metadata(c: Summary) {
+  return [
+    c.difficulty,
+    c.moduleCount != null && c.moduleCount + " modules",
+    c.count + " lessons",
+    c.remaining
+      ? mins(c.remaining) + " left"
+      : c.total && c.done === c.total
+        ? "Complete"
+        : "",
+    c.accessed &&
+      "Last studied " +
+        new Date(c.accessed).toLocaleDateString(undefined, {
+          month: "short",
+          day: "numeric",
+        }),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export function Courses({
   items,
   view = "list",
@@ -121,8 +164,12 @@ export function Courses({
       <div className="course-grid">
         {items.map((c) => (
           <article key={c.id} className="course-card">
-            <Link to={"/courses/" + c.id} className="block">
-              <div className={"cover course-card-cover " + c.cover} />
+            <Link
+              to={"/courses/" + c.id}
+              aria-label={"View " + c.title}
+              className="block"
+            >
+              <CourseCover course={c} className="course-card-cover" />
             </Link>
             <div className="course-card-body">
               <Link to={"/courses/" + c.id} className="block">
@@ -131,15 +178,7 @@ export function Courses({
                   {c.archived ? " (Archived)" : ""}
                 </h3>
               </Link>
-              <small className="tabular">
-                {[
-                  `${c.done}/${c.total} lessons`,
-                  mins(c.duration),
-                  c.difficulty,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </small>
+              <small className="tabular">{metadata(c)}</small>
               <div className="mt-auto pt-1">
                 <Meter done={c.done} total={c.total} />
               </div>
@@ -149,7 +188,14 @@ export function Courses({
                 variant="secondary"
                 className="!min-h-[30px] !py-1 !px-2.5 !text-xs"
                 disabled={c.count === 0}
-                onClick={() => nav("/courses/" + c.id + "/learn/" + (c.lastLessonId || "current"))}
+                onClick={() =>
+                  nav(
+                    "/courses/" +
+                      c.id +
+                      "/learn/" +
+                      (c.lastLessonId || "current"),
+                  )
+                }
               >
                 <Play className="w-3.5 h-3.5" />
                 {c.accessed ? "Continue" : "Start"}
@@ -169,25 +215,33 @@ export function Courses({
     <div className="lines">
       {items.map((c) => (
         <div key={c.id} className="course-row line">
-          <Link to={"/courses/" + c.id} className="row interactive min-w-0 py-1">
-            <div className={"cover " + c.cover} />
+          <Link
+            to={"/courses/" + c.id}
+            className="row interactive min-w-0 py-1"
+          >
+            <CourseCover course={c} />
             <div className="grow min-w-0">
               <h3 className="truncate">
                 {c.title}
                 {c.archived ? " (Archived)" : ""}
               </h3>
-              <small className="tabular">
-                {c.done} / {c.total} required lessons · {mins(c.duration)}{" "}
-                estimated
-                {c.difficulty ? " · " + c.difficulty : ""}
-                {c.accessed
-                  ? " · " + new Date(c.accessed).toLocaleDateString()
-                  : ""}
-              </small>
+              <small className="tabular">{metadata(c)}</small>
               <Meter done={c.done} total={c.total} />
             </div>
             <ChevronRight className="shrink-0 muted" />
           </Link>
+          {c.count > 0 && (
+            <Button variant="ghost" className="course-quick" asChild>
+              <Link
+                to={
+                  "/courses/" + c.id + "/learn/" + (c.lastLessonId || "current")
+                }
+              >
+                <Play />
+                {c.accessed ? "Continue" : "Start"}
+              </Link>
+            </Button>
+          )}
           <ActionMenu
             label={"Actions for " + c.title}
             items={courseMenuItems(c, nav)}
@@ -209,10 +263,10 @@ const STATUS_OPTIONS = [
 ] as const;
 
 const SORT_OPTIONS = [
-  { value: "recent", label: "Recently accessed" },
+  { value: "recent", label: "Recent" },
   { value: "name", label: "Name (A–Z)" },
-  { value: "date", label: "Recently created" },
-  { value: "progress", label: "Completion progress" },
+  { value: "date", label: "Newest" },
+  { value: "progress", label: "Progress" },
 ] as const;
 
 export default function List() {
@@ -236,7 +290,7 @@ export default function List() {
     [status, filter] = useState(saved.status || ""),
     [view, setView] = useState<"grid" | "list">(() => {
       try {
-        return localStorage.getItem(VIEW_KEY) === "grid" ? "grid" : "list";
+        return localStorage.getItem(VIEW_KEY) === "list" ? "list" : "grid";
       } catch {
         return "list";
       }
@@ -264,7 +318,9 @@ export default function List() {
     }
   }
 
-  const hasFilters = Boolean(q.trim() || category.trim() || difficulty || status);
+  const hasFilters = Boolean(
+    q.trim() || category.trim() || difficulty || status,
+  );
   function clearFilters() {
     set("");
     cat("");
@@ -284,6 +340,7 @@ export default function List() {
         archived: String(status === "archived"),
         offset: String(page * 25),
         limit: "26",
+        modules: "true",
       }),
   );
 
@@ -296,10 +353,6 @@ export default function List() {
       <div className="row wrap">
         <div className="grow">
           <h1>My Courses</h1>
-          <small>
-            Organize your courses, track completion, and jump back into any
-            lesson.
-          </small>
         </div>
         <label className="btn secondary row cursor-pointer">
           <Upload />
@@ -335,7 +388,7 @@ export default function List() {
         </Button>
       </div>
 
-      <div className="row wrap !gap-3 items-stretch">
+      <div className="library-tools row wrap !gap-3 items-stretch">
         <div className="filters grow" onChange={() => go(0)}>
           <input
             placeholder="Search courses"
@@ -397,6 +450,7 @@ export default function List() {
         >
           <Icon
             title="Grid view"
+            pressed={view === "grid"}
             onClick={() => switchView("grid")}
           >
             <LayoutGrid
@@ -405,6 +459,7 @@ export default function List() {
           </Icon>
           <Icon
             title="List view"
+            pressed={view === "list"}
             onClick={() => switchView("list")}
           >
             <ListIcon
@@ -415,9 +470,9 @@ export default function List() {
       </div>
 
       {!data ? (
-        <Loading error={error} />
+        <CoursesSkeleton error={error} />
       ) : data.length ? (
-        <Courses items={data.slice(0,25)} view={view} />
+        <Courses items={data.slice(0, 25)} view={view} />
       ) : (
         <div className="card stack">
           <h2>{hasFilters ? "No matching courses" : "No courses yet"}</h2>
@@ -432,14 +487,6 @@ export default function List() {
                 Clear filters
               </Button>
             )}
-            <Button onClick={() => open("playlist")}>
-              <ListVideo />
-              Import playlist
-            </Button>
-            <Button variant="secondary" onClick={() => open("course")}>
-              <Plus />
-              Create course
-            </Button>
           </div>
         </div>
       )}

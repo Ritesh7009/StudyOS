@@ -71,6 +71,10 @@ service cloud.firestore {
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
         && data.description is string && data.description.size() <= 5000
         && data.category is string && data.category.size() <= 80
+        && (!('playlistThumbnail' in data) || (data.playlistThumbnail is string
+          && data.playlistThumbnail.size() <= 1000
+          && data.playlistThumbnail.matches('^https://i[.]ytimg[.]com/[^ ]+$')))
+        && (!('usePlaylistCover' in data) || data.usePlaylistCover is bool)
         && data.cover is string && data.cover in ['Alpine', 'Forest', 'Dusk', 'Slate']
         && data.difficulty is string && data.difficulty in ['Beginner', 'Intermediate', 'Advanced', 'Mixed']
         && isOptString(data, 'tags', 255)
@@ -331,7 +335,7 @@ service cloud.firestore {
         allow create: if isValidId(userId) && isValidId(courseId) && isVerifiedOwner(userId)
           && isValidCourse(incoming(), userId)
           && incoming().keys().hasAll(['ownerId', 'title', 'description', 'category', 'cover', 'difficulty', 'archived', 'version', 'createdAt', 'updatedAt'])
-          && incoming().keys().hasOnly(['ownerId', 'title', 'description', 'category', 'cover', 'difficulty', 'tags', 'objectives', 'prerequisites', 'deadline', 'archived', 'version', 'accessed', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'title', 'description', 'category', 'cover', 'difficulty', 'tags', 'objectives', 'prerequisites', 'deadline', 'archived', 'version', 'accessed', 'playlistThumbnail', 'usePlaylistCover', 'createdAt', 'updatedAt'])
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
         allow update: if isValidId(userId) && isValidId(courseId) && isVerifiedOwner(userId)
@@ -339,7 +343,7 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'cover', 'difficulty', 'tags', 'objectives', 'prerequisites', 'deadline', 'archived', 'version', 'accessed', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'cover', 'difficulty', 'tags', 'objectives', 'prerequisites', 'deadline', 'archived', 'version', 'accessed', 'usePlaylistCover', 'updatedAt']);
         allow delete: if isValidId(userId) && isValidId(courseId) && isVerifiedOwner(userId);
 
         // Modules inside a course

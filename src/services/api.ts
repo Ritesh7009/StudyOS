@@ -82,7 +82,7 @@ async function checkServerHealth() {
 export function accept(s?: Session) {
   if (!s || (localStorage.workspace && localStorage.workspace !== s.user.id)) {
     Object.keys(localStorage)
-      .filter((k) => k.startsWith("note:") || k.startsWith("currio:note-draft:"))
+      .filter((k) => k.startsWith("note:") || k.startsWith("currio:note-draft:") || k.startsWith("currio:practice-draft:") || k.startsWith("currio:timer:"))
       .forEach((k) => localStorage.removeItem(k));
   }
   if (s) localStorage.workspace = s.user.id;
@@ -211,7 +211,8 @@ export async function api<T = unknown>(
       toast.warning(String(data.exportWarning));
     }
     data.deviceDrafts = Object.keys(localStorage).flatMap(key => {
-      if (!key.startsWith("currio:note-draft:" + user.uid + ":") && !key.startsWith("note:")) return [];
+      if (key.startsWith("currio:practice-draft:"+user.uid+":"))return [{key,value:localStorage.getItem(key)}];
+      if (key !== "currio:timer:"+user.uid && !key.startsWith("currio:note-draft:" + user.uid + ":") && !key.startsWith("note:")) return [];
       const raw = localStorage.getItem(key);
       let value;
       try {

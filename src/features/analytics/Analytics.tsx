@@ -65,7 +65,9 @@ export function Activity({ compact = false }: { compact?: boolean }) {
                 tick={{ fill: "var(--muted)", fontFamily: "var(--font-mono)" }}
               />
               <Tooltip
-                cursor={{ fill: "color-mix(in srgb, var(--text) 4%, transparent)" }}
+                cursor={{
+                  fill: "color-mix(in srgb, var(--text) 4%, transparent)",
+                }}
                 contentStyle={{
                   background: "var(--surface)",
                   border: "1px solid var(--edge)",
@@ -94,7 +96,7 @@ export function Activity({ compact = false }: { compact?: boolean }) {
       ) : (
         <p className="text-sm">
           No recorded or planned study minutes in this range.{" "}
-          <Link to="/analytics" className="link">
+          <Link to="/analytics#log-session" className="link">
             Log study time
           </Link>
         </p>
@@ -103,35 +105,53 @@ export function Activity({ compact = false }: { compact?: boolean }) {
       {!compact && (
         <>
           <h3>Consistency · Last 12 weeks</h3>
+          {!Object.values(data.days).some(Boolean) && (
+            <p>Log your first session to start tracking study days.</p>
+          )}
           <div className="heatmap-layout">
             <ConsistencyHeatmap days={data.days} weeksCount={12} />
             {(() => {
               const wStart = new Date();
               wStart.setDate(wStart.getDate() - 6);
               const weekDates = dates(7, wStart);
-              const weekSeconds = weekDates.reduce((s, d) => s + (data.days[d] || 0), 0);
-              const activeWeekDays = weekDates.filter((d) => (data.days[d] || 0) > 0).length;
-              const bestEntry = Object.entries(data.days).sort((a, b) => b[1] - a[1])[0];
+              const weekSeconds = weekDates.reduce(
+                (s, d) => s + (data.days[d] || 0),
+                0,
+              );
+              const activeWeekDays = weekDates.filter(
+                (d) => (data.days[d] || 0) > 0,
+              ).length;
+              const bestEntry = Object.entries(data.days).sort(
+                (a, b) => b[1] - a[1],
+              )[0];
               const bestSec = bestEntry?.[1] || 0;
               return (
                 <div className="heatmap-summary card stack">
-                  <small className="uppercase tracking-wider">This week</small>
+                  <small className="uppercase tracking-wider">
+                    Last seven days
+                  </small>
                   <div className="summary-stat">
                     <strong className="tabular">{mins(weekSeconds)}</strong>
                     <small>{activeWeekDays} of 7 days active</small>
                   </div>
                   <div className="line row">
                     <span className="grow text-xs">Current streak</span>
-                    <strong className="text-xs tabular">{data.streak_days}d</strong>
+                    <strong className="text-xs tabular">
+                      {data.streak_days}d
+                    </strong>
                   </div>
                   <div className="line row">
                     <span className="grow text-xs">Longest streak</span>
-                    <strong className="text-xs tabular">{data.longest_streak}d</strong>
+                    <strong className="text-xs tabular">
+                      {data.longest_streak}d
+                    </strong>
                   </div>
                   <div className="line row">
                     <span className="grow text-xs">Best day</span>
                     <strong className="text-xs tabular">
-                      {bestSec > 0 ? `${mins(bestSec)} (${bestEntry[0].slice(5)})` : "—"}
+                      {bestSec > 0
+                        ? `${mins(bestSec)} (${bestEntry[0].slice(5)})`
+                        : "—"}
                     </strong>
                   </div>
                 </div>
@@ -170,7 +190,10 @@ export default function Analytics() {
   const sessions =
     useData<(Item & { date: string; seconds: number })[]>("sessions");
 
-  if (!data || !courses.data || !sessions.data) return <AnalyticsSkeleton error={error || courses.error || sessions.error} />;
+  if (!data || !courses.data || !sessions.data)
+    return (
+      <AnalyticsSkeleton error={error || courses.error || sessions.error} />
+    );
 
   return (
     <>
@@ -207,10 +230,11 @@ export default function Analytics() {
         </div>
       </div>
 
-      <div className="columns">
+      <div className="columns activity-columns">
         <Activity />
         <div className="stack">
           <form
+            id="log-session"
             className="stack card"
             onSubmit={async (e) => {
               e.preventDefault();
@@ -275,7 +299,14 @@ export default function Analytics() {
           {sessions.data && sessions.data.length > 0 && (
             <section className="card stack">
               <h3>Study sessions</h3>
-              {shown < sessions.data.length && <Button variant="secondary" onClick={() => setShown(shown + 30)}>Show more sessions</Button>}
+              {shown < sessions.data.length && (
+                <Button
+                  variant="secondary"
+                  onClick={() => setShown(shown + 30)}
+                >
+                  Show more sessions
+                </Button>
+              )}
               <div>
                 {sessions.data.slice(0, shown).map((s) => (
                   <div className="line row" key={s.id}>
@@ -285,12 +316,16 @@ export default function Analytics() {
                     <Icon
                       title="Remove session"
                       onClick={() =>
-                        remove("sessions/" + s.id, `${s.date} (${mins(s.seconds)})`, {
-                          title: "Remove study session?",
-                          description:
-                            "Deletes this logged study session from your analytics history.",
-                          confirmLabel: "Remove session",
-                        })
+                        remove(
+                          "sessions/" + s.id,
+                          `${s.date} (${mins(s.seconds)})`,
+                          {
+                            title: "Remove study session?",
+                            description:
+                              "Deletes this logged study session from your analytics history.",
+                            confirmLabel: "Remove session",
+                          },
+                        )
                       }
                     >
                       <Trash2 />
@@ -377,7 +412,8 @@ export default function Analytics() {
         {courses.data && courses.data.length === 0 ? (
           <div className="card stack">
             <p className="text-sm">
-              No courses yet. Import a YouTube playlist or create a course to track completion progress here.
+              No courses yet. Import a YouTube playlist or create a course to
+              track completion progress here.
             </p>
             <div className="row">
               <Link to="/import" className="link text-sm">

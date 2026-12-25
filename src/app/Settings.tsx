@@ -1,3 +1,4 @@
+import {ListPageSkeleton} from "../components/ui/Skeletons";
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { ShieldCheck, MailCheck, KeyRound, AlertTriangle, RotateCcw } from "lucide-react";
@@ -20,7 +21,6 @@ import {
 import { Button } from "../components/ui/button";
 import {
   values,
-  Loading,
   Theme,
   applyThemeMode,
   type ThemeMode,
@@ -315,7 +315,7 @@ export default function Settings() {
             </div>
           </form>
         ) : (
-          <Loading error={error} />
+          <ListPageSkeleton section kind="settings" error={error} />
         )}
       </div>
 
@@ -327,7 +327,7 @@ export default function Settings() {
           </div>
         </div>
         {!sessions.data ? (
-          <Loading error={sessions.error} />
+          <ListPageSkeleton section kind="settings" error={sessions.error} />
         ) : (
           <div>
             {sessions.data.map((s) => (
@@ -439,14 +439,18 @@ export function Help() {
         <p>
           Paste a public playlist, Shorts, live stream, youtu.be link, or watch
           URL. Review availability and duplicates before importing. Without a
-          server YouTube API key, use Manual mode to add lessons reliably.
+          server YouTube API key, choose Multiple playlists &amp; videos, then Manual link entry.
         </p>
         <h2>Learn, practice, and revise</h2>
         <p>
           Open any lesson to study in the 3-pane workspace with theater mode,
           focus mode, timestamped notes, bookmarks, resources, and practice.
           Save flashcards from notes or create decks inside Revision to review
-          with SM-2 spaced repetition.
+          with SM-2 spaced repetition. Use Space to reveal an answer and keys 1–4 to rate it.
+        </p>
+        <h2>Track study time</h2>
+        <p>
+          Start a stopwatch or choose a focus interval under the lesson. Pause for interruptions and use Stop &amp; save to log time against the starting lesson. Breaks do not add study time.
         </p>
         <h2>Shortcuts and privacy</h2>
         <p>

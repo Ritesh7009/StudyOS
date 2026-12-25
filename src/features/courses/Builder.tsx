@@ -1,3 +1,4 @@
+import { BuilderSkeleton } from "../../components/ui/Skeletons";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
@@ -45,14 +46,20 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
-import { Icon, Loading, Modal, time } from "../../components/ui/common";
+import { Icon, Modal, time } from "../../components/ui/common";
 import ActionMenu from "../../components/ui/ActionMenu";
 import { useData, save, remove, qc } from "../../services/api";
 import { confirmDialog } from "../../stores/confirm";
 import { confirmDeleteModule } from "../../services/actions";
 import { deleteModuleCascade } from "../../services/firestoreApi";
 import { open } from "../../stores/dialog";
-import { latest, progress, type Full, type Module, type Item } from "../../types";
+import {
+  latest,
+  progress,
+  type Full,
+  type Module,
+  type Item,
+} from "../../types";
 import { Meter } from "./List";
 
 type Order = Record<string, string[]>;
@@ -104,14 +111,16 @@ export default function Builder({ preview = false }: { preview?: boolean }) {
     return (
       <div className="card stack" role="alert">
         <h2>Course not found or removed</h2>
-        <p className="text-sm">This course may have been deleted or is no longer available.</p>
+        <p className="text-sm">
+          This course may have been deleted or is no longer available.
+        </p>
         <Button asChild>
           <Link to="/courses">Back to courses</Link>
         </Button>
       </div>
     );
   }
-  if (!data) return <Loading error={error} />;
+  if (!data) return <BuilderSkeleton error={error} />;
   return <Editor key={id + String(preview)} c={data} preview={preview} />;
 }
 
@@ -120,6 +129,11 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
   const [past, back] = useState<Order[]>([]),
     [future, next] = useState<Order[]>([]),
     [busy, set] = useState(false),
+    [failed, setFailed] = useState<{
+      mods: Order;
+      action: string;
+      version: number;
+    } | null>(null),
     [checked, select] = useState<string[]>([]),
     [fold, collapse] = useState<string[]>([]),
     [target, choose] = useState(""),
@@ -147,20 +161,21 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
     back([]);
     next([]);
     select([]);
+    setFailed(null);
   }, [membership]);
   const order: Order = Object.fromEntries(
     modules.map((m) => [m.id, m.lessons.map((l) => l.id)]),
   );
   useEffect(() => {
     function warn(e: BeforeUnloadEvent) {
-      if (busy) {
+      if (busy || failed) {
         e.preventDefault();
         e.returnValue = true;
       }
     }
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [busy]);
+  }, [busy, failed]);
 
   useEffect(() => {
     if (preview) return;
@@ -170,7 +185,8 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
       const k = e.key.toLowerCase();
       if (k === "s") {
         e.preventDefault();
-        if (!busy) void commit(order, "manual");
+        if (!busy && failed && failed.version === c.version)
+          void commit(failed.mods, failed.action);
         return;
       }
       const tag = (e.target as HTMLElement)?.tagName;
@@ -182,6 +198,10 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
       ) {
         return;
       }
+      if ((k === "y" || (k === "z" && e.shiftKey)) && future.length && !busy) {
+        e.preventDefault();
+        void commit(future.at(-1)!, "redo");
+      }
       if (k === "z" && !e.shiftKey && past.length && !busy) {
         e.preventDefault();
         void commit(past.at(-1)!, "undo");
@@ -189,7 +209,7 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [preview, busy, past, order]);
+  }, [preview, busy, past, future, failed, order]);
 
   async function commit(mods: Order, action = "save", del: string[] = []) {
     if (busy) return;
@@ -197,7 +217,7 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
     if (
       await save(
         "courses/" + c.id + "/outline",
-        { modules: mods, version: c.version, remove: del },
+        { modules: mods, previous: order, version: c.version, remove: del },
         "PUT",
       )
     ) {
@@ -212,6 +232,10 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
         next([]);
       }
       select([]);
+      setFailed(null);
+    } else {
+      if (!del.length) setFailed({ mods, action, version: c.version });
+      await qc.invalidateQueries({ queryKey: ["courses/" + c.id] });
     }
     set(false);
   }
@@ -240,13 +264,14 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
   const q = filter.trim().toLowerCase();
 
   function block(m: Module, i: number) {
-    const visibleLessons = q
-      ? m.lessons.filter(
-          (l) =>
-            l.title.toLowerCase().includes(q) ||
-            l.kind.toLowerCase().includes(q),
-        )
-      : m.lessons;
+    const visibleLessons =
+      q && !m.title.toLowerCase().includes(q)
+        ? m.lessons.filter(
+            (l) =>
+              l.title.toLowerCase().includes(q) ||
+              l.kind.toLowerCase().includes(q),
+          )
+        : m.lessons;
     if (q && !visibleLessons.length && !m.title.toLowerCase().includes(q))
       return null;
 
@@ -262,7 +287,9 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
           }
           aria-expanded={!hidden}
         >
-          <ChevronDown className={hidden ? "-rotate-90 shrink-0" : "shrink-0"} />
+          <ChevronDown
+            className={hidden ? "-rotate-90 shrink-0" : "shrink-0"}
+          />
           <strong className="truncate">{m.title}</strong>
           <small className="mod-stats shrink-0 tabular">
             {m.lessons.length}
@@ -343,7 +370,9 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
     );
     const limit = expandedLimits[m.id] || 100;
     const shownLessons = q ? visibleLessons : visibleLessons.slice(0, limit);
-    const hiddenCount = q ? 0 : Math.max(0, visibleLessons.length - shownLessons.length);
+    const hiddenCount = q
+      ? 0
+      : Math.max(0, visibleLessons.length - shownLessons.length);
     return (
       <div key={m.id} id={"mod-" + m.id} className="module">
         {preview ? (
@@ -366,7 +395,11 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
             {shownLessons.map((l) => {
               const j = m.lessons.indexOf(l);
               const title = (
-                <Link className="row grow min-w-0" to={path + "/learn/" + l.id}>
+                <Link
+                  title={l.title}
+                  className="row grow min-w-0"
+                  to={path + "/learn/" + l.id}
+                >
                   {l.progress?.completed ? (
                     <CheckCircle2 className="green shrink-0" />
                   ) : l.kind === "YouTube" || l.kind === "External video" ? (
@@ -435,14 +468,20 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
                               icon: <Copy />,
                               disabled: busy,
                               onSelect: async () => {
-                                if (await save("lessons/" + l.id + "/duplicate", {}))
-                                  toast.success("Lesson duplicated (progress not copied)");
+                                if (
+                                  await save(
+                                    "lessons/" + l.id + "/duplicate",
+                                    {},
+                                  )
+                                )
+                                  toast.success(
+                                    "Lesson duplicated (progress not copied)",
+                                  );
                               },
                             },
                             ...(modules.length > 1
                               ? modules
                                   .filter((other) => other.id !== m.id)
-                                  .slice(0, 5)
                                   .map((other, oi) => ({
                                     label: "Move to " + other.title,
                                     icon: <FolderInput />,
@@ -477,7 +516,11 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
                               icon: <Bookmark />,
                               onSelect: () =>
                                 bookmarkedSet.has(l.id)
-                                  ? save("bookmarks/" + l.id, undefined, "DELETE")
+                                  ? save(
+                                      "bookmarks/" + l.id,
+                                      undefined,
+                                      "DELETE",
+                                    )
                                   : save("bookmarks", {
                                       lesson_id: l.id,
                                       title: l.title,
@@ -528,7 +571,8 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
                     }))
                   }
                 >
-                  Show {Math.min(100, hiddenCount)} more ({hiddenCount} remaining)
+                  Show {Math.min(100, hiddenCount)} more ({hiddenCount}{" "}
+                  remaining)
                 </Button>
                 <Button
                   variant="ghost"
@@ -576,6 +620,9 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
             {[
               c.difficulty,
               c.category,
+              modules.length + " modules",
+              lessons.some((l) => l.duration) &&
+                time(lessons.reduce((sum, l) => sum + l.duration, 0)),
               c.deadline && "Due " + c.deadline,
               lessons.length > 0 &&
                 `${lessons.length} lesson${lessons.length === 1 ? "" : "s"} · ${progress(lessons).percent}% done`,
@@ -632,7 +679,28 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
           >
             <Redo2 />
           </Icon>
-          <small className="grow">{busy ? "Saving…" : "Saved"}</small>
+          <small role="status" className="grow">
+            {busy ? "Saving…" : failed ? "Unsaved order" : "Saved"}
+          </small>
+          {failed && (
+            <>
+              {failed.version === c.version && (
+                <Button
+                  disabled={busy}
+                  onClick={() => commit(failed.mods, failed.action)}
+                >
+                  Retry save
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => setFailed(null)}
+              >
+                Keep server order
+              </Button>
+            </>
+          )}
           {modules.length > 1 && (
             <>
               <Button
@@ -655,9 +723,12 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
                 onChange={(e) => {
                   const id = e.target.value;
                   collapse((prev) => prev.filter((k) => k !== id));
-                  document
-                    .getElementById("mod-" + id)
-                    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  setFilter("");
+                  requestAnimationFrame(() =>
+                    document
+                      .getElementById("mod-" + id)
+                      ?.scrollIntoView({ block: "start" }),
+                  );
                 }}
               >
                 <option value="" disabled>
@@ -671,13 +742,6 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
               </select>
             </>
           )}
-          <Button
-            variant="secondary"
-            disabled={busy}
-            onClick={() => commit(order, "manual")}
-          >
-            Save
-          </Button>
           <Button onClick={() => open("module", { course: c })}>
             <Plus />
             Add module
@@ -799,6 +863,16 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
             onDragEnd={drop}
           >
             <SortableContext items={mid} strategy={verticalListSortingStrategy}>
+              {q &&
+                !modules.some(
+                  (m) =>
+                    m.title.toLowerCase().includes(q) ||
+                    m.lessons.some((l) =>
+                      [l.title, l.kind].some((x) =>
+                        x.toLowerCase().includes(q),
+                      ),
+                    ),
+                ) && <p role="status">No matching lessons or modules.</p>}
               {modules.map(block)}
             </SortableContext>
           </DndContext>
@@ -932,7 +1006,9 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
                     setMoveDelMod(null);
                   } catch (e) {
                     toast.error(
-                      e instanceof Error ? e.message : "Could not move lessons.",
+                      e instanceof Error
+                        ? e.message
+                        : "Could not move lessons.",
                     );
                   } finally {
                     setMoveDelBusy(false);

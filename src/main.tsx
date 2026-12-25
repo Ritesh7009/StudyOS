@@ -11,6 +11,7 @@ import "./styles/main.css";
 import "./styles/work.css";
 import "./styles/study.css";
 import "./styles/dashboard.css";
+import "./styles/workspace.css";
 
 const Landing = lazy(() => import("./features/marketing/Landing"));
 const DemoWorkspace = lazy(() => import("./features/marketing/DemoWorkspace"));

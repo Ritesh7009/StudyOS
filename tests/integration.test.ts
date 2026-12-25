@@ -279,3 +279,49 @@ for (const verified of [true, false])
       code: "auth/user-not-found",
     });
   });
+
+test("saving the same timer twice creates one immutable study session", async () => {
+  await login();
+  const interval = {
+    timer_id: crypto.randomUUID(),
+    date: "2026-12-25",
+    lesson_id: "lesson",
+    seconds: 90,
+  };
+  await create("sessions", interval);
+  await create("sessions", interval);
+  await assert.rejects(create("sessions", { ...interval, seconds: 91 }));
+  assert.equal((await api("sessions")).length, 1);
+});
+
+test("cancellation after 400 lessons preserves committed documents and retries only the tail", async () => {
+  const root = await login();
+  const items = Array.from({ length: 401 }, (_, i) => ({
+    url: "https://youtu.be/currio" + String(i).padStart(5, "0"),
+    title: "Lesson " + i,
+  }));
+  let cancel = false;
+  const first = await importStructuredCourse(
+    { course: { title: "Large" }, modules: [{ title: "One", items }] },
+    (p) => {
+      if (p.phase === "lessons") cancel = true;
+    },
+    { isCancelled: () => cancel },
+  );
+  assert.equal(first.cancelled, true);
+  assert.equal(first.count, 400);
+  assert.equal(first.failed_count, 1);
+  const retry = {
+    course_id: first.course_id,
+    modules: first.failed_batches.map((b) => ({
+      title: b.module_title,
+      module_id: b.module_id,
+      items: b.items,
+    })),
+  };
+  assert.equal((await importStructuredCourse(retry)).count, 1);
+  assert.equal((await importStructuredCourse(retry)).skipped, 1);
+  const course = root.collection("courses").doc(first.course_id);
+  assert.equal((await course.collection("modules").get()).size, 1);
+  assert.equal((await course.collection("lessons").get()).size, 401);
+});

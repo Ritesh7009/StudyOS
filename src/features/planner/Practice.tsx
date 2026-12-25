@@ -1,5 +1,15 @@
-import { useState } from "react";
-import { Trash2, Plus, CheckCircle2, XCircle, Code2, Pencil, RotateCcw, Copy } from "lucide-react";
+import { confirmDialog } from "../../stores/confirm";
+import { useState, useEffect } from "react";
+import {
+  Trash2,
+  Plus,
+  CheckCircle2,
+  XCircle,
+  Code2,
+  Pencil,
+  RotateCcw,
+  Copy,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
 import { Icon, Modal, values } from "../../components/ui/common";
@@ -7,9 +17,9 @@ import { ListPageSkeleton } from "../../components/ui/Skeletons";
 import ActionMenu from "../../components/ui/ActionMenu";
 import { validateMcqOptions } from "../../lib/validation";
 import { onTabKeyDown } from "../../lib/tabs";
-import { save, useData, remove } from "../../services/api";
+import { save, useData, remove, useAuth } from "../../services/api";
 import { Render } from "../notes/Notes";
-import type { AttemptItem, Lesson, PracticeItem } from "../../types";
+import type { AttemptItem, Lesson, PracticeItem, Summary } from "../../types";
 
 const PRACTICE_KINDS = [
   "Coding exercise",
@@ -21,16 +31,43 @@ const PRACTICE_KINDS = [
 ];
 
 function CodingArea({ item }: { item: PracticeItem }) {
-  const [code, setCode] = useState(item.draft_code || item.starter_code || "");
+  const uid = useAuth((s) => s.user?.id);
+  const key = "currio:practice-draft:" + uid + ":" + item.id;
+  const original = item.draft_code || item.starter_code || "";
+  const [code, setCode] = useState(() => {
+    try {
+      return localStorage.getItem(key) ?? original;
+    } catch {
+      return original;
+    }
+  });
+  const [committed, setCommitted] = useState(original);
+  const [draftError, setDraftError] = useState(false);
+  useEffect(() => {
+    if (!uid || uid !== useAuth.getState().user?.id) return;
+    try {
+      if (code === committed) localStorage.removeItem(key);
+      else localStorage.setItem(key, code);
+      setDraftError(false);
+    } catch {
+      setDraftError(true);
+    }
+  }, [code, committed, key, uid]);
   const [busy, setBusy] = useState(false);
 
   return (
     <div className="stack">
       <div className="row wrap">
-        <small className="font-mono uppercase">{item.language || "code"}</small>
+        <small className="font-mono">{item.language || "code"}</small>
+        {code !== committed && (
+          <small role="status">
+            {draftError ? "Unsaved changes" : "Draft on this device"}
+          </small>
+        )}
       </div>
       <div className="practice-notice">
-        Drafts and snapshots are saved privately in your account — code is not executed here.
+        Edits stay on this device until you save a draft or submit a snapshot.
+        This editor does not run code.
       </div>
       {item.examples && (
         <div className="text-sm">
@@ -44,6 +81,7 @@ function CodingArea({ item }: { item: PracticeItem }) {
         </small>
       )}
       <textarea
+        maxLength={20000}
         className="code-editor"
         rows={8}
         spellCheck={false}
@@ -51,14 +89,16 @@ function CodingArea({ item }: { item: PracticeItem }) {
         value={code}
         onChange={(e) => setCode(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Tab") {
+          if (e.key === "Tab" && !e.shiftKey && e.ctrlKey) {
             e.preventDefault();
             const el = e.currentTarget;
             const start = el.selectionStart;
             const end = el.selectionEnd;
             const next = code.slice(0, start) + "  " + code.slice(end);
             setCode(next);
-            requestAnimationFrame(() => el.setSelectionRange(start + 2, start + 2));
+            requestAnimationFrame(() =>
+              el.setSelectionRange(start + 2, start + 2),
+            );
           }
         }}
       />
@@ -68,8 +108,12 @@ function CodingArea({ item }: { item: PracticeItem }) {
           disabled={busy}
           onClick={async () => {
             setBusy(true);
-            if (await save("practice/" + item.id, { draft_code: code }, "PATCH"))
+            if (
+              await save("practice/" + item.id, { draft_code: code }, "PATCH")
+            ) {
+              setCommitted(code);
               toast.success("Code draft saved");
+            }
             setBusy(false);
           }}
         >
@@ -79,7 +123,10 @@ function CodingArea({ item }: { item: PracticeItem }) {
           disabled={busy || !code.trim()}
           onClick={async () => {
             setBusy(true);
-            await save("practice/" + item.id, { draft_code: code }, "PATCH", false);
+            if (
+              await save("practice/" + item.id, { draft_code: code }, "PATCH")
+            )
+              setCommitted(code);
             const res = await save<AttemptItem>("attempts", {
               practice_id: item.id,
               answer: code,
@@ -108,8 +155,35 @@ function CodingArea({ item }: { item: PracticeItem }) {
         <Button
           type="button"
           variant="ghost"
-          disabled={busy || code === (item.starter_code || "")}
-          onClick={() => setCode(item.starter_code || "")}
+          disabled={
+            busy || (committed === code && code === (item.starter_code || ""))
+          }
+          onClick={async () => {
+            if (
+              await confirmDialog({
+                title: "Reset draft code?",
+                description:
+                  "Replace this draft with the starter code on this device and in your account?",
+                destructive: true,
+                confirmLabel: "Reset draft",
+              })
+            ) {
+              const starter = item.starter_code || "";
+              setBusy(true);
+              if (
+                await save(
+                  "practice/" + item.id,
+                  { draft_code: starter },
+                  "PATCH",
+                )
+              ) {
+                setCommitted(starter);
+                setCode(starter);
+                toast.success("Draft reset to starter code");
+              }
+              setBusy(false);
+            }
+          }}
         >
           <RotateCcw />
           Reset
@@ -128,6 +202,11 @@ function PracticeModal({
   lesson?: Lesson;
   close: () => void;
 }) {
+  const courses = useData<Summary[]>(
+    "courses?sort=name",
+    !lesson && !editing?.lesson_id,
+  );
+  const [course, setCourse] = useState(editing?.course_id || "");
   const initialKind = editing?.kind || "Coding exercise";
   const initialTopic = editing?.topic || "";
   const initialTitle = editing?.title || "";
@@ -136,7 +215,9 @@ function PracticeModal({
   const initialStarterCode = editing?.starter_code || "";
   const initialExamples = editing?.examples || "";
   const initialConstraints = editing?.constraints || "";
-  const initialChecklistRaw = (editing?.checklist || []).map((s) => s.text).join("\n");
+  const initialChecklistRaw = (editing?.checklist || [])
+    .map((s) => s.text)
+    .join("\n");
   const initialExplanation = editing?.explanation || "";
 
   const [kind, setKind] = useState(initialKind);
@@ -153,15 +234,23 @@ function PracticeModal({
   const [checklistRaw, setChecklistRaw] = useState(initialChecklistRaw);
   const [explanation, setExplanation] = useState(initialExplanation);
   const [assignModule, setAssignModule] = useState(false);
-  const [touched, setTouched] = useState<{ title?: boolean; options?: boolean; answer?: boolean }>({});
+  const [touched, setTouched] = useState<{
+    title?: boolean;
+    options?: boolean;
+    answer?: boolean;
+  }>({});
   const [busy, setBusy] = useState(false);
 
   const isDirty =
+    course !== (editing?.course_id || "") ||
     kind !== initialKind ||
     topic !== initialTopic ||
     title !== initialTitle ||
     optionsRaw !== initialOptionsRaw ||
-    correctAnswer !== (editing?.correct_answer || "") ||
+    ((kind === "Multiple choice" || kind === "True/False") &&
+      correctAnswer !==
+        (editing?.correct_answer ||
+          (editing?.kind === "True/False" ? "True" : ""))) ||
     language !== initialLanguage ||
     starterCode !== initialStarterCode ||
     examples !== initialExamples ||
@@ -175,29 +264,14 @@ function PracticeModal({
     kind === "Multiple choice"
       ? validateMcqOptions(optionsRaw)
       : { options: [] as string[], error: null };
-  const optionsChanged =
-    Boolean(editing) &&
-    kind === "Multiple choice" &&
-    optionsRaw.trim() !== initialOptionsRaw.trim();
-  const keepExistingMcq =
-    Boolean(editing) &&
-    editing?.kind === "Multiple choice" &&
-    kind === "Multiple choice" &&
-    !optionsChanged &&
-    !correctAnswer;
   const hasValidMcqSelection =
-    keepExistingMcq || (Boolean(correctAnswer) && mcqCheck.options.includes(correctAnswer));
+    Boolean(correctAnswer) && mcqCheck.options.includes(correctAnswer);
   const mcqAnswerError =
-    kind === "Multiple choice" &&
-    !mcqCheck.error &&
-    !hasValidMcqSelection
+    kind === "Multiple choice" && !mcqCheck.error && !hasValidMcqSelection
       ? "Select the correct answer from the options above."
       : "";
 
-  const isValid =
-    !titleError &&
-    !mcqCheck.error &&
-    !mcqAnswerError;
+  const isValid = !titleError && !mcqCheck.error && !mcqAnswerError;
 
   return (
     <Modal
@@ -220,7 +294,8 @@ function PracticeModal({
               ?.focus();
             return;
           }
-          const options = kind === "True/False" ? ["True", "False"] : mcqCheck.options;
+          const options =
+            kind === "True/False" ? ["True", "False"] : mcqCheck.options;
           const existingChecklist = editing?.checklist || [];
           const checklistLines = checklistRaw
             .split("\n")
@@ -237,10 +312,13 @@ function PracticeModal({
             title: title.trim(),
             kind,
             topic: topic.trim(),
+            ...(!lesson && !editing?.lesson_id
+              ? { course_id: course || null }
+              : {}),
             explanation: explanation.trim(),
             options,
             ...(kind === "Multiple choice"
-              ? !keepExistingMcq && correctAnswer
+              ? correctAnswer
                 ? { correct_answer: correctAnswer }
                 : {}
               : kind === "True/False"
@@ -282,7 +360,15 @@ function PracticeModal({
                 const next = e.target.value;
                 setKind(next);
                 if (next === "True/False") setCorrectAnswer("True");
-                else if (next === "Multiple choice") setCorrectAnswer("");
+                else if (next === "Multiple choice")
+                  setCorrectAnswer(
+                    editing?.correct_answer &&
+                      optionsRaw
+                        .split("\n")
+                        .some((x) => x.trim() === editing.correct_answer)
+                      ? editing.correct_answer
+                      : "",
+                  );
               }}
             >
               {PRACTICE_KINDS.map((k) => (
@@ -300,8 +386,26 @@ function PracticeModal({
             />
           </label>
         </div>
+        {!lesson && !editing?.lesson_id && (
+          <label>
+            Course
+            <select value={course} onChange={(e) => setCourse(e.target.value)}>
+              <option value="">Independent practice</option>
+              {courses.data?.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label>
-          <span>Prompt or question <span aria-hidden="true" className="danger-text">*</span></span>
+          <span>
+            Prompt or question{" "}
+            <span aria-hidden="true" className="danger-text">
+              *
+            </span>
+          </span>
           <textarea
             name="title"
             rows={2}
@@ -312,14 +416,21 @@ function PracticeModal({
             onChange={(e) => setTitle(e.target.value)}
           />
           {touched.title && titleError && (
-            <small role="alert" className="danger-text">{titleError}</small>
+            <small role="alert" className="danger-text">
+              {titleError}
+            </small>
           )}
         </label>
 
         {kind === "Multiple choice" && (
           <>
             <label>
-              <span>Options (one distinct option per line) <span aria-hidden="true" className="danger-text">*</span></span>
+              <span>
+                Options (one distinct option per line){" "}
+                <span aria-hidden="true" className="danger-text">
+                  *
+                </span>
+              </span>
               <textarea
                 name="options_raw"
                 rows={4}
@@ -331,7 +442,10 @@ function PracticeModal({
                   const nextRaw = e.target.value;
                   setOptionsRaw(nextRaw);
                   if (correctAnswer) {
-                    const nextOpts = nextRaw.split("\n").map((s) => s.trim()).filter(Boolean);
+                    const nextOpts = nextRaw
+                      .split("\n")
+                      .map((s) => s.trim())
+                      .filter(Boolean);
                     if (!nextOpts.includes(correctAnswer)) {
                       setCorrectAnswer("");
                     }
@@ -340,50 +454,44 @@ function PracticeModal({
                 placeholder={"O(1)\nO(log n)\nO(n)\nO(n log n)"}
               />
               {touched.options && mcqCheck.error && (
-                <small role="alert" className="danger-text">{mcqCheck.error}</small>
+                <small role="alert" className="danger-text">
+                  {mcqCheck.error}
+                </small>
               )}
             </label>
-            {mcqCheck.options.length >= 2 && (
+            {
               <label>
                 <span>
                   Correct answer{" "}
-                  <span aria-hidden="true" className="danger-text">*</span>
-                  {editing && editing.kind === "Multiple choice" && !optionsChanged
-                    ? " (leave as-is or update)"
-                    : ""}
+                  <span aria-hidden="true" className="danger-text">
+                    *
+                  </span>
                 </span>
                 <select
                   name="correct_answer"
                   required
                   aria-invalid={Boolean(touched.answer && mcqAnswerError)}
                   onBlur={() => setTouched((t) => ({ ...t, answer: true }))}
-                  value={
-                    keepExistingMcq
-                      ? "__keep__"
-                      : mcqCheck.options.includes(correctAnswer)
-                        ? correctAnswer
-                        : ""
-                  }
-                  onChange={(e) =>
-                    setCorrectAnswer(e.target.value === "__keep__" ? "" : e.target.value)
-                  }
+                  value={hasValidMcqSelection ? correctAnswer : ""}
+                  onChange={(e) => setCorrectAnswer(e.target.value)}
                 >
-                  {editing && editing.kind === "Multiple choice" && !optionsChanged ? (
-                    <option value="__keep__">Keep existing saved answer</option>
-                  ) : (
-                    <option value="">Select the correct answer</option>
-                  )}
+                  <option value="">Select the correct answer</option>
                   {mcqCheck.options.map((opt) => (
                     <option key={opt} value={opt}>
                       {opt}
                     </option>
                   ))}
                 </select>
-                {mcqAnswerError && (touched.answer || touched.options || Boolean(optionsRaw.trim())) && (
-                  <small role="alert" className="danger-text">{mcqAnswerError}</small>
-                )}
+                {mcqAnswerError &&
+                  (touched.answer ||
+                    touched.options ||
+                    Boolean(optionsRaw.trim())) && (
+                    <small role="alert" className="danger-text">
+                      {mcqAnswerError}
+                    </small>
+                  )}
               </label>
-            )}
+            }
           </>
         )}
 
@@ -451,7 +559,9 @@ function PracticeModal({
               rows={4}
               value={checklistRaw}
               onChange={(e) => setChecklistRaw(e.target.value)}
-              placeholder={"Design database schema\nWrite API endpoints\nAdd pytest tests"}
+              placeholder={
+                "Design database schema\nWrite API endpoints\nAdd pytest tests"
+              }
             />
           </label>
         )}
@@ -477,18 +587,20 @@ function PracticeModal({
           </label>
         )}
         <Button disabled={busy || !isValid}>
-          {busy
-            ? "Saving…"
-            : editing
-              ? "Save changes"
-              : "Save practice item"}
+          {busy ? "Saving…" : editing ? "Save changes" : "Save practice item"}
         </Button>
       </form>
     </Modal>
   );
 }
 
-const PRACTICE_TABS = ["all", "coding", "quizzes", "assignments", "milestones"] as const;
+const PRACTICE_TABS = [
+  "all",
+  "coding",
+  "quizzes",
+  "assignments",
+  "milestones",
+] as const;
 type PracticeTab = (typeof PRACTICE_TABS)[number];
 
 export default function Practice({ lesson }: { lesson?: Lesson }) {
@@ -496,7 +608,10 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
   const [editing, setEditing] = useState<PracticeItem | null>(null);
   const [tab, setTab] = useState<PracticeTab>("all");
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | "open" | "done">("all");
+  const [topicFilter, setTopicFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "open" | "done">(
+    "all",
+  );
   const [submittingId, setSubmittingId] = useState<string | null>(null);
 
   const { data, error } = useData<PracticeItem[]>("practice");
@@ -510,13 +625,19 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
         (!t.lesson_id && t.module_id === lesson.module_id)
       );
     }
+    if (topicFilter && t.topic !== topicFilter) return false;
     if (tab === "coding" && t.kind !== "Coding exercise") return false;
-    if (tab === "quizzes" && !["Multiple choice", "True/False", "Short answer"].includes(t.kind)) return false;
+    if (
+      tab === "quizzes" &&
+      !["Multiple choice", "True/False", "Short answer"].includes(t.kind)
+    )
+      return false;
     if (tab === "assignments" && t.kind !== "Assignment") return false;
     if (tab === "milestones" && t.kind !== "Project milestone") return false;
     if (statusFilter === "open" && t.done) return false;
     if (statusFilter === "done" && !t.done) return false;
-    if (q && !`${t.title} ${t.topic || ""} ${t.kind}`.toLowerCase().includes(q)) return false;
+    if (q && !`${t.title} ${t.topic || ""} ${t.kind}`.toLowerCase().includes(q))
+      return false;
     return true;
   });
 
@@ -532,7 +653,7 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
           <div className="grow">
             <h1>Practice</h1>
             <p className="text-sm tabular">
-              {openCount} open · {doneCount} completed · Quizzes grade automatically; coding drafts save privately.
+              {openCount} open · {doneCount} completed
             </p>
           </div>
         )}
@@ -580,6 +701,19 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
             onChange={(e) => setSearch(e.target.value)}
           />
           <select
+            className="!w-auto max-w-full"
+            aria-label="Filter by topic"
+            value={topicFilter}
+            onChange={(e) => setTopicFilter(e.target.value)}
+          >
+            <option value="">All topics</option>
+            {[...new Set(data?.map((t) => t.topic).filter(Boolean))]
+              .sort()
+              .map((t) => (
+                <option key={t}>{t}</option>
+              ))}
+          </select>
+          <select
             className="!w-auto"
             aria-label="Filter practice status"
             value={statusFilter}
@@ -595,15 +729,24 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
       )}
 
       {!items || !attempts.data ? (
-        <ListPageSkeleton error={error || attempts.error} />
+        <ListPageSkeleton
+          kind="practice"
+          section
+          error={error || attempts.error}
+        />
       ) : !items.length ? (
         <div className="card stack">
           <div className="row">
             <Code2 className="w-4 h-4" />
-            <h3>{data?.length ? "No matching practice items" : "No practice items yet"}</h3>
+            <h3>
+              {data?.length
+                ? "No matching practice items"
+                : "No practice items yet"}
+            </h3>
           </div>
           <p className="text-sm">
-            Create quizzes, short-answer drills, coding exercises, or project checklists.
+            Create quizzes, short-answer drills, coding exercises, or project
+            checklists.
           </p>
         </div>
       ) : (
@@ -626,13 +769,13 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
                       save("practice/" + t.id, { done: !t.done }, "PATCH")
                     }
                   />
-                  <span className={"font-medium " + (t.done ? "line-through" : "")}>
+                  <span
+                    className={"font-medium " + (t.done ? "line-through" : "")}
+                  >
                     {t.title}
                   </span>
                 </label>
-                <small>
-                  {[t.kind, t.topic].filter(Boolean).join(" · ")}
-                </small>
+                <small>{[t.kind, t.topic].filter(Boolean).join(" · ")}</small>
                 <div className="row !gap-0">
                   <Icon
                     title="Edit practice"
@@ -658,37 +801,31 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
                         onSelect: () =>
                           save("practice/" + t.id, { done: !t.done }, "PATCH"),
                       },
-                      ...(t.kind === "Coding exercise"
-                        ? [
-                            {
-                              label: "Reset draft code",
-                              icon: <RotateCcw />,
-                              onSelect: async () => {
-                                if (
-                                  await save(
-                                    "practice/" + t.id,
-                                    { draft_code: t.starter_code || "" },
-                                    "PATCH",
-                                  )
-                                ) {
-                                  toast.success("Draft reset to starter code");
-                                }
-                              },
-                            },
-                          ]
-                        : []),
                       {
                         label: "Delete practice",
                         icon: <Trash2 />,
                         destructive: true,
                         separatorBefore: true,
                         onSelect: async () => {
-                          await remove("practice/" + t.id, t.title, {
-                            title: "Delete practice item?",
-                            description:
-                              "Removes this practice item. Historical attempt logs remain preserved.",
-                            confirmLabel: "Delete practice",
-                          });
+                          const uid = useAuth.getState().user?.id;
+                          if (
+                            await remove("practice/" + t.id, t.title, {
+                              title: "Delete practice item?",
+                              description:
+                                "Removes this practice item. Historical attempt logs remain preserved.",
+                              confirmLabel: "Delete practice",
+                            })
+                          ) {
+                            try {
+                              localStorage.removeItem(
+                                "currio:practice-draft:" + uid + ":" + t.id,
+                              );
+                            } catch {
+                              toast.warning(
+                                "Check browser storage for a remaining draft.",
+                              );
+                            }
+                          }
                         },
                       },
                     ]}
@@ -737,8 +874,10 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
                     });
                     setSubmittingId(null);
                     if (res) {
-                      if (res.correct === true) toast.success(res.feedback || "Correct");
-                      else if (res.correct === false) toast.error(res.feedback || "Incorrect");
+                      if (res.correct === true)
+                        toast.success(res.feedback || "Correct");
+                      else if (res.correct === false)
+                        toast.error(res.feedback || "Incorrect");
                       else toast.info(res.feedback || "Answer recorded");
                     }
                   }}
@@ -746,7 +885,12 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
                   <div className="stack">
                     {choices.map((opt) => (
                       <label className="row line text-sm" key={opt}>
-                        <input type="radio" name="answer" value={opt} required />
+                        <input
+                          type="radio"
+                          name="answer"
+                          value={opt}
+                          required
+                        />
                         <span>{opt}</span>
                       </label>
                     ))}
@@ -800,7 +944,10 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
                         <span className="grow truncate font-mono">
                           {a.answer}
                         </span>
-                        <small>{a.feedback || new Date(a.created_at).toLocaleString()}</small>
+                        <small>
+                          {a.feedback ||
+                            new Date(a.created_at).toLocaleString()}
+                        </small>
                       </div>
                     ))}
                   </div>

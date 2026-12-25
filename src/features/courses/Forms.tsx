@@ -41,7 +41,11 @@ export function CourseForm() {
     }
   }
   return (
-    <Modal title={c ? "Course settings" : "Create course"} close={close}>
+    <Modal
+      title={c ? "Course settings" : "Create course"}
+      close={close}
+      lockClose={busy}
+    >
       <form
         className="stack"
         noValidate
@@ -50,7 +54,9 @@ export function CourseForm() {
           if (busy) return;
           setTouched(true);
           if (titleError) {
-            e.currentTarget.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+            e.currentTarget
+              .querySelector<HTMLElement>('[aria-invalid="true"]')
+              ?.focus();
             return;
           }
           const d = values(e.currentTarget);
@@ -59,6 +65,12 @@ export function CourseForm() {
             c ? path : "courses",
             {
               ...d,
+              ...(c?.playlistThumbnail
+                ? {
+                    usePlaylistCover: d.cover === "Playlist",
+                    cover: d.cover === "Playlist" ? c.cover : d.cover,
+                  }
+                : {}),
               title: title.trim(),
               deadline: d.deadline || null,
               archived: d.archived === "on",
@@ -71,7 +83,12 @@ export function CourseForm() {
         }}
       >
         <label>
-          <span>Course title <span aria-hidden="true" className="danger-text">*</span></span>
+          <span>
+            Course title{" "}
+            <span aria-hidden="true" className="danger-text">
+              *
+            </span>
+          </span>
           <input
             name="title"
             value={title}
@@ -83,7 +100,9 @@ export function CourseForm() {
             placeholder="e.g. Python Fundamentals"
           />
           {touched && titleError && (
-            <small role="alert" className="danger-text">{titleError}</small>
+            <small role="alert" className="danger-text">
+              {titleError}
+            </small>
           )}
         </label>
         <label>
@@ -107,13 +126,23 @@ export function CourseForm() {
         <fieldset className="stack">
           <legend>Cover</legend>
           <div className="grid grid-cols-4 gap-2">
-            {["Alpine", "Forest", "Dusk", "Slate"].map((t) => (
+            {[
+              ...(c?.playlistThumbnail ? ["Playlist"] : []),
+              "Alpine",
+              "Forest",
+              "Dusk",
+              "Slate",
+            ].map((t) => (
               <label key={t} className={"cover " + t}>
                 <input
                   type="radio"
                   name="cover"
                   value={t}
-                  defaultChecked={(c?.cover || "Alpine") === t}
+                  defaultChecked={
+                    (c?.usePlaylistCover && c.playlistThumbnail
+                      ? "Playlist"
+                      : c?.cover || "Alpine") === t
+                  }
                 />
                 {t}
               </label>
@@ -226,7 +255,11 @@ export function ModuleForm() {
   const [touched, setTouched] = useState(false);
   const titleError = !title.trim() ? "Module title is required." : "";
   return (
-    <Modal title={m ? "Edit module" : "New module"} close={close} lockClose={busy}>
+    <Modal
+      title={m ? "Edit module" : "New module"}
+      close={close}
+      lockClose={busy}
+    >
       <form
         className="stack"
         noValidate
@@ -235,7 +268,9 @@ export function ModuleForm() {
           if (busy) return;
           setTouched(true);
           if (titleError) {
-            e.currentTarget.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+            e.currentTarget
+              .querySelector<HTMLElement>('[aria-invalid="true"]')
+              ?.focus();
             return;
           }
           const d = values(e.currentTarget);
@@ -261,7 +296,12 @@ export function ModuleForm() {
         }}
       >
         <label>
-          <span>Module title <span aria-hidden="true" className="danger-text">*</span></span>
+          <span>
+            Module title{" "}
+            <span aria-hidden="true" className="danger-text">
+              *
+            </span>
+          </span>
           <input
             required
             name="title"
@@ -272,7 +312,9 @@ export function ModuleForm() {
             onChange={(e) => setTitle(e.target.value)}
           />
           {touched && titleError && (
-            <small role="alert" className="danger-text">{titleError}</small>
+            <small role="alert" className="danger-text">
+              {titleError}
+            </small>
           )}
         </label>
         <label>
@@ -312,7 +354,11 @@ export function LessonForm() {
   const urlError = !urlCheck.ok ? urlCheck.error : "";
   const isValid = !titleError && urlCheck.ok;
   return (
-    <Modal title={l ? "Lesson properties" : "New lesson"} close={close} lockClose={busy}>
+    <Modal
+      title={l ? "Lesson properties" : "New lesson"}
+      close={close}
+      lockClose={busy}
+    >
       <form
         className="stack"
         noValidate
@@ -321,7 +367,9 @@ export function LessonForm() {
           if (busy) return;
           setTouched({ title: true, url: true });
           if (!isValid || !urlCheck.ok) {
-            e.currentTarget.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+            e.currentTarget
+              .querySelector<HTMLElement>('[aria-invalid="true"]')
+              ?.focus();
             return;
           }
           const d = values(e.currentTarget);
@@ -357,7 +405,12 @@ export function LessonForm() {
           </select>
         </label>
         <label>
-          <span>Lesson title <span aria-hidden="true" className="danger-text">*</span></span>
+          <span>
+            Lesson title{" "}
+            <span aria-hidden="true" className="danger-text">
+              *
+            </span>
+          </span>
           <input
             name="title"
             required
@@ -368,13 +421,20 @@ export function LessonForm() {
             onChange={(e) => setTitle(e.target.value)}
           />
           {touched.title && titleError && (
-            <small role="alert" className="danger-text">{titleError}</small>
+            <small role="alert" className="danger-text">
+              {titleError}
+            </small>
           )}
         </label>
         {l?.original && <small>Original YouTube title · {l.original}</small>}
         {!urlOptional && (
           <label>
-            <span>Source URL <span aria-hidden="true" className="danger-text">*</span></span>
+            <span>
+              Source URL{" "}
+              <span aria-hidden="true" className="danger-text">
+                *
+              </span>
+            </span>
             <input
               type="url"
               required
@@ -386,13 +446,16 @@ export function LessonForm() {
               placeholder="https://..."
             />
             {touched.url && urlError && (
-              <small role="alert" className="danger-text">{urlError}</small>
+              <small role="alert" className="danger-text">
+                {urlError}
+              </small>
             )}
           </label>
         )}
         {type === "PDF" && (
           <small>
-            PDFs are linked by external URL rather than uploaded to server storage.
+            PDFs are linked by external URL rather than uploaded to server
+            storage.
           </small>
         )}
         <label>

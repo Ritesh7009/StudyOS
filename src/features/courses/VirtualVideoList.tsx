@@ -139,6 +139,14 @@ export default function VirtualVideoList({
             <div
               key={`${v.video_id}-${videoIdx}`}
               role="listitem"
+              draggable={showModuleSelect && isChecked}
+              onDragStart={(e) =>
+                e.dataTransfer.setData(
+                  "application/x-currio-lesson",
+                  String(videoIdx),
+                )
+              }
+              title={v.title}
               className={`vid-row${v.available ? "" : " is-unavailable"}`}
               style={{
                 position: "absolute",

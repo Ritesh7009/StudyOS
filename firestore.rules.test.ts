@@ -187,3 +187,45 @@ test("deletion lock is server-only and freezes workspace writes", async () => {
   await assertFails(deleteDoc(doc(own, path)));
   await assertFails(setDoc(doc(own, course + "4"), data));
 });
+
+test("playlist artwork accepts YouTube images only and preserves ownership", async () => {
+  const artist = uid + "artwork";
+  const artistDb = env
+    .authenticatedContext(artist, { email_verified: true })
+    .firestore();
+  const courseRef = "users/" + artist + "/courses/thumb";
+  const valid = { ...data, ownerId: artist };
+  const playlistThumbnail = "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg";
+  await assertFails(
+    setDoc(doc(artistDb, courseRef), {
+      ...valid,
+      playlistThumbnail: "https://i.ytimg.com.example.org/image",
+    }),
+  );
+  await assertFails(
+    setDoc(doc(artistDb, courseRef), {
+      ...valid,
+      playlistThumbnail,
+      usePlaylistCover: "yes",
+    }),
+  );
+  await assertSucceeds(
+    setDoc(doc(artistDb, courseRef), {
+      ...valid,
+      playlistThumbnail,
+      usePlaylistCover: true,
+    }),
+  );
+  await assertFails(
+    updateDoc(doc(other, courseRef), {
+      usePlaylistCover: false,
+      updatedAt: stamp,
+    }),
+  );
+  await assertSucceeds(
+    updateDoc(doc(artistDb, courseRef), {
+      usePlaylistCover: false,
+      updatedAt: stamp,
+    }),
+  );
+});

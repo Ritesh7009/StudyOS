@@ -42,3 +42,44 @@ test("reject unsafe URLs and ambiguous answer choices", () => {
     ).error,
   );
 });
+
+import { readCardsCsv } from "../src/features/revision/csv";
+import { templates } from "../src/features/learning-paths/templates";
+test("CSV preserves quotes and newlines and rejects incomplete rows", () => {
+  assert.deepEqual(
+    readCardsCsv('Front,Back\r\n"one, two","Say ""yes""\nnow"'),
+    [{ front: "one, two", back: 'Say "yes"\nnow', kind: "qa" }],
+  );
+  for (const invalid of [
+    "Front,Back\nX,",
+    'Front,Back\n"Open,Answer',
+    "Front,Front\n1,2",
+  ])
+    assert.throws(() => readCardsCsv(invalid));
+});
+test("roadmap outlines contain real objectives and milestones", () => {
+  assert.equal(new Set(templates.map((t) => t.title)).size, 8);
+  for (const t of templates)
+    assert.ok(
+      t.stages.length >= 4 && t.stages.every((stage) => stage.every(Boolean)),
+    );
+  assert.ok(validateMcqOptions("Red\n\nBlue").error);
+});
+
+import { elapsed, paused, type StudyInterval } from "../src/lib/studyClock.ts";
+test("study intervals exclude paused time and cap background time at the target", () => {
+  const s: StudyInterval = {
+    mode: "Focus",
+    id: "sample",
+    lesson: "a",
+    date: "2026-01-01",
+    limit: 60000,
+    accumulated: 0,
+    since: 1000,
+  };
+  assert.equal(elapsed(s, 500), 0);
+  const p = paused(s, 6500);
+  assert.equal(elapsed(p, 50000), 5500);
+  assert.equal(elapsed({ ...p, since: 50000 }, 51000), 6500);
+  assert.equal(elapsed({ ...p, since: 50000 }, 150000), 60000);
+});

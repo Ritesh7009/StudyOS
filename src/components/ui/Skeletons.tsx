@@ -17,24 +17,21 @@ export function DashboardSkeleton({ error }: { error?: Error | null }) {
   if (error) return <ErrorCard error={error} />;
   return (
     <div className="stack" role="status" aria-label="Loading dashboard">
-      <div className="skel skel-hero" />
-      <div className="home">
+      <div className="skel skel-title" />
+      <div className="desk">
+        <div className="skel skel-panel" />
         <div className="stack">
-          <div className="skel-strip">
-            <div className="skel skel-kpi" />
-            <div className="skel skel-kpi" />
-            <div className="skel skel-kpi" />
-            <div className="skel skel-kpi" />
-          </div>
-          <div className="skel-card-grid">
-            <div className="skel skel-card" />
-            <div className="skel skel-card" />
-          </div>
+          <div className="skel skel-title" />
+          {[1, 2, 3].map((n) => (
+            <div key={n} className="skel skel-line" />
+          ))}
         </div>
         <div className="stack">
-          <div className="skel skel-panel" />
-          <div className="skel skel-panel-sm" />
+          {[1, 2, 3].map((n) => (
+            <div className="skel skel-row" key={n} />
+          ))}
         </div>
+        <div className="skel skel-panel-sm" />
       </div>
     </div>
   );
@@ -147,19 +144,85 @@ export function NotesSkeleton({ error }: { error?: Error | null }) {
   );
 }
 
-export function ListPageSkeleton({ error }: { error?: Error | null }) {
+type ListKind =
+  | "planner"
+  | "revision"
+  | "practice"
+  | "resources"
+  | "bookmarks"
+  | "paths"
+  | "settings"
+  | "help";
+export function ListPageSkeleton({
+  error,
+  kind,
+  section = false,
+}: {
+  error?: Error | null;
+  kind?: ListKind;
+  section?: boolean;
+}) {
   if (error) return <ErrorCard error={error} />;
+  const rows = kind === "settings" ? 3 : kind === "paths" ? 2 : 4;
   return (
-    <div className="stack" role="status" aria-label="Loading content">
-      <div className="row wrap">
-        <div className="skel skel-title grow" />
-        <div className="skel skel-btn" />
-      </div>
-      <div className="skel skel-tabs" />
-      <div className="skel skel-row" />
-      <div className="skel skel-row" />
-      <div className="skel skel-row" />
-      <div className="skel skel-row" />
+    <div
+      className="stack"
+      role="status"
+      aria-label={"Loading " + (kind || "content")}
+    >
+      {!section && (
+        <div className="row wrap">
+          <div className="skel skel-title grow" />
+          {kind !== "settings" && kind !== "help" && (
+            <div className="skel skel-btn" />
+          )}
+        </div>
+      )}
+      {!section &&
+        ["planner", "revision", "practice", "resources"].includes(
+          kind || "",
+        ) && <div className="skel skel-tabs" />}
+      {kind === "planner" && !section && (
+        <div className="skel-strip">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="skel skel-kpi" />
+          ))}
+        </div>
+      )}
+      {kind === "revision" ? (
+        <div className="flashcard-stage stack">
+          <div className="skel skel-line" />
+          <div className="skel skel-panel" />
+          <div className="skel skel-bar" />
+        </div>
+      ) : (
+        Array.from({ length: rows }, (_, i) => (
+          <div key={i} className="row">
+            {kind !== "help" && (
+              <div
+                className="skel"
+                style={{
+                  width: kind === "resources" ? 48 : 20,
+                  height: kind === "resources" ? 48 : 20,
+                }}
+              />
+            )}
+            <div className="stack grow">
+              <div
+                className="skel skel-line"
+                style={{ width: i % 2 ? "52%" : "66%" }}
+              />
+              {kind !== "planner" && (
+                <div className="skel skel-line" style={{ width: "38%" }} />
+              )}
+              {(kind === "paths" || kind === "help" || kind === "practice") && (
+                <div className="skel skel-bar" />
+              )}
+            </div>
+            {kind === "settings" && <div className="skel skel-btn" />}
+          </div>
+        ))
+      )}
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import { NotesSkeleton } from "../../components/ui/Skeletons";
+import { onTabKeyDown } from "../../lib/tabs";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Markdown from "react-markdown";
@@ -33,7 +35,7 @@ import {
   useAuth,
   useData,
 } from "../../services/api";
-import { Icon, Loading, Modal, time, values } from "../../components/ui/common";
+import { Icon, Modal, time, values } from "../../components/ui/common";
 import ActionMenu from "../../components/ui/ActionMenu";
 import { Button } from "../../components/ui/button";
 import { confirmDialog } from "../../stores/confirm";
@@ -72,6 +74,33 @@ export function Render({
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[[rehypeSanitize, mdSchema], rehypeHighlight]}
         components={{
+          pre: ({ children }) => (
+            <div className="code-block">
+              <Button
+                className="icon"
+                type="button"
+                variant="secondary"
+                title="Copy code"
+                aria-label="Copy code"
+                onClick={async (e) => {
+                  const text =
+                    e.currentTarget.parentElement?.querySelector(
+                      "code",
+                    )?.textContent;
+                  try {
+                    if (!text) throw Error();
+                    await navigator.clipboard.writeText(text);
+                    toast.success("Code copied");
+                  } catch {
+                    toast.error("Could not copy code");
+                  }
+                }}
+              >
+                <Copy />
+              </Button>
+              <pre>{children}</pre>
+            </div>
+          ),
           a: ({ href, children }) => {
             if (seek && href?.match(/^#t=\d+$/)) {
               return (
@@ -149,8 +178,15 @@ export function Editor({
           body?: string;
           tags?: string;
         };
-        const snap = normalize(parsed.title || "", parsed.body || "", parsed.tags || "");
-        if (snap !== last.current && (parsed.title?.trim() || parsed.body?.trim())) {
+        const snap = normalize(
+          parsed.title || "",
+          parsed.body || "",
+          parsed.tags || "",
+        );
+        if (
+          snap !== last.current &&
+          (parsed.title?.trim() || parsed.body?.trim())
+        ) {
           setTitle(parsed.title || initialTitle);
           setBody(parsed.body || initialBody);
           setTags(parsed.tags || initialTags);
@@ -167,7 +203,8 @@ export function Editor({
   }, [draftKey]);
 
   const isDirty = latest.current !== last.current;
-  const isBlankNew = !stored.current && !title.trim() && !body.trim() && !tags.trim();
+  const isBlankNew =
+    !stored.current && !title.trim() && !body.trim() && !tags.trim();
 
   function clearDraft() {
     try {
@@ -179,7 +216,10 @@ export function Editor({
 
   function saveDraftLocal(t: string, b: string, tg: string) {
     try {
-      localStorage.setItem(draftKey, JSON.stringify({ title: t, body: b, tags: tg, at: Date.now() }));
+      localStorage.setItem(
+        draftKey,
+        JSON.stringify({ title: t, body: b, tags: tg, at: Date.now() }),
+      );
     } catch {
       // ignore storage quota errors
     }
@@ -256,7 +296,8 @@ export function Editor({
         return true;
       } catch (e) {
         const msg = (e as Error).message || "Could not save note";
-        if (latest.current === content) saveDraftLocal(snapTitle, snapBody, snapTags);
+        if (latest.current === content)
+          saveDraftLocal(snapTitle, snapBody, snapTags);
         if (mounted.current) {
           setSaveFailed(true);
           if (/conflict|modified/i.test(msg)) setStatus("Conflict detected");
@@ -311,7 +352,8 @@ export function Editor({
     const start = a.selectionStart;
     const end = a.selectionEnd;
     const selected = body.slice(start, end) || placeholder;
-    const next = body.slice(0, start) + before + selected + after + body.slice(end);
+    const next =
+      body.slice(0, start) + before + selected + after + body.slice(end);
     setBody(next);
     requestAnimationFrame(() => {
       a.focus();
@@ -345,7 +387,9 @@ export function Editor({
     <Modal title={note ? "Edit note" : "New note"} close={finish} wide>
       {hasDraftNotice && (
         <div className="practice-notice row wrap">
-          <span className="grow">Restored an unsaved draft from this device.</span>
+          <span className="grow">
+            Restored an unsaved draft from this device.
+          </span>
           <button
             type="button"
             className="link text-xs"
@@ -372,11 +416,24 @@ export function Editor({
         onChange={(e) => setTitle(e.target.value)}
       />
       <div className="row wrap">
-        <div className="tabs row" role="tablist" aria-label="Editor view mode">
+        <div
+          className="tabs row"
+          role="tablist"
+          aria-label="Editor view mode"
+          onKeyDown={(e) =>
+            onTabKeyDown(
+              e,
+              ["split", "edit", "preview"] as const,
+              mode,
+              setMode,
+            )
+          }
+        >
           {(["split", "edit", "preview"] as const).map((m) => (
             <button
               type="button"
               role="tab"
+              tabIndex={mode === m ? 0 : -1}
               aria-selected={mode === m}
               key={m}
               onClick={() => setMode(m)}
@@ -386,26 +443,51 @@ export function Editor({
           ))}
         </div>
         {mode !== "preview" && (
-          <div className="row !gap-0.5" role="toolbar" aria-label="Markdown formatting">
-            <Icon title="Heading" onClick={() => insertSnippet("## ", "", "Heading")}>
+          <div
+            className="row !gap-0.5"
+            role="toolbar"
+            aria-label="Markdown formatting"
+          >
+            <Icon
+              title="Heading"
+              onClick={() => insertSnippet("## ", "", "Heading")}
+            >
               <Heading2 />
             </Icon>
-            <Icon title="Bold" onClick={() => insertSnippet("**", "**", "bold")}>
+            <Icon
+              title="Bold"
+              onClick={() => insertSnippet("**", "**", "bold")}
+            >
               <Bold />
             </Icon>
-            <Icon title="Italic" onClick={() => insertSnippet("*", "*", "italic")}>
+            <Icon
+              title="Italic"
+              onClick={() => insertSnippet("*", "*", "italic")}
+            >
               <Italic />
             </Icon>
-            <Icon title="Bullet list" onClick={() => insertSnippet("- ", "", "Item")}>
+            <Icon
+              title="Bullet list"
+              onClick={() => insertSnippet("- ", "", "Item")}
+            >
               <List />
             </Icon>
-            <Icon title="Checklist" onClick={() => insertSnippet("- [ ] ", "", "Task")}>
+            <Icon
+              title="Checklist"
+              onClick={() => insertSnippet("- [ ] ", "", "Task")}
+            >
               <CheckSquare />
             </Icon>
-            <Icon title="Code block" onClick={() => insertSnippet("```\n", "\n```", "code")}>
+            <Icon
+              title="Code block"
+              onClick={() => insertSnippet("```\n", "\n```", "code")}
+            >
               <Code />
             </Icon>
-            <Icon title="Link" onClick={() => insertSnippet("[", "](https://)", "label")}>
+            <Icon
+              title="Link"
+              onClick={() => insertSnippet("[", "](https://)", "label")}
+            >
               <Link2 />
             </Icon>
           </div>
@@ -427,9 +509,7 @@ export function Editor({
 
       <div
         className={
-          mode === "split"
-            ? "grid grid-cols-1 md:grid-cols-2 gap-4"
-            : "stack"
+          mode === "split" ? "grid grid-cols-1 md:grid-cols-2 gap-4" : "stack"
         }
       >
         {mode !== "preview" && (
@@ -574,7 +654,9 @@ export default function Notes({ lesson, position, seek }: Props) {
   const nav = useNavigate(),
     [edit, set] = useState<Note | null>(),
     [cardNote, setCardNote] = useState<Note | null>(null),
-    [selectedId, setSelectedId] = useState<string>(""),
+    [selectedId, setSelectedId] = useState<string>(
+      () => new URLSearchParams(location.search).get("note") || "",
+    ),
     [query, search] = useState(""),
     [course, filter] = useState("");
   const list = useData<Summary[]>("courses?sort=name", !lesson);
@@ -591,9 +673,7 @@ export default function Notes({ lesson, position, seek }: Props) {
       <div className="row !gap-0">
         <Icon
           title={n.pinned ? "Unpin" : "Pin"}
-          onClick={() =>
-            save("notes/" + n.id, { pinned: !n.pinned }, "PATCH")
-          }
+          onClick={() => save("notes/" + n.id, { pinned: !n.pinned }, "PATCH")}
         >
           <Pin fill={n.pinned ? "currentColor" : "none"} />
         </Icon>
@@ -638,7 +718,9 @@ export default function Notes({ lesson, position, seek }: Props) {
               separatorBefore: true,
               onSelect: async () => {
                 try {
-                  await navigator.clipboard.writeText(`# ${n.title}\n\n${n.body}`);
+                  await navigator.clipboard.writeText(
+                    `# ${n.title}\n\n${n.body}`,
+                  );
                   toast.success("Copied Markdown to clipboard");
                 } catch {
                   toast.error("Could not copy to clipboard");
@@ -737,9 +819,12 @@ export default function Notes({ lesson, position, seek }: Props) {
         )}
       </div>
       {!data ? (
-        <Loading error={error} />
+        <NotesSkeleton error={error} />
       ) : !data.length ? (
-        <p>No notes here yet. Capture concepts, code snippets, or timestamps as you study.</p>
+        <p>
+          No notes here yet. Capture concepts, code snippets, or timestamps as
+          you study.
+        </p>
       ) : lesson ? (
         data.map((n) => (
           <article key={n.id} className="card stack">
@@ -763,7 +848,9 @@ export default function Notes({ lesson, position, seek }: Props) {
                 <button
                   key={n.id}
                   type="button"
-                  className={"note-list-item" + (selected ? " is-selected" : "")}
+                  className={
+                    "note-list-item" + (selected ? " is-selected" : "")
+                  }
                   onClick={() => setSelectedId(n.id)}
                 >
                   <div className="row">
@@ -804,10 +891,7 @@ export default function Notes({ lesson, position, seek }: Props) {
                   <Pencil />
                   Edit note
                 </Button>
-                <Button
-                  variant="ghost"
-                  onClick={() => setCardNote(activeNote)}
-                >
+                <Button variant="ghost" onClick={() => setCardNote(activeNote)}>
                   <Layers />
                   Create flashcard
                 </Button>
@@ -835,7 +919,7 @@ export function Summary({ lesson }: { lesson: string }) {
   const { data, error } = useData<Note[]>("notes?lesson_id=" + lesson);
   const [edit, set] = useState(false);
   const n = data?.find((x) => x.title === "Personal summary");
-  if (!data) return <Loading error={error} />;
+  if (!data) return <NotesSkeleton error={error} />;
   return (
     <section className="stack">
       <h3>Personal summary</h3>

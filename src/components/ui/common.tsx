@@ -1,6 +1,12 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { X, Sun, Moon, RefreshCw } from "lucide-react";
-import { useRef, useEffect, useSyncExternalStore, type ReactNode } from "react";
+import {
+  useCallback,
+  useRef,
+  useEffect,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { Button } from "./button";
 export function Logo() {
   return (
@@ -11,11 +17,13 @@ export function Logo() {
   );
 }
 export function Icon({
+  pressed,
   title,
   onClick,
   children,
   disabled = false,
 }: {
+  pressed?: boolean;
   title: string;
   onClick: () => void;
   children: ReactNode;
@@ -28,6 +36,7 @@ export function Icon({
       className="icon"
       title={title}
       aria-label={title}
+      aria-pressed={pressed}
       disabled={disabled}
       onClick={onClick}
     >
@@ -43,8 +52,10 @@ export type ThemeMode = "dark" | "light" | "system";
 export function resolveLightTheme(mode: string | null | undefined): boolean {
   if (mode === "light") return true;
   if (mode === "system") {
-    return typeof window !== "undefined" &&
-      window.matchMedia("(prefers-color-scheme: light)").matches;
+    return (
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-color-scheme: light)").matches
+    );
   }
   return false;
 }
@@ -89,13 +100,32 @@ const DIRTY_GUARDED_TITLES = [
   "Edit resource",
   "New task",
   "Edit task",
+  "Create flashcard from note",
   "New deck",
   "Edit deck",
   "New flashcard",
   "Edit flashcard",
   "Generate study plan",
   "Attach selected resources",
+  "Import cards",
 ];
+
+function snapshot(node: HTMLElement) {
+  return JSON.stringify(
+    Array.from(
+      node.querySelectorAll<
+        HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+      >("input,textarea,select"),
+      (el) => [
+        el.name,
+        el instanceof HTMLInputElement &&
+        ["checkbox", "radio"].includes(el.type)
+          ? el.checked
+          : el.value,
+      ],
+    ),
+  );
+}
 
 export function Modal({
   title,
@@ -114,13 +144,21 @@ export function Modal({
   lockClose?: boolean;
   dirty?: boolean;
 }) {
-  const dirtyRef = useRef(false);
-  const check =
-    typeof controlledDirty === "boolean"
-      ? false
-      : DIRTY_GUARDED_TITLES.includes(title);
-  const isDirty = () =>
-    typeof controlledDirty === "boolean" ? controlledDirty : dirtyRef.current;
+  // Capture initial values once, including unchecked and unnamed controls.
+  const host = useRef<HTMLDivElement | null>(null);
+  const baseline = useRef("");
+  const bind = useCallback((node: HTMLDivElement | null) => {
+    host.current = node;
+    if (node) baseline.current = snapshot(node);
+  }, []);
+  function isDirty() {
+    if (controlledDirty !== undefined) return controlledDirty;
+    return (
+      DIRTY_GUARDED_TITLES.includes(title) &&
+      !!host.current &&
+      baseline.current !== snapshot(host.current)
+    );
+  }
 
   useEffect(() => {
     function warn(e: BeforeUnloadEvent) {
@@ -152,9 +190,7 @@ export function Modal({
       <Dialog.Portal>
         <Dialog.Overlay className="overlay" />
         <Dialog.Content
-          onChangeCapture={() => {
-            if (check) dirtyRef.current = true;
-          }}
+          ref={bind}
           className={"modal stack" + (xl ? " xl" : wide ? " wide" : "")}
           aria-describedby={undefined}
         >

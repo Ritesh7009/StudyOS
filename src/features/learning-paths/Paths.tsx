@@ -1,10 +1,22 @@
+import { ListPageSkeleton } from "../../components/ui/Skeletons";
+import { templates, type RoadmapTemplate } from "./templates";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Plus, ArrowUp, ArrowDown, Trash2, Pencil, Sparkles, Copy, Archive, ArchiveRestore } from "lucide-react";
+import {
+  Plus,
+  ArrowUp,
+  ArrowDown,
+  Trash2,
+  Pencil,
+  Sparkles,
+  Copy,
+  Archive,
+  ArchiveRestore,
+} from "lucide-react";
 import { toast } from "sonner";
 import { useData, save, remove } from "../../services/api";
 import { Button } from "../../components/ui/button";
-import { Loading, Icon, Modal, values, mins } from "../../components/ui/common";
+import { Icon, Modal, values, mins } from "../../components/ui/common";
 import ActionMenu from "../../components/ui/ActionMenu";
 import { Meter } from "../courses/List";
 import type { Summary, Path, PathEntryMeta, MilestoneItem } from "../../types";
@@ -30,7 +42,15 @@ function hasPrerequisiteCycle(entries: PathEntryMeta[] | undefined): boolean {
   return false;
 }
 
-export function PathForm({ path, close }: { path?: Path; close: () => void }) {
+export function PathForm({
+  path,
+  close,
+  template,
+}: {
+  path?: Path;
+  close: () => void;
+  template?: RoadmapTemplate;
+}) {
   const initialEntries: PathEntryMeta[] =
     path?.entries && path.entries.length
       ? path.entries
@@ -42,7 +62,16 @@ export function PathForm({ path, close }: { path?: Path; close: () => void }) {
 
   const [entries, setEntries] = useState<PathEntryMeta[]>(initialEntries);
   const [milestones, setMilestones] = useState<MilestoneItem[]>(
-    path?.milestones_list || [],
+    () =>
+      path?.milestones_list ||
+      template?.stages.map(([topic, objective, title]) => ({
+        id: crypto.randomUUID(),
+        title,
+        topic,
+        objective,
+        done: false,
+      })) ||
+      [],
   );
   const [newMilestone, setNewMilestone] = useState("");
   const list = useData<Summary[]>("courses?sort=name");
@@ -55,20 +84,40 @@ export function PathForm({ path, close }: { path?: Path; close: () => void }) {
   }
 
   return (
-    <Modal title={path ? "Edit learning path" : "Create learning path"} close={close} wide>
+    <Modal
+      title={path ? "Edit learning path" : "Create learning path"}
+      close={close}
+      wide
+    >
       <form
         className="stack"
         onSubmit={async (e) => {
           e.preventDefault();
           const d = values(e.currentTarget);
+          if (hasPrerequisiteCycle(entries))
+            return void toast.error(
+              "Remove circular prerequisites before saving.",
+            );
+          if (newMilestone.trim())
+            return void toast.error(
+              "Add the milestone or clear its text before saving.",
+            );
+          const linked = [...entries];
+          for (const m of milestones)
+            if (m.course_id && !linked.some((x) => x.course_id === m.course_id))
+              linked.push({
+                course_id: m.course_id,
+                required: true,
+                prerequisites: [],
+              });
           if (
             await save(
               path ? "paths/" + path.id : "paths",
               {
                 title: d.title,
                 description: d.description || "",
-                courses: entries.map((x) => x.course_id),
-                entries,
+                courses: linked.map((x) => x.course_id),
+                entries: linked,
                 prerequisites: d.prerequisites || "",
                 milestones: d.milestones || "",
                 milestones_list: milestones,
@@ -81,9 +130,24 @@ export function PathForm({ path, close }: { path?: Path; close: () => void }) {
             close();
         }}
       >
+        {template && (
+          <p>
+            Editable roadmap only. Attach your courses to each stage and choose
+            target dates.
+          </p>
+        )}
         <label>
           Path title
-          <input name="title" required defaultValue={path?.title} />
+          <input
+            type="hidden"
+            readOnly
+            value={JSON.stringify([entries, milestones])}
+          />
+          <input
+            name="title"
+            required
+            defaultValue={path?.title || template?.title}
+          />
         </label>
         <label>
           Description
@@ -102,7 +166,11 @@ export function PathForm({ path, close }: { path?: Path; close: () => void }) {
               if (!e.target.value) return;
               setEntries([
                 ...entries,
-                { course_id: e.target.value, required: true, prerequisites: [] },
+                {
+                  course_id: e.target.value,
+                  required: true,
+                  prerequisites: [],
+                },
               ]);
             }}
           >
@@ -119,12 +187,16 @@ export function PathForm({ path, close }: { path?: Path; close: () => void }) {
 
         {entries.length > 0 && (
           <div className="stack">
-            <small className="font-medium">Course sequence, requirement & prerequisites</small>
+            <small className="font-medium">
+              Course sequence, requirement & prerequisites
+            </small>
             {entries.map((entry, i) => {
               const courseTitle =
                 list.data?.find((c) => c.id === entry.course_id)?.title ||
                 "Course";
-              const other = entries.filter((x) => x.course_id !== entry.course_id);
+              const other = entries.filter(
+                (x) => x.course_id !== entry.course_id,
+              );
               return (
                 <div className="card stack" key={entry.course_id}>
                   <div className="row wrap">
@@ -138,14 +210,20 @@ export function PathForm({ path, close }: { path?: Path; close: () => void }) {
                         onChange={(e) =>
                           setEntries(
                             entries.map((x, idx) =>
-                              idx === i ? { ...x, required: e.target.checked } : x,
+                              idx === i
+                                ? { ...x, required: e.target.checked }
+                                : x,
                             ),
                           )
                         }
                       />
                       Required
                     </label>
-                    <Icon title="Move up" disabled={!i} onClick={() => shift(i, -1)}>
+                    <Icon
+                      title="Move up"
+                      disabled={!i}
+                      onClick={() => shift(i, -1)}
+                    >
                       <ArrowUp />
                     </Icon>
                     <Icon
@@ -177,7 +255,9 @@ export function PathForm({ path, close }: { path?: Path; close: () => void }) {
                     <div className="row wrap">
                       <small>Prerequisites:</small>
                       {other.map((o) => {
-                        const checked = entry.prerequisites.includes(o.course_id);
+                        const checked = entry.prerequisites.includes(
+                          o.course_id,
+                        );
                         return (
                           <label key={o.course_id} className="row text-xs">
                             <input
@@ -200,8 +280,8 @@ export function PathForm({ path, close }: { path?: Path; close: () => void }) {
                                 )
                               }
                             />
-                            {list.data?.find((c) => c.id === o.course_id)?.title ||
-                              "Course"}
+                            {list.data?.find((c) => c.id === o.course_id)
+                              ?.title || "Course"}
                           </label>
                         );
                       })}
@@ -245,6 +325,7 @@ export function PathForm({ path, close }: { path?: Path; close: () => void }) {
               <input
                 type="checkbox"
                 checked={m.done}
+                aria-label={"Completed " + m.title}
                 onChange={(e) =>
                   setMilestones(
                     milestones.map((x) =>
@@ -253,9 +334,96 @@ export function PathForm({ path, close }: { path?: Path; close: () => void }) {
                   )
                 }
               />
-              <span className={"grow text-sm " + (m.done ? "line-through" : "")}>
-                {m.title}
-              </span>
+              <div className="stack grow">
+                {m.topic !== undefined && (
+                  <>
+                    <label>
+                      Stage
+                      <input
+                        value={m.topic}
+                        required
+                        maxLength={120}
+                        onChange={(e) =>
+                          setMilestones(
+                            milestones.map((x) =>
+                              x === m ? { ...m, topic: e.target.value } : x,
+                            ),
+                          )
+                        }
+                      />
+                    </label>
+                    <label>
+                      Objective
+                      <input
+                        value={m.objective || ""}
+                        maxLength={300}
+                        onChange={(e) =>
+                          setMilestones(
+                            milestones.map((x) =>
+                              x === m ? { ...m, objective: e.target.value } : x,
+                            ),
+                          )
+                        }
+                      />
+                    </label>
+                    <div className="pair">
+                      <label>
+                        Attach course
+                        <select
+                          value={m.course_id || ""}
+                          onChange={(e) =>
+                            setMilestones(
+                              milestones.map((x) =>
+                                x === m
+                                  ? { ...m, course_id: e.target.value }
+                                  : x,
+                              ),
+                            )
+                          }
+                        >
+                          <option value="">No course</option>
+                          {list.data?.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.title}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Target date
+                        <input
+                          type="date"
+                          value={m.deadline || ""}
+                          onChange={(e) =>
+                            setMilestones(
+                              milestones.map((x) =>
+                                x === m
+                                  ? { ...m, deadline: e.target.value }
+                                  : x,
+                              ),
+                            )
+                          }
+                        />
+                      </label>
+                    </div>
+                  </>
+                )}
+                <label>
+                  Milestone
+                  <input
+                    value={m.title}
+                    required
+                    maxLength={200}
+                    onChange={(e) =>
+                      setMilestones(
+                        milestones.map((x) =>
+                          x === m ? { ...m, title: e.target.value } : x,
+                        ),
+                      )
+                    }
+                  />
+                </label>
+              </div>
               <Icon
                 title="Remove milestone"
                 onClick={() =>
@@ -271,11 +439,18 @@ export function PathForm({ path, close }: { path?: Path; close: () => void }) {
         <div className="pair">
           <label>
             General prerequisites
-            <input name="prerequisites" defaultValue={path?.prerequisites || ""} />
+            <input
+              name="prerequisites"
+              defaultValue={path?.prerequisites || template?.prerequisite || ""}
+            />
           </label>
           <label>
             Target deadline
-            <input type="date" name="deadline" defaultValue={path?.deadline || ""} />
+            <input
+              type="date"
+              name="deadline"
+              defaultValue={path?.deadline || ""}
+            />
           </label>
         </div>
         <label>
@@ -299,6 +474,8 @@ export function PathForm({ path, close }: { path?: Path; close: () => void }) {
 }
 
 export default function Paths() {
+  const [selected, setSelected] = useState(0);
+  const [template, preview] = useState<RoadmapTemplate>();
   const [edit, set] = useState<Path | null>(),
     [map, toggle] = useState(true),
     [showArchived, setShowArchived] = useState(false),
@@ -310,19 +487,25 @@ export default function Paths() {
     setCreatingTpl(true);
     const out = await save<Path>("paths/template/python-backend", {});
     setCreatingTpl(false);
-    if (out) toast.success("Added Python Backend Engineer roadmap (0% progress)");
+    if (out)
+      toast.success("Added Python Backend Engineer roadmap (0% progress)");
   }
 
   const activeCount = (data || []).filter((p) => !p.archived).length;
   const archivedCount = (data || []).filter((p) => p.archived).length;
-  const visiblePaths = (data || []).filter((p) => Boolean(p.archived) === showArchived);
+  const visiblePaths = (data || []).filter(
+    (p) => Boolean(p.archived) === showArchived,
+  );
 
   return (
     <>
       <div className="row wrap">
         <div className="grow">
           <h1>Learning Paths</h1>
-          <p>Sequence courses with prerequisites, milestones, and target deadlines.</p>
+          <p>
+            Sequence courses with prerequisites, milestones, and target
+            deadlines.
+          </p>
         </div>
         <Button variant="secondary" onClick={() => toggle(!map)}>
           {map ? "List view" : "Roadmap view"}
@@ -341,6 +524,30 @@ export default function Paths() {
         </Button>
       </div>
 
+      <div className="row wrap">
+        <select
+          style={{ maxWidth: 360 }}
+          value={selected}
+          aria-label="Roadmap template"
+          onChange={(e) => setSelected(Number(e.target.value))}
+        >
+          {templates.map((t, i) => (
+            <option value={i} key={t.title}>
+              {t.title}
+            </option>
+          ))}
+        </select>
+        <Button
+          variant="secondary"
+          onClick={() => preview(templates[selected])}
+        >
+          Customize template
+        </Button>
+        <small>Outlines only. Attach your own courses.</small>
+      </div>
+      {template && (
+        <PathForm template={template} close={() => preview(undefined)} />
+      )}
       {data && (activeCount > 0 || archivedCount > 0) && (
         <div className="row wrap">
           <Button
@@ -359,7 +566,7 @@ export default function Paths() {
       )}
 
       {!data || !courses.data ? (
-        <Loading error={error || courses.error} />
+        <ListPageSkeleton kind="paths" section error={error || courses.error} />
       ) : !data.length ? (
         <div className="card stack">
           <h2>No learning paths yet</h2>
@@ -369,7 +576,11 @@ export default function Paths() {
           </p>
           <div className="row wrap">
             <Button onClick={() => set(null)}>Create custom path</Button>
-            <Button variant="secondary" disabled={creatingTpl} onClick={() => void addTemplate()}>
+            <Button
+              variant="secondary"
+              disabled={creatingTpl}
+              onClick={() => void addTemplate()}
+            >
               Use Python Backend template
             </Button>
           </div>
@@ -389,7 +600,8 @@ export default function Paths() {
             (id) => courses.data?.filter((c) => c.id === id) || [],
           );
           const missingCount = courses.data
-            ? p.courses.filter((id) => !courses.data?.some((c) => c.id === id)).length
+            ? p.courses.filter((id) => !courses.data?.some((c) => c.id === id))
+                .length
             : 0;
           const hasCycle = hasPrerequisiteCycle(p.entries);
           const entryMap = new Map(
@@ -422,7 +634,10 @@ export default function Paths() {
                       label: "Duplicate path",
                       icon: <Copy />,
                       onSelect: async () => {
-                        const dup = await save<Path>("paths/" + p.id + "/duplicate", {});
+                        const dup = await save<Path>(
+                          "paths/" + p.id + "/duplicate",
+                          {},
+                        );
                         if (dup) toast.success(`Duplicated “${p.title}”`);
                       },
                     },
@@ -439,7 +654,9 @@ export default function Paths() {
                           )
                         ) {
                           toast.success(
-                            p.archived ? "Learning path restored" : "Learning path archived",
+                            p.archived
+                              ? "Learning path restored"
+                              : "Learning path archived",
                           );
                         }
                       },
@@ -463,8 +680,9 @@ export default function Paths() {
               </div>
               <p className="text-sm tabular">
                 {items.length} courses
-                {missingCount > 0 ? ` (${missingCount} missing/removed)` : ""} ·{" "}
-                {mins(sum("remaining"))} estimated remaining
+                {missingCount > 0
+                  ? ` (${missingCount} missing/removed)`
+                  : ""} · {mins(sum("remaining"))} estimated remaining
                 {p.deadline ? " · Due " + p.deadline : ""}
               </p>
               <Meter done={sum("done")} total={sum("total")} />
@@ -478,6 +696,63 @@ export default function Paths() {
                 </div>
               )}
 
+              {p.milestones_list?.some((m) => m.topic) && (
+                <div className="stage-list">
+                  <Meter
+                    done={p.milestones_list.filter((m) => m.done).length}
+                    total={p.milestones_list.length}
+                  />
+                  {p.milestones_list.map((m, i, all) => {
+                    const attached = courses.data?.find(
+                      (c) => c.id === m.course_id,
+                    );
+                    const state = m.done
+                      ? "Completed"
+                      : all.findIndex((x) => !x.done) === i
+                        ? "Current"
+                        : "Upcoming";
+                    return (
+                      <div className="stage" key={m.id} data-state={state}>
+                        <small>
+                          {state}
+                          {i > 0 &&
+                            " · After " +
+                              (all[i - 1].topic || all[i - 1].title)}
+                          {m.deadline && " · Target " + m.deadline}
+                        </small>
+                        <h3>{m.topic || m.title}</h3>
+                        <p>{m.objective}</p>
+                        {attached ? (
+                          <Link className="link" to={"/courses/" + attached.id}>
+                            {attached.title} · {attached.done}/{attached.total}{" "}
+                            lessons
+                          </Link>
+                        ) : m.course_id ? (
+                          <small>Attached course missing or archived</small>
+                        ) : null}
+                        <label className="row">
+                          <input
+                            type="checkbox"
+                            checked={m.done}
+                            onChange={() =>
+                              void save(
+                                "paths/" + p.id,
+                                {
+                                  milestones_list: all.map((x) =>
+                                    x.id === m.id ? { ...x, done: !x.done } : x,
+                                  ),
+                                },
+                                "PATCH",
+                              )
+                            }
+                          />
+                          {m.title}
+                        </label>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
               {map ? (
                 <div className="roadmap-grid">
                   {items.map((c, i) => {
@@ -494,7 +769,9 @@ export default function Paths() {
                         ? "Current"
                         : "Upcoming";
                     const prereqNames = (meta?.prerequisites || [])
-                      .map((pid) => courses.data?.find((x) => x.id === pid)?.title)
+                      .map(
+                        (pid) => courses.data?.find((x) => x.id === pid)?.title,
+                      )
                       .filter(Boolean);
                     return (
                       <Link
@@ -518,6 +795,7 @@ export default function Paths() {
                           </small>
                         </div>
                         <div className="text-sm font-medium">{c.title}</div>
+                        {c.deadline && <small>Target {c.deadline}</small>}
                         <Meter done={c.done} total={c.total} />
                         <small className="tabular">
                           {c.done}/{c.total} lessons · {pct}%
@@ -551,34 +829,36 @@ export default function Paths() {
                 </ol>
               )}
 
-              {!!p.milestones_list?.length && (
-                <div className="stack">
-                  <small className="font-medium">Milestones</small>
-                  <div>
-                    {p.milestones_list.map((m) => (
-                      <label className="row line text-sm" key={m.id}>
-                        <input
-                          type="checkbox"
-                          checked={m.done}
-                          onChange={() => {
-                            const updated = (p.milestones_list || []).map((x) =>
-                              x.id === m.id ? { ...x, done: !x.done } : x,
-                            );
-                            void save(
-                              "paths/" + p.id,
-                              { milestones_list: updated },
-                              "PATCH",
-                            );
-                          }}
-                        />
-                        <span className={m.done ? "line-through" : ""}>
-                          {m.title}
-                        </span>
-                      </label>
-                    ))}
+              {!!p.milestones_list?.length &&
+                !p.milestones_list.some((m) => m.topic) && (
+                  <div className="stack">
+                    <small className="font-medium">Milestones</small>
+                    <div>
+                      {p.milestones_list.map((m) => (
+                        <label className="row line text-sm" key={m.id}>
+                          <input
+                            type="checkbox"
+                            checked={m.done}
+                            onChange={() => {
+                              const updated = (p.milestones_list || []).map(
+                                (x) =>
+                                  x.id === m.id ? { ...x, done: !x.done } : x,
+                              );
+                              void save(
+                                "paths/" + p.id,
+                                { milestones_list: updated },
+                                "PATCH",
+                              );
+                            }}
+                          />
+                          <span className={m.done ? "line-through" : ""}>
+                            {m.title}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
               {p.milestones && <small>Notes · {p.milestones}</small>}
             </section>
           );

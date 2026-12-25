@@ -1,4 +1,4 @@
-import { useState, type ReactNode, useEffect } from "react";
+import { useRef, useState, type ReactNode, useEffect } from "react";
 import { NavLink, Link, useLocation } from "react-router-dom";
 import {
   LayoutGrid,
@@ -72,6 +72,19 @@ export default function Shell({
 }) {
   const [profile, menu] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const drawer = useRef<HTMLElement>(null);
+  const trigger = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const narrow = matchMedia("(max-width: 820px)");
+    const close = () => setMobileOpen(false);
+    narrow.addEventListener("change", close);
+    drawer.current?.querySelector<HTMLElement>("a")?.focus();
+    return () => {
+      narrow.removeEventListener("change", close);
+      trigger.current?.focus();
+    };
+  }, [mobileOpen]);
   const [compact, setCompact] = useState<boolean>(() => {
     try {
       return localStorage.getItem(SIDEBAR_KEY) === "1";
@@ -104,6 +117,7 @@ export default function Shell({
 
   function toggleSidebar() {
     if (matchMedia("(max-width: 820px)").matches) {
+      trigger.current = document.activeElement as HTMLElement;
       setMobileOpen((v) => !v);
       return;
     }
@@ -120,8 +134,7 @@ export default function Shell({
 
   const segments = loc.pathname.split("/").filter(Boolean);
   const rootSeg = segments[0] || "";
-  const rootLabel =
-    nav.find((n) => n[0] === rootSeg)?.[1] || "Overview";
+  const rootLabel = nav.find((n) => n[0] === rootSeg)?.[1] || "Overview";
   const subLabel =
     segments[0] === "courses" && segments[2] === "build"
       ? "Course Builder"
@@ -153,7 +166,8 @@ export default function Shell({
         s.user ? { user: { ...s.user, emailVerified: updated } } : s,
       );
       if (updated) toast.success("Email verified. You can now save changes.");
-      else toast.info("Email is not verified yet. Open the link in your inbox.");
+      else
+        toast.info("Email is not verified yet. Open the link in your inbox.");
     } catch (e) {
       toast.error((e as Error).message || "Could not refresh account status.");
     } finally {
@@ -164,9 +178,7 @@ export default function Shell({
   return (
     <div
       className={
-        "shell" +
-        (mobileOpen ? " toggle" : "") +
-        (compact ? " is-compact" : "")
+        "shell" + (mobileOpen ? " toggle" : "") + (compact ? " is-compact" : "")
       }
     >
       {mobileOpen && (
@@ -176,7 +188,7 @@ export default function Shell({
           onClick={() => setMobileOpen(false)}
         />
       )}
-      <aside className="sidebar" aria-label="Primary navigation">
+      <aside ref={drawer} className="sidebar" aria-label="Primary navigation">
         <div className="sidebar-brand">
           <Link to="/" aria-label="Currio home" title="Currio">
             <Logo />
@@ -188,7 +200,10 @@ export default function Shell({
           className="sidebar-search"
           title={`Search workspace (${shortcutHint})`}
           aria-label="Search workspace"
-          onClick={() => command("search")}
+          onClick={() => {
+            setMobileOpen(false);
+            command("search");
+          }}
         >
           <Search />
           <span className="search-label">Search</span>
@@ -233,10 +248,16 @@ export default function Shell({
           {profile && (
             <div className="stack card !p-2.5 !gap-1.5 text-xs">
               <small className="truncate font-medium px-1">{user.email}</small>
-              <NavLink to="/bookmarks" className="row py-1 px-1.5 rounded interactive">
+              <NavLink
+                to="/bookmarks"
+                className="row py-1 px-1.5 rounded interactive"
+              >
                 <Bookmark className="w-3.5 h-3.5" /> Bookmarks
               </NavLink>
-              <NavLink to="/help" className="row py-1 px-1.5 rounded interactive">
+              <NavLink
+                to="/help"
+                className="row py-1 px-1.5 rounded interactive"
+              >
                 <CircleHelp className="w-3.5 h-3.5" /> Help &amp; docs
               </NavLink>
               <button
@@ -272,7 +293,7 @@ export default function Shell({
         </div>
       </aside>
 
-      <section className="content">
+      <section className="content" inert={mobileOpen}>
         <header className="bar row">
           <Icon
             title={compact ? "Expand sidebar" : "Toggle sidebar"}
@@ -297,7 +318,14 @@ export default function Shell({
 
           {lastCourse && (
             <Button variant="ghost" asChild className="hidden sm:inline-flex">
-              <Link to={"/courses/" + lastCourse.id + "/learn/" + lastCourse.lastLessonId}>
+              <Link
+                to={
+                  "/courses/" +
+                  lastCourse.id +
+                  "/learn/" +
+                  lastCourse.lastLessonId
+                }
+              >
                 <PlayCircle />
                 Resume
               </Link>
@@ -312,7 +340,8 @@ export default function Shell({
         {user.emailVerified === false && (
           <div className="demo row wrap" role="status">
             <span className="grow">
-              Verify your email ({user.email}) to unlock saving courses, notes, and progress.
+              Verify your email ({user.email}) to unlock saving courses, notes,
+              and progress.
             </span>
             <Button
               variant="secondary"

@@ -650,7 +650,7 @@ export default function Planner() {
         </>
       )}
 
-      {data ? <Tasks items={items} edit={set} /> : <ListPageSkeleton error={error} />}
+      {data ? <Tasks items={items} edit={set} /> : <ListPageSkeleton kind="planner" section error={error} />}
       {generate && <Generate close={() => plan(false)} />}
 
       {edit !== undefined && (

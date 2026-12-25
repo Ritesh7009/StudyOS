@@ -1,3 +1,5 @@
+import { LearnSkeleton } from "../ui/Skeletons";
+import { onTabKeyDown } from "../../lib/tabs";
 import Timer from "./Timer";
 import Resources from "../../features/resources/Resources";
 import Practice from "../../features/planner/Practice";
@@ -25,7 +27,7 @@ import {
 } from "lucide-react";
 import { save, useAuth, useData, qc } from "../../services/api";
 import { open } from "../../stores/dialog";
-import { Icon, Loading, time } from "../ui/common";
+import { Icon, time } from "../ui/common";
 import { Button } from "../ui/button";
 import {
   latest,
@@ -48,7 +50,9 @@ export default function Learn() {
       <div className="page">
         <div className="card stack" role="alert">
           <h2>Course not found or removed</h2>
-          <p className="text-sm">This course or lesson may have been deleted.</p>
+          <p className="text-sm">
+            This course or lesson may have been deleted.
+          </p>
           <Button asChild>
             <Link to="/courses">Back to courses</Link>
           </Button>
@@ -56,12 +60,22 @@ export default function Learn() {
       </div>
     );
   }
-  if (!data) return <Loading error={error} />;
-  const l = lid === "current" ? latest(data) : data.modules.flatMap(m => m.lessons).find(lesson => lesson.id === lid);
-  if (!l && lid !== "current") return <div className="page stack" role="alert">
-    <h2>Lesson not found or removed</h2>
-    <Link className="link" to={"/courses/" + data.id}>Back to course</Link>
-  </div>;
+  if (!data) return <LearnSkeleton error={error} />;
+  const l =
+    lid === "current"
+      ? latest(data)
+      : data.modules
+          .flatMap((m) => m.lessons)
+          .find((lesson) => lesson.id === lid);
+  if (!l && lid !== "current")
+    return (
+      <div className="page stack" role="alert">
+        <h2>Lesson not found or removed</h2>
+        <Link className="link" to={"/courses/" + data.id}>
+          Back to course
+        </Link>
+      </div>
+    );
   if (!l)
     return (
       <div className="page">
@@ -73,6 +87,14 @@ export default function Learn() {
   return <Room c={data} l={l} />;
 }
 
+function panelOpen(key: string) {
+  try {
+    return localStorage.getItem("currio:" + key) !== "closed";
+  } catch {
+    return true;
+  }
+}
+
 function Room({ c, l }: { c: Full; l: Lesson }) {
   const path = "/courses/" + c.id,
     base = "lessons/" + l.id,
@@ -80,8 +102,11 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
     [params] = useSearchParams();
   const [focus, setFocus] = useState(false),
     [theater, setTheater] = useState(false),
-    [outline, setOutline] = useState(innerWidth > 900),
-    [studyPane, setStudyPane] = useState(innerWidth > 1100),
+    [outline, setOutline] = useState(
+      () => innerWidth > 900 && panelOpen("outline"),
+    ),
+    [wide, setWide] = useState(innerWidth > 1100),
+    [studyPane, setStudyPane] = useState(() => panelOpen("tools")),
     [outlineWidth, setOutlineWidth] = useState(() => {
       try {
         const saved = Number(localStorage.getItem("currio:outline-w"));
@@ -105,13 +130,33 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
     player = useRef<Player | null>(null),
     activeLessonRef = useRef<HTMLAnchorElement | null>(null);
 
+  useEffect(() => {
+    const query = matchMedia("(min-width:1101px)");
+    const resize = () => setWide(query.matches);
+    query.addEventListener("change", resize);
+    return () => query.removeEventListener("change", resize);
+  }, []);
+  useEffect(() => {
+    try {
+      if (innerWidth > 900)
+        localStorage.setItem("currio:outline", outline ? "open" : "closed");
+      if (wide)
+        localStorage.setItem("currio:tools", studyPane ? "open" : "closed");
+    } catch {
+      /* preferences are optional */
+    }
+  }, [outline, studyPane, wide]);
+
   function startOutlineResize(e: React.PointerEvent<HTMLDivElement>) {
     e.preventDefault();
     const startX = e.clientX;
     const startW = outlineWidth;
     setDraggingOutline(true);
     const onMove = (ev: PointerEvent) => {
-      const next = Math.max(240, Math.min(440, Math.round(startW + (ev.clientX - startX))));
+      const next = Math.max(
+        240,
+        Math.min(440, Math.round(startW + (ev.clientX - startX))),
+      );
       setOutlineWidth(next);
     };
     const onUp = () => {
@@ -129,7 +174,10 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
     const startW = paneWidth;
     setDraggingPane(true);
     const onMove = (ev: PointerEvent) => {
-      const next = Math.max(280, Math.min(520, Math.round(startW + (startX - ev.clientX))));
+      const next = Math.max(
+        280,
+        Math.min(520, Math.round(startW + (startX - ev.clientX))),
+      );
       setPaneWidth(next);
     };
     const onUp = () => {
@@ -179,22 +227,34 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
     } catch {
       // ignore storage quota errors
     }
-    void save(base + "/progress", { active: true, course_id: c.id }, "PUT", false).then(() =>
+    void save(
+      base + "/progress",
+      { active: true, course_id: c.id },
+      "PUT",
+      false,
+    ).then(() =>
       qc.invalidateQueries({
         predicate: (q) => String(q.queryKey[0]).startsWith("courses"),
       }),
     );
     if (innerWidth <= 900) setOutline(false);
     const media = matchMedia("(max-width:900px)");
-    const resize = () => setOutline(!media.matches);
+    const resize = () => setOutline(!media.matches && panelOpen("outline"));
     const key = (e: KeyboardEvent) => {
       if (document.querySelector('[role="dialog"], [role="menu"]')) return;
-      if (e.key === "Escape" && media.matches) {
-        setOutline(false);
+      if (e.key === "Escape") {
+        if (media.matches) setOutline(false);
+        setFocus(false);
+        setTheater(false);
         return;
       }
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target as HTMLElement)?.isContentEditable)
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        (e.target as HTMLElement)?.isContentEditable
+      )
         return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const k = e.key.toLowerCase();
@@ -257,7 +317,7 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
 
   const paneTabs = ["Notes", "Practice", "Resources", "Summary"];
   const safeUrl = safeHref(l.url);
-  const showStudyPane = studyPane && !focus && !theater;
+  const showStudyPane = wide && studyPane && !focus && !theater;
   const gridClass =
     "room-grid " +
     (showStudyPane ? "with-pane " : "") +
@@ -265,39 +325,55 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
 
   const studyContent = (
     <div className="stack">
-      <div className="tabs row wrap">
+      <div
+        className="tabs row wrap"
+        role="tablist"
+        aria-label="Study tools"
+        onKeyDown={(e) => onTabKeyDown(e, paneTabs, tab, choose)}
+      >
         {paneTabs.map((t) => (
           <button
             key={t}
-            aria-pressed={t === tab}
+            role="tab"
+            id={"tool-" + t}
+            aria-controls="study-tool"
+            tabIndex={t === tab ? 0 : -1}
+            aria-selected={t === tab}
             onClick={() => choose(t)}
           >
             {t}
           </button>
         ))}
       </div>
-      {tab === "Notes" && (
-        <Notes
-          lesson={l.id}
-          position={
-            l.video_id
-              ? () =>
-                  player.current?.getCurrentTime() ??
-                  l.progress?.seconds ??
-                  l.start
-              : undefined
-          }
-          seek={(t) => player.current?.seekTo(t, true)}
-        />
-      )}
-      {tab === "Practice" && <Practice lesson={l} />}
-      {tab === "Resources" && <Resources lesson={l.id} />}
-      {tab === "Summary" && <Summary lesson={l.id} />}
+      <div
+        id="study-tool"
+        role="tabpanel"
+        aria-labelledby={"tool-" + tab}
+        tabIndex={0}
+      >
+        {tab === "Notes" && (
+          <Notes
+            lesson={l.id}
+            position={
+              l.video_id
+                ? () =>
+                    player.current?.getCurrentTime() ??
+                    l.progress?.seconds ??
+                    l.start
+                : undefined
+            }
+            seek={(t) => player.current?.seekTo(t, true)}
+          />
+        )}
+        {tab === "Practice" && <Practice lesson={l} />}
+        {tab === "Resources" && <Resources lesson={l.id} />}
+        {tab === "Summary" && <Summary lesson={l.id} />}
+      </div>
     </div>
   );
 
   return (
-    <div className="room">
+    <div className={"room" + (focus ? " is-focused" : "")}>
       <header className="bar row">
         <Icon title="Back to course" onClick={() => nav(path)}>
           <ArrowLeft />
@@ -315,17 +391,17 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
           <Meter {...progress(lessons)} />
         </div>
         {!focus && (
-          <Icon
-            title="Theater mode (T)"
-            onClick={() => setTheater((v) => !v)}
-          >
+          <Icon title="Theater mode (T)" onClick={() => setTheater((v) => !v)}>
             <RectangleHorizontal />
           </Icon>
         )}
-        <Icon title="Focus mode (F)" onClick={() => setFocus((v) => !v)}>
+        <Icon
+          title={focus ? "Exit focus mode (F or Escape)" : "Focus mode (F)"}
+          onClick={() => setFocus((v) => !v)}
+        >
           {focus ? <Minimize2 /> : <Maximize2 />}
         </Icon>
-        {!focus && !theater && (
+        {wide && !focus && !theater && (
           <Icon
             title="Toggle study panel"
             onClick={() => setStudyPane((v) => !v)}
@@ -333,12 +409,14 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
             <PanelRight />
           </Icon>
         )}
-        <Icon
-          title="Course settings"
-          onClick={() => open("course", { course: c })}
-        >
-          <Settings />
-        </Icon>
+        {!focus && (
+          <Icon
+            title="Course settings"
+            onClick={() => open("course", { course: c })}
+          >
+            <Settings />
+          </Icon>
+        )}
       </header>
 
       <div className={gridClass}>
@@ -350,6 +428,7 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
               onClick={() => setOutline(false)}
             />
             <aside
+              aria-label="Curriculum"
               className="outline stack"
               style={{ ["--outline-w" as string]: `${outlineWidth}px` }}
             >
@@ -360,57 +439,79 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
                 </Icon>
               </div>
               <input
+                value={q}
                 placeholder="Search lessons"
                 aria-label="Search lessons"
                 onChange={(e) => search(e.target.value)}
               />
-              {c.modules.map((m) => (
-                <details
-                  open={!!q || current.id === m.id}
-                  key={m.id + ":" + (current.id === m.id ? "active" : "idle")}
-                >
-                  <summary className="tabular">
-                    {m.title} · {progress(m.lessons).percent}%
-                  </summary>
-                  {m.lessons
-                    .filter((x) =>
+              {q &&
+                !lessons.some((x) =>
+                  x.title.toLowerCase().includes(q.toLowerCase()),
+                ) && <p role="status">No matching lessons</p>}
+              {c.modules
+                .filter(
+                  (m) =>
+                    !q ||
+                    m.lessons.some((x) =>
                       x.title.toLowerCase().includes(q.toLowerCase()),
-                    )
-                    .map((x) => {
-                      const isActive = x.id === l.id;
-                      return (
-                        <Link
-                          key={x.id}
-                          ref={isActive ? activeLessonRef : undefined}
-                          title={x.title}
-                          aria-current={isActive ? "page" : undefined}
-                          className={
-                            "lesson-nav-row line interactive " +
-                            (isActive ? "active-lesson" : "")
-                          }
-                          to={url(x)}
-                        >
-                          {x.progress?.completed ? (
-                            <CheckCircle2 className="lesson-nav-icon green" />
-                          ) : (
-                            <Circle className="lesson-nav-icon" />
-                          )}
-                          <span className="lesson-nav-title">{x.title}</span>
-                          {!!x.duration && (
-                            <span className="lesson-nav-dur">
-                              {time(x.duration)}
-                            </span>
-                          )}
-                        </Link>
-                      );
-                    })}
-                </details>
-              ))}
+                    ),
+                )
+                .map((m) => (
+                  <details
+                    open={!!q || current.id === m.id}
+                    key={m.id + ":" + (current.id === m.id ? "active" : "idle")}
+                  >
+                    <summary className="tabular">
+                      {m.title} · {progress(m.lessons).percent}%
+                    </summary>
+                    {m.lessons
+                      .filter((x) =>
+                        x.title.toLowerCase().includes(q.toLowerCase()),
+                      )
+                      .map((x) => {
+                        const isActive = x.id === l.id;
+                        return (
+                          <Link
+                            key={x.id}
+                            ref={isActive ? activeLessonRef : undefined}
+                            title={x.title}
+                            aria-label={
+                              x.title +
+                              (x.progress?.completed
+                                ? ", completed"
+                                : ", incomplete")
+                            }
+                            aria-current={isActive ? "page" : undefined}
+                            className={
+                              "lesson-nav-row line interactive " +
+                              (isActive ? "active-lesson" : "")
+                            }
+                            to={url(x)}
+                          >
+                            {x.progress?.completed ? (
+                              <CheckCircle2 className="lesson-nav-icon green" />
+                            ) : (
+                              <Circle className="lesson-nav-icon" />
+                            )}
+                            <span className="lesson-nav-title">{x.title}</span>
+                            {!!x.duration && (
+                              <span className="lesson-nav-dur">
+                                {time(x.duration)}
+                              </span>
+                            )}
+                          </Link>
+                        );
+                      })}
+                  </details>
+                ))}
             </aside>
             <div
               role="separator"
               aria-orientation="vertical"
               aria-label="Resize curriculum sidebar"
+              aria-valuemin={240}
+              aria-valuemax={440}
+              aria-valuenow={outlineWidth}
               tabIndex={0}
               className={
                 "outline-resizer hidden md:block" +
@@ -452,7 +553,10 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
                 {l.description ? (
                   <Render body={l.description} />
                 ) : (
-                  <p>No lesson content yet. Edit this lesson to add Markdown notes or instructions.</p>
+                  <p>
+                    No lesson content yet. Edit this lesson to add Markdown
+                    notes or instructions.
+                  </p>
                 )}
                 {safeUrl && (
                   <a
@@ -468,7 +572,7 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
             )}
 
             <div className="row">
-              <h1 className="grow">{l.title}</h1>
+              <h1 className="grow min-w-0">{l.title}</h1>
               <Icon
                 title={bookmark ? "Remove bookmark" : "Bookmark lesson"}
                 onClick={() =>
@@ -513,6 +617,7 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
               </Icon>
               <span className="grow" />
               <Button
+                aria-pressed={!!done}
                 variant={done ? "secondary" : "default"}
                 onClick={() => save(base + (done ? "/reset" : "/complete"))}
               >
@@ -534,14 +639,8 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
               </div>
             )}
 
-            <div className="row wrap" hidden={focus}>
-              <Timer lesson={l.id} />
-              <small>
-                Stop timer to save your session. Shortcuts: J/K next/prev · F focus · T theater.
-              </small>
-            </div>
-
-            {!focus && !showStudyPane && studyContent}
+            <Timer lesson={l.id} />
+            {!focus && !wide && studyContent}
           </div>
         </main>
 
@@ -551,6 +650,9 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
               role="separator"
               aria-orientation="vertical"
               aria-label="Resize study panel"
+              aria-valuemin={280}
+              aria-valuemax={520}
+              aria-valuenow={paneWidth}
               tabIndex={0}
               className={"pane-resizer" + (draggingPane ? " is-dragging" : "")}
               onPointerDown={startPaneResize}

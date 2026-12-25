@@ -32,6 +32,8 @@ export type Module = Item & { description?: string; lessons: Lesson[] };
 export type Course = Item & {
   category: string;
   cover: string;
+  playlistThumbnail?: string;
+  usePlaylistCover?: boolean;
   archived: boolean;
   difficulty: string;
   tags: string;
@@ -44,6 +46,7 @@ export type Course = Item & {
 };
 export type Summary = Course & {
   lastLessonId?: string;
+  moduleCount?: number;
   total: number;
   done: number;
   duration: number;
@@ -56,7 +59,7 @@ export type PathEntryMeta = {
   required: boolean;
   prerequisites: string[];
 };
-export type MilestoneItem = { id: string; title: string; done: boolean };
+export type MilestoneItem = { id: string; title: string; done: boolean; topic?:string; objective?:string; course_id?:string; deadline?:string };
 export type Path = Item & {
   description: string;
   courses: string[];
@@ -181,6 +184,9 @@ export type AnalyticsData = {
   }[];
   recent: (Lesson & { course_id: string })[];
   recent_resources: Resource[];
+  recent_notes: Item[];
+  recent_bookmarks: (Item & {course_id:string;lesson_id:string})[];
+  next_review?: string;
 };
 export type PlannedItem = {
   title: string;
