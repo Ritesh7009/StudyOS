@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { readdirSync } from "node:fs";
 test("production entry, deep links, assets, health, API boundaries and deletion gate", async (t) => {
   const proc = spawn(process.execPath, ["server.ts"], {
     env: {
@@ -19,14 +20,26 @@ test("production entry, deep links, assets, health, API boundaries and deletion 
     }),
   ]);
   const get = (path) => fetch("http://127.0.0.1:4193" + path);
-  const html = await (await get("/")).text();
+  const entry = await get("/");
+  assert.equal(entry.headers.get("cache-control"), "no-cache");
+  const html = await entry.text();
   assert.match(html, /Currio/);
   assert.doesNotMatch(html, /firestore-.*\.js/);
-  assert.equal(await (await get("/courses/demo/learn/current")).text(), html);
-  assert.equal(
-    (await get(html.match(/src="(\/assets\/index-.*?\.js)"/)[1])).status,
-    200,
-  );
+  const deep = await get("/courses/demo/learn/current");
+  assert.equal(deep.headers.get("cache-control"), "no-cache");
+  assert.equal(await deep.text(), html);
+  const asset = await get(html.match(/src="(\/assets\/index-.*?\.js)"/)[1]);
+  assert.equal(asset.status, 200);
+  assert.match(asset.headers.get("cache-control"), /immutable/);
+  const worker = await get("/sw.js");
+  assert.equal(worker.status, 200);
+  assert.equal(worker.headers.get("cache-control"), "no-cache");
+  const manifest = await worker.text();
+  for (const chunk of readdirSync("dist/assets").filter(name => name.endsWith(".js")))
+    assert.ok(manifest.includes("assets/" + chunk), "Missing precache entry: " + chunk);
+  const missing = await get("/assets/missing.js");
+  assert.equal(missing.status, 404);
+  assert.equal(missing.headers.get("cache-control"), "no-store");
   assert.equal((await get("/health/live")).status, 200);
   assert.equal(
     (await (await get("/health/ready")).json()).deletion_enabled,

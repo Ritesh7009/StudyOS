@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { isModuleLoadError } from "../src/lib/reloadWorkspace.ts";
 import assert from "node:assert/strict";
 import { recentLogin } from "../server/accounts.ts";
 import { validateMcqOptions, validateSafeUrl } from "../src/lib/validation.ts";
@@ -82,4 +83,9 @@ test("study intervals exclude paused time and cap background time at the target"
   assert.equal(elapsed(p, 50000), 5500);
   assert.equal(elapsed({ ...p, since: 50000 }, 51000), 6500);
   assert.equal(elapsed({ ...p, since: 50000 }, 150000), 60000);
+});
+
+test("recognizes dynamic module load errors without mistaking data errors for deployment failures",()=>{
+  for(const message of ["error loading dynamically imported module: https://currio.ai.studio/assets/firestore-old.js","Failed to fetch dynamically imported module: /assets/Workspace-old.js","Importing a module script failed.","Loading chunk 42 failed.","Unable to preload CSS"]) assert.equal(isModuleLoadError(new Error(message)),true);
+  for(const message of ["Missing or insufficient permissions.","Invalid authentication token","NetworkError when attempting to fetch resource."]) assert.equal(isModuleLoadError(new Error(message)),false);
 });

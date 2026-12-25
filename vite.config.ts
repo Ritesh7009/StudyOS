@@ -46,10 +46,19 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globIgnores: ["**/Analytics-*.js", "**/Notes-*.js", "**/Builder-*.js", "**/firestore-*.js"],
+        // Keep each deployed app shell and its lazy chunks together.
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         globPatterns: ["**/*.{html,js,css,woff2,webp,svg,png}"],
-        navigateFallbackDenylist: [/^\/api/, /^\/health/],
+        // Prefer the current HTML online; retain an offline app-shell fallback.
+        navigateFallback: null,
+        directoryIndex: null,
+        cleanURLs: false,
+        cleanupOutdatedCaches: true,
+        runtimeCaching: [{
+          urlPattern: ({ request, url, sameOrigin }) => sameOrigin && request.mode === "navigate" && !/^\/(assets|api|health)(\/|$)/.test(url.pathname),
+          handler: "NetworkOnly",
+          options: { precacheFallback: { fallbackURL: "/index.html" } },
+        }],
       },
     }),
   ],

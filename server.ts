@@ -590,16 +590,25 @@ async function start() {
   const useProdStatic = process.env.NODE_ENV === "production" && fs.existsSync(distDir);
   if (process.env.NODE_ENV === "production" && !useProdStatic) throw new Error("Build dist first");
   if (useProdStatic) {
-    app.use(express.static(distDir));
+    app.use(express.static(distDir, {
+      setHeaders(res, file) {
+        const relative = path.relative(distDir, file).split(path.sep).join("/");
+        // Only content-hashed build assets are safe to cache indefinitely.
+        const hashed = /^assets\/.+-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$/.test(relative);
+        res.setHeader("Cache-Control", hashed ? "public, max-age=31536000, immutable" : "no-cache");
+      },
+    }));
     app.use((req, res) => {
       if (req.path.startsWith("/api/")) {
         res.status(404).json({ detail: "Not found." });
         return;
       }
       if (req.method !== "GET" && req.method !== "HEAD" || /^\/(assets|health|api)(\/|$)/.test(req.path)) {
+        res.setHeader("Cache-Control", "no-store");
         res.sendStatus(404);
         return;
       }
+      res.setHeader("Cache-Control", "no-cache");
       res.sendFile(path.join(distDir, "index.html"));
     });
   } else {

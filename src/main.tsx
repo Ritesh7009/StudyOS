@@ -2,7 +2,8 @@ import { useConnectivity, Offline } from "./app/Offline";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { Toaster } from "sonner";
+import { Toaster, toast } from "sonner";
+import { reloadWorkspace } from "./lib/reloadWorkspace";
 import { qc, refresh, useAuth } from "./services/api";
 import { lazy, Suspense } from "react";
 import { Logo } from "./components/ui/common";
@@ -17,6 +18,17 @@ const Landing = lazy(() => import("./features/marketing/Landing"));
 const DemoWorkspace = lazy(() => import("./features/marketing/DemoWorkspace"));
 const Auth = lazy(() => import("./features/auth/Auth"));
 const Workspace = lazy(() => import("./app/Workspace"));
+
+// Handle lazy dependency failures in data requests as well as route components.
+// Keep the error rejection intact and let the learner choose when to reload.
+window.addEventListener("vite:preloadError", () => {
+  toast.error("A Currio file could not load.", {
+    id: "currio-module-recovery",
+    description: "Reload to request the latest version. Save any open work first if possible.",
+    duration: Infinity,
+    action: { label: "Reload", onClick: () => void reloadWorkspace() },
+  });
+});
 
 if (
   localStorage.theme === "light" ||
