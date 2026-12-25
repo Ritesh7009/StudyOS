@@ -11,7 +11,8 @@ import {
 } from "recharts";
 import { Trash2 } from "lucide-react";
 import { useData, save, remove } from "../../services/api";
-import { Loading, mins, values, Icon } from "../../components/ui/common";
+import { mins, values, Icon } from "../../components/ui/common";
+import { AnalyticsSkeleton } from "../../components/ui/Skeletons";
 import { Button } from "../../components/ui/button";
 import ConsistencyHeatmap from "../../components/ui/ConsistencyHeatmap";
 import { day, dates } from "../planner/Planner";
@@ -21,7 +22,7 @@ import { Courses } from "../courses/List";
 export function Activity({ compact = false }: { compact?: boolean }) {
   const { data, error } = useData<AnalyticsData>("analytics");
   const [n, setN] = useState(7);
-  if (!data) return <Loading error={error} />;
+  if (!data) return <AnalyticsSkeleton error={error} />;
 
   const start = new Date();
   start.setDate(start.getDate() - n + 1);
@@ -99,8 +100,47 @@ export function Activity({ compact = false }: { compact?: boolean }) {
         </p>
       )}
 
-      <h3>Consistency · Last 12 weeks</h3>
-      <ConsistencyHeatmap days={data.days} weeksCount={12} />
+      {!compact && (
+        <>
+          <h3>Consistency · Last 12 weeks</h3>
+          <div className="heatmap-layout">
+            <ConsistencyHeatmap days={data.days} weeksCount={12} />
+            {(() => {
+              const wStart = new Date();
+              wStart.setDate(wStart.getDate() - 6);
+              const weekDates = dates(7, wStart);
+              const weekSeconds = weekDates.reduce((s, d) => s + (data.days[d] || 0), 0);
+              const activeWeekDays = weekDates.filter((d) => (data.days[d] || 0) > 0).length;
+              const bestEntry = Object.entries(data.days).sort((a, b) => b[1] - a[1])[0];
+              const bestSec = bestEntry?.[1] || 0;
+              return (
+                <div className="heatmap-summary card stack">
+                  <small className="uppercase tracking-wider">This week</small>
+                  <div className="summary-stat">
+                    <strong className="tabular">{mins(weekSeconds)}</strong>
+                    <small>{activeWeekDays} of 7 days active</small>
+                  </div>
+                  <div className="line row">
+                    <span className="grow text-xs">Current streak</span>
+                    <strong className="text-xs tabular">{data.streak_days}d</strong>
+                  </div>
+                  <div className="line row">
+                    <span className="grow text-xs">Longest streak</span>
+                    <strong className="text-xs tabular">{data.longest_streak}d</strong>
+                  </div>
+                  <div className="line row">
+                    <span className="grow text-xs">Best day</span>
+                    <strong className="text-xs tabular">
+                      {bestSec > 0 ? `${mins(bestSec)} (${bestEntry[0].slice(5)})` : "—"}
+                    </strong>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        </>
+      )}
+      {compact && <ConsistencyHeatmap days={data.days} weeksCount={12} />}
 
       {!compact && !!data.recent.length && (
         <>
@@ -129,7 +169,7 @@ export default function Analytics() {
   const sessions =
     useData<(Item & { date: string; seconds: number })[]>("sessions");
 
-  if (!data) return <Loading error={error} />;
+  if (!data) return <AnalyticsSkeleton error={error} />;
 
   return (
     <>
@@ -325,8 +365,28 @@ export default function Analytics() {
         </section>
       )}
 
-      <h2>Course completion</h2>
-      <Courses items={courses.data || []} />
+      <section className="stack">
+        <div className="row wrap">
+          <h2 className="grow">Course completion</h2>
+          <Link to="/courses" className="link text-sm">
+            Manage courses
+          </Link>
+        </div>
+        {courses.data && courses.data.length === 0 ? (
+          <div className="card stack">
+            <p className="text-sm">
+              No courses yet. Import a YouTube playlist or create a course to track completion progress here.
+            </p>
+            <div className="row">
+              <Link to="/import" className="link text-sm">
+                Open Import Studio
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <Courses items={courses.data || []} />
+        )}
+      </section>
     </>
   );
 }

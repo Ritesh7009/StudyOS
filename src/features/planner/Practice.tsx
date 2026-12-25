@@ -2,9 +2,11 @@ import { useState } from "react";
 import { Trash2, Plus, CheckCircle2, XCircle, Code2, Pencil, RotateCcw, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
-import { Icon, Loading, Modal, values } from "../../components/ui/common";
+import { Icon, Modal, values } from "../../components/ui/common";
+import { ListPageSkeleton } from "../../components/ui/Skeletons";
 import ActionMenu from "../../components/ui/ActionMenu";
 import { validateMcqOptions } from "../../lib/validation";
+import { onTabKeyDown } from "../../lib/tabs";
 import { save, useData, remove } from "../../services/api";
 import { Render } from "../notes/Notes";
 import type { AttemptItem, Lesson, PracticeItem } from "../../types";
@@ -126,46 +128,71 @@ function PracticeModal({
   lesson?: Lesson;
   close: () => void;
 }) {
-  const [kind, setKind] = useState(editing?.kind || "Coding exercise");
-  const [topic, setTopic] = useState(editing?.topic || "");
-  const [title, setTitle] = useState(editing?.title || "");
-  const [optionsRaw, setOptionsRaw] = useState((editing?.options || []).join("\n"));
+  const initialKind = editing?.kind || "Coding exercise";
+  const initialTopic = editing?.topic || "";
+  const initialTitle = editing?.title || "";
+  const initialOptionsRaw = (editing?.options || []).join("\n");
+  const initialLanguage = editing?.language || "python";
+  const initialStarterCode = editing?.starter_code || "";
+  const initialExamples = editing?.examples || "";
+  const initialConstraints = editing?.constraints || "";
+  const initialChecklistRaw = (editing?.checklist || []).map((s) => s.text).join("\n");
+  const initialExplanation = editing?.explanation || "";
+
+  const [kind, setKind] = useState(initialKind);
+  const [topic, setTopic] = useState(initialTopic);
+  const [title, setTitle] = useState(initialTitle);
+  const [optionsRaw, setOptionsRaw] = useState(initialOptionsRaw);
   const [correctAnswer, setCorrectAnswer] = useState(
     editing?.kind === "True/False" ? "True" : "",
   );
-  const [language, setLanguage] = useState(editing?.language || "python");
-  const [starterCode, setStarterCode] = useState(editing?.starter_code || "");
-  const [examples, setExamples] = useState(editing?.examples || "");
-  const [constraints, setConstraints] = useState(editing?.constraints || "");
-  const [checklistRaw, setChecklistRaw] = useState(
-    (editing?.checklist || []).map((s) => s.text).join("\n"),
-  );
-  const [explanation, setExplanation] = useState(editing?.explanation || "");
+  const [language, setLanguage] = useState(initialLanguage);
+  const [starterCode, setStarterCode] = useState(initialStarterCode);
+  const [examples, setExamples] = useState(initialExamples);
+  const [constraints, setConstraints] = useState(initialConstraints);
+  const [checklistRaw, setChecklistRaw] = useState(initialChecklistRaw);
+  const [explanation, setExplanation] = useState(initialExplanation);
   const [assignModule, setAssignModule] = useState(false);
-  const [touched, setTouched] = useState<{ title?: boolean; options?: boolean }>({});
+  const [touched, setTouched] = useState<{ title?: boolean; options?: boolean; answer?: boolean }>({});
   const [busy, setBusy] = useState(false);
+
+  const isDirty =
+    kind !== initialKind ||
+    topic !== initialTopic ||
+    title !== initialTitle ||
+    optionsRaw !== initialOptionsRaw ||
+    (kind === "Multiple choice" && correctAnswer !== "") ||
+    (kind === "True/False" && editing?.kind !== "True/False" && correctAnswer !== "True") ||
+    language !== initialLanguage ||
+    starterCode !== initialStarterCode ||
+    examples !== initialExamples ||
+    constraints !== initialConstraints ||
+    checklistRaw !== initialChecklistRaw ||
+    explanation !== initialExplanation ||
+    assignModule;
 
   const titleError = !title.trim() ? "Prompt or question is required." : "";
   const mcqCheck =
     kind === "Multiple choice"
       ? validateMcqOptions(optionsRaw)
       : { options: [] as string[], error: null };
-  const effectiveCorrect =
-    kind === "Multiple choice"
-      ? mcqCheck.options.includes(correctAnswer)
-        ? correctAnswer
-        : mcqCheck.options[0] || ""
-      : correctAnswer;
   const optionsChanged =
     Boolean(editing) &&
     kind === "Multiple choice" &&
-    optionsRaw.trim() !== (editing?.options || []).join("\n").trim();
+    optionsRaw.trim() !== initialOptionsRaw.trim();
+  const keepExistingMcq =
+    Boolean(editing) &&
+    editing?.kind === "Multiple choice" &&
+    kind === "Multiple choice" &&
+    !optionsChanged &&
+    !correctAnswer;
+  const hasValidMcqSelection =
+    keepExistingMcq || (Boolean(correctAnswer) && mcqCheck.options.includes(correctAnswer));
   const mcqAnswerError =
     kind === "Multiple choice" &&
     !mcqCheck.error &&
-    (!editing || optionsChanged) &&
-    !mcqCheck.options.includes(effectiveCorrect)
-      ? "Select a valid correct answer from the options above."
+    !hasValidMcqSelection
+      ? "Select the correct answer from the options above."
       : "";
 
   const isValid =
@@ -179,6 +206,7 @@ function PracticeModal({
       close={close}
       wide
       lockClose={busy}
+      dirty={isDirty}
     >
       <form
         className="stack"
@@ -186,7 +214,7 @@ function PracticeModal({
         onSubmit={async (e) => {
           e.preventDefault();
           if (busy) return;
-          setTouched({ title: true, options: true });
+          setTouched({ title: true, options: true, answer: true });
           if (!isValid) {
             e.currentTarget
               .querySelector<HTMLElement>('[aria-invalid="true"]')
@@ -213,8 +241,8 @@ function PracticeModal({
             explanation: explanation.trim(),
             options,
             ...(kind === "Multiple choice"
-              ? !editing || optionsChanged || Boolean(correctAnswer)
-                ? { correct_answer: effectiveCorrect }
+              ? !keepExistingMcq && correctAnswer
+                ? { correct_answer: correctAnswer }
                 : {}
               : kind === "True/False"
                 ? { correct_answer: correctAnswer || "True" }
@@ -252,8 +280,10 @@ function PracticeModal({
               name="kind"
               value={kind}
               onChange={(e) => {
-                setKind(e.target.value);
-                if (e.target.value === "True/False") setCorrectAnswer("True");
+                const next = e.target.value;
+                setKind(next);
+                if (next === "True/False") setCorrectAnswer("True");
+                else if (next === "Multiple choice") setCorrectAnswer("");
               }}
             >
               {PRACTICE_KINDS.map((k) => (
@@ -298,7 +328,16 @@ function PracticeModal({
                 aria-invalid={Boolean(touched.options && mcqCheck.error)}
                 onBlur={() => setTouched((t) => ({ ...t, options: true }))}
                 value={optionsRaw}
-                onChange={(e) => setOptionsRaw(e.target.value)}
+                onChange={(e) => {
+                  const nextRaw = e.target.value;
+                  setOptionsRaw(nextRaw);
+                  if (correctAnswer) {
+                    const nextOpts = nextRaw.split("\n").map((s) => s.trim()).filter(Boolean);
+                    if (!nextOpts.includes(correctAnswer)) {
+                      setCorrectAnswer("");
+                    }
+                  }
+                }}
                 placeholder={"O(1)\nO(log n)\nO(n)\nO(n log n)"}
               />
               {touched.options && mcqCheck.error && (
@@ -307,16 +346,33 @@ function PracticeModal({
             </label>
             {mcqCheck.options.length >= 2 && (
               <label>
-                Correct option {editing && !optionsChanged ? "(leave as-is or update)" : ""}
+                <span>
+                  Correct answer{" "}
+                  <span aria-hidden="true" className="danger-text">*</span>
+                  {editing && editing.kind === "Multiple choice" && !optionsChanged
+                    ? " (leave as-is or update)"
+                    : ""}
+                </span>
                 <select
                   name="correct_answer"
-                  value={editing && !optionsChanged && !correctAnswer ? "__keep__" : effectiveCorrect}
+                  required
+                  aria-invalid={Boolean(touched.answer && mcqAnswerError)}
+                  onBlur={() => setTouched((t) => ({ ...t, answer: true }))}
+                  value={
+                    keepExistingMcq
+                      ? "__keep__"
+                      : mcqCheck.options.includes(correctAnswer)
+                        ? correctAnswer
+                        : ""
+                  }
                   onChange={(e) =>
                     setCorrectAnswer(e.target.value === "__keep__" ? "" : e.target.value)
                   }
                 >
-                  {editing && !optionsChanged && (
+                  {editing && editing.kind === "Multiple choice" && !optionsChanged ? (
                     <option value="__keep__">Keep existing saved answer</option>
+                  ) : (
+                    <option value="">Select the correct answer</option>
                   )}
                   {mcqCheck.options.map((opt) => (
                     <option key={opt} value={opt}>
@@ -324,7 +380,7 @@ function PracticeModal({
                     </option>
                   ))}
                 </select>
-                {mcqAnswerError && (
+                {mcqAnswerError && (touched.answer || touched.options || Boolean(optionsRaw.trim())) && (
                   <small role="alert" className="danger-text">{mcqAnswerError}</small>
                 )}
               </label>
@@ -433,15 +489,20 @@ function PracticeModal({
   );
 }
 
+const PRACTICE_TABS = ["all", "coding", "quizzes", "assignments", "milestones"] as const;
+type PracticeTab = (typeof PRACTICE_TABS)[number];
+
 export default function Practice({ lesson }: { lesson?: Lesson }) {
   const [add, setAdd] = useState(false);
   const [editing, setEditing] = useState<PracticeItem | null>(null);
-  const [filterKind, setFilterKind] = useState("");
+  const [tab, setTab] = useState<PracticeTab>("all");
+  const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "open" | "done">("all");
   const [submittingId, setSubmittingId] = useState<string | null>(null);
 
   const { data, error } = useData<PracticeItem[]>("practice?limit=500");
   const attempts = useData<AttemptItem[]>("attempts?limit=500");
+  const q = search.trim().toLowerCase();
 
   const items = data?.filter((t) => {
     if (lesson) {
@@ -450,11 +511,18 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
         (!t.lesson_id && t.module_id === lesson.module_id)
       );
     }
-    if (filterKind && t.kind !== filterKind) return false;
+    if (tab === "coding" && t.kind !== "Coding exercise") return false;
+    if (tab === "quizzes" && !["Multiple choice", "True/False", "Short answer"].includes(t.kind)) return false;
+    if (tab === "assignments" && t.kind !== "Assignment") return false;
+    if (tab === "milestones" && t.kind !== "Project milestone") return false;
     if (statusFilter === "open" && t.done) return false;
     if (statusFilter === "done" && !t.done) return false;
+    if (q && !`${t.title} ${t.topic || ""} ${t.kind}`.toLowerCase().includes(q)) return false;
     return true;
   });
+
+  const openCount = data?.filter((t) => !t.done).length || 0;
+  const doneCount = data?.filter((t) => t.done).length || 0;
 
   return (
     <div className="stack">
@@ -463,9 +531,9 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
           <h3 className="grow">Practice</h3>
         ) : (
           <div className="grow">
-            <h1>Practice &amp; Coding Workspace</h1>
-            <p className="text-sm">
-              Quizzes are graded automatically; coding exercises store drafts without execution.
+            <h1>Practice</h1>
+            <p className="text-sm tabular">
+              {openCount} open · {doneCount} completed · Quizzes grade automatically; coding drafts save privately.
             </p>
           </div>
         )}
@@ -476,18 +544,44 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
       </div>
 
       {!lesson && (
-        <div className="filters">
-          <select
-            aria-label="Filter practice type"
-            value={filterKind}
-            onChange={(e) => setFilterKind(e.target.value)}
+        <div className="row wrap">
+          <div
+            className="tabs row wrap grow"
+            role="tablist"
+            aria-label="Practice categories"
+            onKeyDown={(e) => onTabKeyDown(e, PRACTICE_TABS, tab, setTab)}
           >
-            <option value="">All types</option>
-            {PRACTICE_KINDS.map((k) => (
-              <option key={k}>{k}</option>
+            {(
+              [
+                ["all", "All"],
+                ["coding", "Coding"],
+                ["quizzes", "Quizzes"],
+                ["assignments", "Assignments"],
+                ["milestones", "Milestones"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                role="tab"
+                type="button"
+                aria-selected={tab === id}
+                tabIndex={tab === id ? 0 : -1}
+                onClick={() => setTab(id)}
+              >
+                {label}
+              </button>
             ))}
-          </select>
+          </div>
+          <input
+            type="search"
+            className="!w-auto min-w-[180px]"
+            aria-label="Search practice items"
+            placeholder="Search prompts or topics…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
           <select
+            className="!w-auto"
             aria-label="Filter practice status"
             value={statusFilter}
             onChange={(e) =>
@@ -502,7 +596,7 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
       )}
 
       {!items ? (
-        <Loading error={error} />
+        <ListPageSkeleton error={error} />
       ) : !items.length ? (
         <div className="card stack">
           <div className="row">

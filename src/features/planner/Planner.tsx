@@ -16,14 +16,19 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
-import { Icon, Loading, Modal, values } from "../../components/ui/common";
+import { Icon, Modal, values } from "../../components/ui/common";
+import { ListPageSkeleton } from "../../components/ui/Skeletons";
 import ActionMenu from "../../components/ui/ActionMenu";
 import { confirmDialog } from "../../stores/confirm";
 import { open } from "../../stores/dialog";
+import { onTabKeyDown } from "../../lib/tabs";
 import { save, useData, remove } from "../../services/api";
 import { download } from "../../services/api";
 import { LessonSelect } from "../resources/Resources";
 import type { Item, Path, PlannedItem, PlannerPreview, Summary } from "../../types";
+
+const PLANNER_TABS = ["Today", "Week", "Month", "Upcoming", "Backlog"] as const;
+type PlannerTab = (typeof PLANNER_TABS)[number];
 
 export type Task = Item & {
   date: string | null;
@@ -388,7 +393,7 @@ function Generate({ close }: { close: () => void }) {
 }
 
 export default function Planner() {
-  const [tab, view] = useState("Today"),
+  const [tab, view] = useState<PlannerTab>("Today"),
     [edit, set] = useState<Task | null>(),
     [generate, plan] = useState(false),
     [offset, shift] = useState(0),
@@ -490,11 +495,24 @@ export default function Planner() {
         </Button>
       </div>
 
-      <div className="tabs row wrap">
-        {["Today", "Week", "Month", "Upcoming", "Backlog"].map((t) => (
+      <div
+        className="tabs row wrap"
+        role="tablist"
+        aria-label="Planner views"
+        onKeyDown={(e) =>
+          onTabKeyDown(e, PLANNER_TABS, tab, (next) => {
+            view(next);
+            shift(0);
+          })
+        }
+      >
+        {PLANNER_TABS.map((t) => (
           <button
             key={t}
-            aria-pressed={tab === t}
+            role="tab"
+            type="button"
+            aria-selected={tab === t}
+            tabIndex={tab === t ? 0 : -1}
             onClick={() => {
               view(t);
               shift(0);
@@ -512,14 +530,16 @@ export default function Planner() {
         const doneMin = todayTasks
           .filter((t) => t.done)
           .reduce((s, t) => s + (t.minutes || 0), 0);
+        const remainingTaskMin = Math.max(0, plannedMin - doneMin);
+        const availableMin = Math.max(0, cap - plannedMin);
         const overCap = plannedMin > cap;
         return (
           <div className="card stack">
             <div className="row wrap">
               <strong className="text-sm grow">Today&apos;s capacity</strong>
               <small className={"tabular" + (overCap ? " amber" : "")}>
-                {doneMin} / {plannedMin} min scheduled · {cap} min target
-                {overCap ? " · Over target" : ""}
+                {plannedMin} of {cap} minutes scheduled
+                {overCap ? ` · ${plannedMin - cap} min over target` : ""}
               </small>
             </div>
             <progress
@@ -527,6 +547,26 @@ export default function Planner() {
               max={cap}
               aria-label="Daily study capacity"
             />
+            <div className="capacity-metrics">
+              <div>
+                <small>Scheduled</small>
+                <strong className="tabular">{plannedMin} min</strong>
+              </div>
+              <div>
+                <small>Completed</small>
+                <strong className="tabular">{doneMin} min</strong>
+              </div>
+              <div>
+                <small>Remaining</small>
+                <strong className="tabular">{remainingTaskMin} min</strong>
+              </div>
+              <div>
+                <small>{overCap ? "Over target" : "Available"}</small>
+                <strong className={"tabular" + (overCap ? " amber" : "")}>
+                  {overCap ? `+${plannedMin - cap}` : availableMin} min
+                </strong>
+              </div>
+            </div>
           </div>
         );
       })()}
@@ -603,7 +643,7 @@ export default function Planner() {
         </>
       )}
 
-      {data ? <Tasks items={items} edit={set} /> : <Loading error={error} />}
+      {data ? <Tasks items={items} edit={set} /> : <ListPageSkeleton error={error} />}
       {generate && <Generate close={() => plan(false)} />}
 
       {edit !== undefined && (

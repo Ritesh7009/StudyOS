@@ -73,6 +73,30 @@ export function Theme() {
     </Icon>
   );
 }
+const DIRTY_GUARDED_TITLES = [
+  "New lesson",
+  "Lesson properties",
+  "Course settings",
+  "Create course",
+  "New module",
+  "Rename module",
+  "Edit module",
+  "Create learning path",
+  "Edit learning path",
+  "Add practice item",
+  "Edit practice item",
+  "Add resource",
+  "Edit resource",
+  "New task",
+  "Edit task",
+  "New deck",
+  "Edit deck",
+  "New flashcard",
+  "Edit flashcard",
+  "Generate study plan",
+  "Attach selected resources",
+];
+
 export function Modal({
   title,
   close,
@@ -80,6 +104,7 @@ export function Modal({
   wide = false,
   xl = false,
   lockClose = false,
+  dirty: controlledDirty,
 }: {
   title: string;
   close: () => void;
@@ -87,36 +112,35 @@ export function Modal({
   wide?: boolean;
   xl?: boolean;
   lockClose?: boolean;
+  dirty?: boolean;
 }) {
-  const dirty = useRef(false);
-  const check = [
-    "New lesson",
-    "Lesson properties",
-    "Course settings",
-    "Create course",
-    "New module",
-    "Rename module",
-    "Edit module",
-    "Create learning path",
-    "Edit learning path",
-  ].includes(title);
+  const dirtyRef = useRef(false);
+  const check =
+    typeof controlledDirty === "boolean"
+      ? false
+      : DIRTY_GUARDED_TITLES.includes(title);
+  const isDirty = () =>
+    typeof controlledDirty === "boolean" ? controlledDirty : dirtyRef.current;
+
   useEffect(() => {
     function warn(e: BeforeUnloadEvent) {
-      if (dirty.current || lockClose) e.preventDefault();
+      if (isDirty() || lockClose) e.preventDefault();
     }
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [lockClose]);
+  });
+
   async function dismiss() {
     if (lockClose) return;
-    if (!dirty.current) {
+    if (!isDirty()) {
       close();
       return;
     }
     const { confirmDialog } = await import("../../stores/confirm");
     const ok = await confirmDialog({
       title: "Discard unsaved changes?",
-      description: "You have unsaved edits in this dialog. Closing now will discard them.",
+      description:
+        "You have unsaved edits in this dialog. Closing now will discard them.",
       confirmLabel: "Discard changes",
       cancelLabel: "Keep editing",
       destructive: true,
@@ -129,7 +153,7 @@ export function Modal({
         <Dialog.Overlay className="overlay" />
         <Dialog.Content
           onChangeCapture={() => {
-            if (check) dirty.current = true;
+            if (check) dirtyRef.current = true;
           }}
           className={"modal stack" + (xl ? " xl" : wide ? " wide" : "")}
           aria-describedby={undefined}

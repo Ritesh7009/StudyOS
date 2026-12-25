@@ -13,6 +13,13 @@ import {
   LayoutGrid,
   List,
   Copy,
+  Video,
+  ListVideo,
+  FileText,
+  BookOpen,
+  Code2,
+  Globe,
+  Link2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useData, save, remove, qc, download } from "../../services/api";
@@ -20,7 +27,8 @@ import { manageResourceCollection } from "../../services/firestoreApi";
 import { confirmDialog } from "../../stores/confirm";
 import { validateSafeUrl } from "../../lib/validation";
 import { Button } from "../../components/ui/button";
-import { Icon, Loading, Modal, values } from "../../components/ui/common";
+import { Icon, Modal, values } from "../../components/ui/common";
+import { ListPageSkeleton } from "../../components/ui/Skeletons";
 import ActionMenu from "../../components/ui/ActionMenu";
 import {
   safeHref,
@@ -94,6 +102,26 @@ function safeHost(raw: string): string {
   }
 }
 
+function kindIcon(kind: string) {
+  switch (kind) {
+    case "YouTube video":
+      return <Video className="w-4 h-4 shrink-0 muted-icon" aria-hidden="true" />;
+    case "YouTube playlist":
+      return <ListVideo className="w-4 h-4 shrink-0 muted-icon" aria-hidden="true" />;
+    case "Documentation":
+      return <BookOpen className="w-4 h-4 shrink-0 muted-icon" aria-hidden="true" />;
+    case "GitHub":
+      return <Code2 className="w-4 h-4 shrink-0 muted-icon" aria-hidden="true" />;
+    case "PDF":
+    case "Article":
+      return <FileText className="w-4 h-4 shrink-0 muted-icon" aria-hidden="true" />;
+    case "External course":
+      return <Globe className="w-4 h-4 shrink-0 muted-icon" aria-hidden="true" />;
+    default:
+      return <Link2 className="w-4 h-4 shrink-0 muted-icon" aria-hidden="true" />;
+  }
+}
+
 function ResourceModal({
   edit,
   lesson,
@@ -107,15 +135,32 @@ function ResourceModal({
   collections: string[];
   close: () => void;
 }) {
-  const [title, setTitle] = useState(edit?.title || "");
-  const [url, setUrl] = useState(edit?.url || "");
-  const [description, setDescription] = useState(edit?.description || "");
-  const [collection, setCollection] = useState(edit?.collection || "");
-  const [tags, setTags] = useState(edit?.tags || "");
-  const [kind, setKind] = useState(edit?.kind || RESOURCE_KINDS[0]);
-  const [favorite, setFavorite] = useState(Boolean(edit?.favorite));
+  const initialTitle = edit?.title || "";
+  const initialUrl = edit?.url || "";
+  const initialDescription = edit?.description || "";
+  const initialCollection = edit?.collection || "";
+  const initialTags = edit?.tags || "";
+  const initialKind = edit?.kind || RESOURCE_KINDS[0];
+  const initialFavorite = Boolean(edit?.favorite);
+
+  const [title, setTitle] = useState(initialTitle);
+  const [url, setUrl] = useState(initialUrl);
+  const [description, setDescription] = useState(initialDescription);
+  const [collection, setCollection] = useState(initialCollection);
+  const [tags, setTags] = useState(initialTags);
+  const [kind, setKind] = useState(initialKind);
+  const [favorite, setFavorite] = useState(initialFavorite);
   const [touched, setTouched] = useState<{ title?: boolean; url?: boolean }>({});
   const [busy, setBusy] = useState(false);
+
+  const isDirty =
+    title !== initialTitle ||
+    url !== initialUrl ||
+    description !== initialDescription ||
+    collection !== initialCollection ||
+    tags !== initialTags ||
+    kind !== initialKind ||
+    favorite !== initialFavorite;
 
   const titleError = !title.trim() ? "Resource title is required." : title.trim().length > 200 ? "Maximum 200 characters." : "";
   const urlCheck = validateSafeUrl(url, true);
@@ -132,7 +177,12 @@ function ResourceModal({
     );
 
   return (
-    <Modal title={edit ? "Edit resource" : "Add resource"} close={close} lockClose={busy}>
+    <Modal
+      title={edit ? "Edit resource" : "Add resource"}
+      close={close}
+      lockClose={busy}
+      dirty={isDirty}
+    >
       <form
         className="stack"
         noValidate
@@ -507,7 +557,7 @@ export default function Resources({ lesson }: { lesson?: string }) {
       )}
 
       {!items ? (
-        <Loading error={error} />
+        <ListPageSkeleton error={error} />
       ) : !items.length ? (
         <p>No matching resources. Save a link to keep it close at hand.</p>
       ) : (
@@ -544,11 +594,15 @@ export default function Resources({ lesson }: { lesson?: string }) {
                           void save("resources/" + r.id + "/access", {}, "POST", false);
                         }}
                       >
+                        {kindIcon(r.kind)}
                         <h3 className="truncate">{r.title}</h3>
                         <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                       </a>
                     ) : (
-                      <h3 className="truncate">{r.title}</h3>
+                      <div className="row">
+                        {kindIcon(r.kind)}
+                        <h3 className="truncate">{r.title}</h3>
+                      </div>
                     )}
                     <small className="block truncate">
                       {[safeHost(r.url), r.kind, r.collection, r.tags]
