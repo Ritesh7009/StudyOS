@@ -37,7 +37,8 @@ export type OperationTypeValue =
   (typeof OperationType)[keyof typeof OperationType];
 
 export function handleFirestoreError(error: unknown, _operation: OperationTypeValue, _path: string | null): never {
-  throw new Error(parseFriendlyError(error));
+  const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+  throw Object.assign(new Error(parseFriendlyError(error)), { code });
 }
 
 export function parseFriendlyError(error: unknown): string {

@@ -379,7 +379,11 @@ export default function Settings() {
             variant="secondary"
             onClick={async () => {
               try {
-                download("currio-personal.json", await api("users/me/export"));
+                const data = await api<{routineExportWarning?: string}>("users/me/export");
+                if (data.routineExportWarning) {
+                  toast.warning(data.routineExportWarning, { duration: Infinity });
+                  download("currio-personal-incomplete.json", data);
+                } else download("currio-personal.json", data);
               } catch (e) {
                 toast.error(String(e));
               }

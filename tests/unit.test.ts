@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { readRoutineExport } from "../src/lib/routineAccess.ts";
 import { test } from "node:test";
 import { isModuleLoadError } from "../src/lib/reloadWorkspace.ts";
 import assert from "node:assert/strict";
@@ -88,4 +90,18 @@ test("study intervals exclude paused time and cap background time at the target"
 test("recognizes dynamic module load errors without mistaking data errors for deployment failures",()=>{
   for(const message of ["error loading dynamically imported module: https://currio.ai.studio/assets/firestore-old.js","Failed to fetch dynamically imported module: /assets/Workspace-old.js","Importing a module script failed.","Loading chunk 42 failed.","Unable to preload CSS"]) assert.equal(isModuleLoadError(new Error(message)),true);
   for(const message of ["Missing or insufficient permissions.","Invalid authentication token","NetworkError when attempting to fetch resource."]) assert.equal(isModuleLoadError(new Error(message)),false);
+});
+
+test("production rules target the application database and leave emulator configuration separate",()=>{
+  const client=JSON.parse(readFileSync("firebase-applet-config.json","utf8"));
+  const config=JSON.parse(readFileSync("firebase.production.json","utf8"));
+  assert.deepEqual(config.firestore,[{database:client.firestoreDatabaseId,rules:"firestore.rules"}]);
+  assert.ok(client.firestoreDatabaseId && client.firestoreDatabaseId !== "(default)");
+});
+test("routine export distinguishes no routines from inaccessible routines",async()=>{
+  assert.deepEqual(await readRoutineExport(async()=>[]),{routines:[]});
+  const denied=await readRoutineExport(async()=>{throw Object.assign(new Error("Denied"),{code:"permission-denied"});});
+  assert.equal(denied.routines,null);
+  assert.deepEqual(denied.omittedCollections,["routines"]);
+  await assert.rejects(readRoutineExport(async()=>{throw new Error("offline");}),/offline/);
 });

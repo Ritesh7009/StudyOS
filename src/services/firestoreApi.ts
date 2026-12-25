@@ -19,6 +19,7 @@ import {
   type QueryDocumentSnapshot,
   type QuerySnapshot,
 } from "firebase/firestore";
+import { readRoutineExport } from "../lib/routineAccess";
 import { validateMcqOptions } from "../lib/validation";
 import { isRoutineOccurrence, overlaps, previewRoutine, timingPatch, validateRoutine, validateTiming, type Timing } from "../lib/studySchedule";
 import { db } from "../lib/database";
@@ -403,7 +404,9 @@ export async function deleteCourseCascade(
       listAllCol(userId, "notes"),
       listAllCol(userId, "bookmarks"),
       listAllCol(userId, "progress"),
-      listAllCol(userId, "routines"),
+      listAllCol(userId, "routines").catch((error: unknown) => {
+        throw new Error("Course deletion stopped before any changes. Linked routines could not be checked. " + (error instanceof Error ? error.message : "Retry when connected."));
+      }),
     ]);
 
   const removedLessonIds = new Set(lessons.map((l) => String(l.id)));
@@ -953,7 +956,7 @@ async function request<T>(
           listAllCol(userId, "cards"),
           listAllCol(userId, "card_reviews"),
           listAllCol(userId, "practice"),
-          listAllCol(userId, "routines"),
+          readRoutineExport(() => listAllCol(userId, "routines")),
         ]);
       const courses = await Promise.all(
         rawCourses.map(async (c) => {
@@ -981,7 +984,7 @@ async function request<T>(
       const withAttempts = await Promise.all(practice.map(async p => ({
         ...p, attempts: await listAllSubCol(userId, "practice", String(p.id), "attempts"),
       })));
-      return { version: 2, profile, preferences, exported_at: nowIso, courses, progress, paths, notes, bookmarks, resources, tasks, routines, sessions, decks, cards, card_reviews, practice: withAttempts } as T;
+      return { version: 2, profile, preferences, exported_at: nowIso, courses, progress, paths, notes, bookmarks, resources, tasks, ...routines, sessions, decks, cards, card_reviews, practice: withAttempts } as T;
     }
     if (method === "PATCH") {
       const ref = doc(db, "users", userId);
@@ -1950,7 +1953,7 @@ async function request<T>(
         lessonId,
         title: nonEmptyStr(data.title, 240, "Task title", false),
         kind: clampStr(data.kind, 32, "Study"),
-        ...timing,
+        ...(timing.startMinute == null ? {date: timing.date, minutes: timing.minutes} : timing),
         done: Boolean(data.done),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -1970,7 +1973,8 @@ async function request<T>(
         const merged = timingFrom({ ...existing, ...data });
         const timing = timingPatch(existing, merged);
         await ensureNoOverlap(timing, seg[1]);
-        Object.assign(updates, timing);
+        Object.assign(updates, existing.startMinute == null && timing.startMinute == null
+          ? {date: timing.date, minutes: timing.minutes} : timing);
       }
       if ("done" in data) updates.done = Boolean(data.done);
       if ("lesson_id" in data || "course_id" in data) {

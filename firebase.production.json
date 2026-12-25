@@ -1,0 +1,8 @@
+{
+  "firestore": [
+    {
+      "database": "ai-studio-studyos-fa133adf-acce-4b15-87c3-7802069fd2f0",
+      "rules": "firestore.rules"
+    }
+  ]
+}

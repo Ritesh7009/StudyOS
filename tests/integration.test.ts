@@ -353,3 +353,19 @@ test("three recurring study subjects persist 300 minutes per weekday without dup
   await patch("routines/dsa",{archived:true});
   await assert.rejects(generate(routines[0]),/archived/);
 });
+
+test("deleting a linked course archives its routine and removes its appointments",async()=>{
+  await login();
+  const course=await create("courses",{title:"Disposable course"});
+  const from="2027-01-04";
+  const routine={id:"linked",title:"Linked session",courseId:course.id,kind:"Study",startDate:from,endDate:from,weekdays:[1],startMinute:540,minutes:60,timeZone:"Asia/Kolkata",reminderMinutes:0,archived:false};
+  const preview=await create("routines/preview",{routine,from});
+  assert.equal(preview.items.length,1);
+  await create("routines/apply",{routine,from,approved:[preview.items[0].id]});
+  await del("courses/"+course.id);
+  const backup=await api("users/me/export");
+  assert.equal(backup.routines[0].archived,true);
+  assert.equal(backup.routines[0].courseId,null);
+  assert.equal(backup.tasks.length,0);
+  assert.equal(backup.courses.length,0);
+});
