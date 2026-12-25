@@ -378,6 +378,7 @@ export default function Notes({ lesson, position, seek }: Props) {
   const nav = useNavigate(),
     [edit, set] = useState<Note | null>(),
     [cardNote, setCardNote] = useState<Note | null>(null),
+    [selectedId, setSelectedId] = useState<string>(""),
     [query, search] = useState(""),
     [course, filter] = useState("");
   const list = useData<Summary[]>("courses?limit=200&sort=name", !lesson);
@@ -387,6 +388,105 @@ export default function Notes({ lesson, position, seek }: Props) {
       (lesson ? "&lesson_id=" + lesson : course ? "&course_id=" + course : "") +
       "&limit=500",
   );
+  const activeNote =
+    data?.find((n) => n.id === selectedId) || data?.[0] || null;
+
+  function renderNoteActions(n: Note) {
+    return (
+      <div className="row !gap-0">
+        <Icon
+          title={n.pinned ? "Unpin" : "Pin"}
+          onClick={() =>
+            save("notes/" + n.id, { pinned: !n.pinned }, "PATCH")
+          }
+        >
+          <Pin fill={n.pinned ? "currentColor" : "none"} />
+        </Icon>
+        <Icon title="Edit note" onClick={() => set(n)}>
+          <Pencil />
+        </Icon>
+        <ActionMenu
+          label={"Actions for note " + n.title}
+          items={[
+            {
+              label: "Edit note",
+              icon: <Pencil />,
+              onSelect: () => set(n),
+            },
+            {
+              label: n.pinned ? "Unpin note" : "Pin note",
+              icon: <Pin />,
+              onSelect: () =>
+                save("notes/" + n.id, { pinned: !n.pinned }, "PATCH"),
+            },
+            {
+              label: "Create flashcard",
+              icon: <Layers />,
+              onSelect: () => setCardNote(n),
+            },
+            {
+              label: "Export Markdown",
+              icon: <Download />,
+              separatorBefore: true,
+              onSelect: () =>
+                download(n.title + ".md", "# " + n.title + "\n\n" + n.body),
+            },
+            {
+              label: "Save for offline use",
+              icon: <WifiOff />,
+              onSelect: () => {
+                cache(n);
+                toast.success(
+                  "Saved offline in plain text on this device. Sign out to clear.",
+                );
+              },
+            },
+            {
+              label: "Delete note",
+              icon: <Trash2 />,
+              destructive: true,
+              separatorBefore: true,
+              onSelect: async () => {
+                if (
+                  await remove("notes/" + n.id, n.title, {
+                    title: "Delete note?",
+                    description:
+                      "This permanently deletes this note and clears any offline copy stored in this browser.",
+                    confirmLabel: "Delete note",
+                  })
+                ) {
+                  localStorage.removeItem("note:" + n.id);
+                }
+              },
+            },
+          ]}
+        />
+      </div>
+    );
+  }
+
+  function renderNoteBody(n: Note) {
+    return (
+      <Render
+        body={n.body}
+        seek={
+          seek ||
+          (n.course_id && n.lesson_id
+            ? (t) =>
+                nav(
+                  "/courses/" +
+                    n.course_id +
+                    "/learn/" +
+                    n.lesson_id +
+                    "?t=" +
+                    t,
+                )
+            : undefined)
+        }
+      />
+    );
+  }
+
   return (
     <div className="stack">
       <div className="row wrap">
@@ -396,7 +496,7 @@ export default function Notes({ lesson, position, seek }: Props) {
           New note
         </Button>
       </div>
-      <div className="pair">
+      <div className={lesson ? "stack" : "pair"}>
         <input
           placeholder="Search notes or tags"
           aria-label="Search notes"
@@ -420,7 +520,7 @@ export default function Notes({ lesson, position, seek }: Props) {
         <Loading error={error} />
       ) : !data.length ? (
         <p>No notes here yet. Capture concepts, code snippets, or timestamps as you study.</p>
-      ) : (
+      ) : lesson ? (
         data.map((n) => (
           <article key={n.id} className="card stack">
             <div className="row wrap">
@@ -428,96 +528,73 @@ export default function Notes({ lesson, position, seek }: Props) {
                 {n.pinned ? "Pinned · " : ""}
                 {n.title}
               </h3>
-              <div className="row !gap-0">
-                <Icon
-                  title={n.pinned ? "Unpin" : "Pin"}
-                  onClick={() =>
-                    save("notes/" + n.id, { pinned: !n.pinned }, "PATCH")
-                  }
-                >
-                  <Pin />
-                </Icon>
-                <Icon title="Edit note" onClick={() => set(n)}>
-                  <Pencil />
-                </Icon>
-                <ActionMenu
-                  label={"Actions for note " + n.title}
-                  items={[
-                    {
-                      label: "Edit note",
-                      icon: <Pencil />,
-                      onSelect: () => set(n),
-                    },
-                    {
-                      label: n.pinned ? "Unpin note" : "Pin note",
-                      icon: <Pin />,
-                      onSelect: () =>
-                        save("notes/" + n.id, { pinned: !n.pinned }, "PATCH"),
-                    },
-                    {
-                      label: "Create flashcard",
-                      icon: <Layers />,
-                      onSelect: () => setCardNote(n),
-                    },
-                    {
-                      label: "Export Markdown",
-                      icon: <Download />,
-                      separatorBefore: true,
-                      onSelect: () =>
-                        download(n.title + ".md", "# " + n.title + "\n\n" + n.body),
-                    },
-                    {
-                      label: "Save for offline use",
-                      icon: <WifiOff />,
-                      onSelect: () => {
-                        cache(n);
-                        toast.success(
-                          "Saved offline in plain text on this device. Sign out to clear.",
-                        );
-                      },
-                    },
-                    {
-                      label: "Delete note",
-                      icon: <Trash2 />,
-                      destructive: true,
-                      separatorBefore: true,
-                      onSelect: async () => {
-                        if (
-                          await remove("notes/" + n.id, n.title, {
-                            title: "Delete note?",
-                            description:
-                              "This permanently deletes this note and clears any offline copy stored in this browser.",
-                            confirmLabel: "Delete note",
-                          })
-                        ) {
-                          localStorage.removeItem("note:" + n.id);
-                        }
-                      },
-                    },
-                  ]}
-                />
-              </div>
+              {renderNoteActions(n)}
             </div>
-            <Render
-              body={n.body}
-              seek={
-                seek ||
-                (n.course_id && n.lesson_id
-                  ? (t) =>
-                      nav(
-                        "/courses/" +
-                          n.course_id +
-                          "/learn/" +
-                          n.lesson_id +
-                          "?t=" +
-                          t,
-                      )
-                  : undefined)
-              }
-            />
+            {renderNoteBody(n)}
             {n.tags && <small>{n.tags}</small>}
           </article>
         ))
+      ) : (
+        <div className="notes-split">
+          <aside className="notes-list-pane" aria-label="Notes list">
+            {data.map((n) => {
+              const selected = activeNote?.id === n.id;
+              return (
+                <button
+                  key={n.id}
+                  type="button"
+                  className={"note-list-item" + (selected ? " is-selected" : "")}
+                  onClick={() => setSelectedId(n.id)}
+                >
+                  <div className="row">
+                    <span className="font-medium text-sm truncate grow">
+                      {n.pinned ? "Pinned · " : ""}
+                      {n.title}
+                    </span>
+                  </div>
+                  <small className="truncate">
+                    {n.body.replace(/[#*`>\[\]()]/g, "").trim() || "Empty note"}
+                  </small>
+                  {n.tags && <small className="truncate">{n.tags}</small>}
+                </button>
+              );
+            })}
+          </aside>
+          {activeNote && (
+            <article className="notes-detail-pane stack">
+              <div className="row wrap">
+                <div className="grow min-w-0">
+                  <h3 className="truncate">
+                    {activeNote.pinned ? "Pinned · " : ""}
+                    {activeNote.title}
+                  </h3>
+                  {activeNote.tags && <small>{activeNote.tags}</small>}
+                </div>
+                {renderNoteActions(activeNote)}
+              </div>
+              {activeNote.body.trim() ? (
+                renderNoteBody(activeNote)
+              ) : (
+                <p className="text-sm">
+                  This note is empty. Click Edit to write in Markdown.
+                </p>
+              )}
+              <div className="row wrap pt-2 border-t border-[var(--line)]">
+                <Button variant="secondary" onClick={() => set(activeNote)}>
+                  <Pencil />
+                  Edit note
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={() => setCardNote(activeNote)}
+                >
+                  <Layers />
+                  Create flashcard
+                </Button>
+              </div>
+            </article>
+          )}
+        </div>
       )}
       {edit !== undefined && (
         <Editor

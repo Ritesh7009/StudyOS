@@ -652,7 +652,7 @@ app.use((err: unknown, req: Request, res: Response, next: NextFunction): void =>
       return;
     }
     const message = err instanceof Error ? err.message : "Server error.";
-    console.error("[StudyOS Proxy Error]", message);
+    console.error("[Currio Proxy Error]", message);
     res.status(500).json({ detail: "Unexpected server error." });
     return;
   }
@@ -680,7 +680,7 @@ async function start() {
     app.use(vite.middlewares);
   }
   app.listen(PORT, HOST, () => {
-    console.log(`StudyOS running at http://${HOST}:${PORT}`);
+    console.log(`Currio running at http://${HOST}:${PORT}`);
   });
 }
 

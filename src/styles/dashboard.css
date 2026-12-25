@@ -1,30 +1,36 @@
 .home {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 31%);
-  gap: 28px;
+  grid-template-columns: minmax(0, 1fr) minmax(290px, 32%);
+  gap: 24px;
   align-items: start;
 }
 
 .banner {
   padding: 24px 26px;
   align-items: flex-start;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--line);
   background:
-    linear-gradient(90deg, rgba(10, 14, 30, 0.92), rgba(10, 16, 38, 0.56)),
+    linear-gradient(
+      95deg,
+      rgba(20, 21, 34, 0.94) 0%,
+      rgba(30, 33, 56, 0.78) 60%,
+      rgba(30, 33, 56, 0.48) 100%
+    ),
     url(/alpine.webp) center 44% / cover;
-  color: #f8fafc;
+  color: #f4f2ea;
   justify-content: center;
-  min-height: 176px;
+  min-height: 172px;
 }
 
 .banner p,
 .banner small {
-  color: #e2e8f0;
+  color: rgba(244, 242, 234, 0.84);
 }
 
 .banner h2 {
-  font-size: 22px;
+  font-size: clamp(19px, 1.8vw, 22px);
+  color: #f4f2ea;
 }
 
 .banner > .row {
@@ -32,22 +38,51 @@
 }
 
 .banner progress {
-  background: rgba(255, 255, 255, 0.25);
+  background: rgba(244, 242, 234, 0.24);
+}
+
+.banner progress::-webkit-progress-bar {
+  background: rgba(244, 242, 234, 0.24);
+}
+
+.banner progress::-webkit-progress-value {
+  background: #bfaeed;
+}
+
+.banner .secondary {
+  background: rgba(244, 242, 234, 0.12);
+  border-color: rgba(244, 242, 234, 0.28);
+  color: #f4f2ea;
+}
+
+.banner .secondary:hover:not(:disabled) {
+  background: rgba(244, 242, 234, 0.2);
+}
+
+.banner .ghost {
+  color: rgba(244, 242, 234, 0.82);
+}
+
+.banner .ghost:hover:not(:disabled) {
+  background: rgba(244, 242, 234, 0.12);
+  color: #f4f2ea;
 }
 
 .kpi-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface);
+  overflow: hidden;
 }
 
 .kpi-cell {
-  padding: 14px 16px;
+  padding: 13px 16px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
+  min-width: 0;
 }
 
 .kpi-cell + .kpi-cell {
@@ -55,27 +90,78 @@
 }
 
 .kpi-cell strong {
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
+  color: var(--text);
 }
 
+/* Course Card Grid */
+.course-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
+  gap: 14px;
+}
+
+.course-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: hidden;
+  transition: border-color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+
+.course-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--edge));
+  transform: translateY(-1px);
+}
+
+.course-card-cover {
+  width: 100%;
+  height: 104px;
+  border-radius: 0;
+  position: relative;
+}
+
+.course-card-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+.course-card-foot {
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--surface-2);
+}
+
+/* Learning Paths Roadmap */
 .roadmap-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
   gap: 12px;
 }
 
 .roadmap-node {
   border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  padding: 13px 14px;
   background: var(--bg);
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  transition: border-color 140ms ease;
+  gap: 7px;
+  transition: border-color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
 }
 
 .roadmap-node:hover {
@@ -91,6 +177,21 @@
   border-color: color-mix(in srgb, var(--green) 55%, var(--line));
 }
 
+.roadmap-stage-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.roadmap-node.done .roadmap-stage-label {
+  color: var(--green);
+}
+
+.roadmap-node.current .roadmap-stage-label {
+  color: var(--accent);
+}
+
+/* Planner Calendar */
 .calendar {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -100,10 +201,16 @@
 .calendar > div {
   border: 1px solid var(--line);
   padding: 8px;
-  min-height: 78px;
-  border-radius: 6px;
+  min-height: 88px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   overflow-wrap: anywhere;
+  transition: border-color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
+}
+
+.calendar > div.is-today {
+  border-color: var(--accent);
 }
 
 .calendar > div.drag-over {
@@ -111,6 +218,7 @@
   background: var(--accent-soft);
 }
 
+/* Activity Heatmap */
 .heat-wrap {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -126,20 +234,37 @@
 
 .heat-cell {
   aspect-ratio: 1;
-  border-radius: 2px;
+  border-radius: 3px;
   background: var(--line);
 }
 
+.heat-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.heat-legend span {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+/* Revision Stage */
 .flashcard-stage {
-  border: 1px solid var(--edge);
-  border-radius: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
   background: var(--surface);
-  padding: 32px 26px;
-  min-height: 220px;
+  padding: 24px;
+  min-height: 280px;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  gap: 14px;
+  justify-content: space-between;
+  gap: 18px;
+  max-width: 780px;
 }
 
 @media (max-width: 1060px) {
@@ -167,10 +292,13 @@
   }
   .calendar > div {
     font-size: 11px;
-    padding: 4px;
-    min-height: 54px;
+    padding: 5px 4px;
+    min-height: 58px;
   }
   .calendar button {
     font-size: 10px;
+  }
+  .flashcard-stage {
+    padding: 18px;
   }
 }

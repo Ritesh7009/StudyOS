@@ -63,13 +63,13 @@ export default function Home() {
     <>
       <div className="row wrap">
         <div className="grow">
-          <p className="mb-1 text-xs uppercase tracking-wider">
+          <small className="block mb-0.5">
             {new Date().toLocaleDateString("en", {
               weekday: "long",
               month: "long",
               day: "numeric",
             })}
-          </p>
+          </small>
           <h1>
             Welcome{c?.accessed ? " back" : ""}, {user.name.split(" ")[0]}
           </h1>
@@ -125,7 +125,7 @@ export default function Home() {
               <>
                 <small>Continue learning</small>
                 <h2>{c.title}</h2>
-                <div className="text-sm">
+                <div className="text-sm text-[#f4f2ea]/90">
                   {l.title} ·{" "}
                   <span className="tabular">{time(l.progress?.seconds || 0)}</span>
                 </div>
@@ -192,8 +192,8 @@ export default function Home() {
 
           {!!data.length && (
             <>
-              <div className="row mt-2">
-                <h2 className="grow">My Courses</h2>
+              <div className="row mt-1">
+                <h2 className="grow">Active courses</h2>
                 <Link className="link text-sm" to="/courses">
                   View all
                 </Link>
@@ -210,7 +210,7 @@ export default function Home() {
         <aside className="stack">
           <section className="card stack">
             <div className="row">
-              <h3 className="grow">Today’s study plan</h3>
+              <h3 className="grow">Today’s plan</h3>
               <Link aria-label="Open planner" to="/planner">
                 <ArrowRight className="w-4 h-4" />
               </Link>
@@ -228,7 +228,7 @@ export default function Home() {
           <section className="card stack">
             <div className="row">
               <h3 className="grow">Revision queue</h3>
-              <Layers className="w-4 h-4" />
+              <Layers className="w-4 h-4 muted" />
             </div>
             <p className="text-sm tabular">
               {analytics.data?.due_cards || 0} due today ·{" "}
@@ -267,7 +267,7 @@ export default function Home() {
                         )}
                         <small>{r.kind}</small>
                       </div>
-                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0 muted" />
                     </div>
                   );
                 })}
@@ -292,12 +292,12 @@ export default function Home() {
                   key={mode}
                   onClick={() => open(mode)}
                 >
-                  <I className="w-4 h-4" />
+                  <I className="w-4 h-4 muted" />
                   {label}
                 </button>
               ))}
               <Link className="row line w-full interactive text-sm" to="/practice">
-                <Code2 className="w-4 h-4" />
+                <Code2 className="w-4 h-4 muted" />
                 Practice workspace
               </Link>
             </div>

@@ -933,6 +933,43 @@ export default function Import() {
         </div>
       )}
 
+      {tab !== "scratch" && (() => {
+        const stepDone = [
+          true,
+          videos.length > 0,
+          videos.length > 0 && selectedSet.size > 0,
+          videos.length > 0 && selectedSet.size > 0 && (modules.length > 0 || Boolean(singleModuleTitle.trim()) || Boolean(destModuleId)),
+          importing,
+        ];
+        const activeIdx = importing
+          ? 4
+          : videos.length === 0
+            ? 1
+            : selectedSet.size === 0
+              ? 2
+              : 3;
+        const labels = ["Method", "Sources", "Preview", "Organize", "Confirm"];
+        return (
+          <nav className="studio-steps" aria-label="Import steps">
+            {labels.map((label, idx) => (
+              <span key={label} className="studio-step-wrap inline-flex items-center gap-2">
+                <span
+                  className={
+                    "studio-step" +
+                    (idx === activeIdx ? " is-active" : stepDone[idx] && idx < activeIdx ? " is-done" : "")
+                  }
+                  aria-current={idx === activeIdx ? "step" : undefined}
+                >
+                  <span className="studio-step-num">{idx + 1}</span>
+                  <span>{label}</span>
+                </span>
+                {idx < labels.length - 1 && <span className="studio-step-sep" aria-hidden="true" />}
+              </span>
+            ))}
+          </nav>
+        );
+      })()}
+
       {/* Method 1: Create course from scratch */}
       {tab === "scratch" && (
         <form

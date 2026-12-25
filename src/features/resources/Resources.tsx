@@ -10,6 +10,8 @@ import {
   Upload,
   Unlink,
   FolderMinus,
+  LayoutGrid,
+  List,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useData, save, remove, qc, download } from "../../services/api";
@@ -98,8 +100,26 @@ export default function Resources({ lesson }: { lesson?: string }) {
     [sort, order] = useState("updated"),
     [edit, set] = useState<Resource | null>(),
     [checked, select] = useState<string[]>([]),
-    [attach, move] = useState(false);
+    [attach, move] = useState(false),
+    [viewMode, setViewMode] = useState<"list" | "grid">(() => {
+      try {
+        return localStorage.getItem("currio:resources-view") === "grid"
+          ? "grid"
+          : "list";
+      } catch {
+        return "list";
+      }
+    });
   const fileRef = useRef<HTMLInputElement>(null);
+
+  function changeView(next: "list" | "grid") {
+    setViewMode(next);
+    try {
+      localStorage.setItem("currio:resources-view", next);
+    } catch {
+      // ignore storage errors
+    }
+  }
 
   const { data, error } = useData<Resource[]>(
     "resources?limit=500&q=" +
@@ -198,12 +218,34 @@ export default function Resources({ lesson }: { lesson?: string }) {
             <Button
               variant="secondary"
               disabled={!data?.length}
-              onClick={() => download("studyos-resources.json", data || [])}
+              onClick={() => download("currio-resources.json", data || [])}
             >
               <Download />
               Export JSON
             </Button>
           </>
+        )}
+        {!lesson && (
+          <div className="view-toggle" role="group" aria-label="Resource layout">
+            <button
+              type="button"
+              aria-pressed={viewMode === "list"}
+              aria-label="List view"
+              title="List view"
+              onClick={() => changeView("list")}
+            >
+              <List className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === "grid"}
+              aria-label="Grid view"
+              title="Grid view"
+              onClick={() => changeView("grid")}
+            >
+              <LayoutGrid className="w-4 h-4" />
+            </button>
+          </div>
         )}
         <Button onClick={() => set(null)}>
           <Plus />
@@ -290,120 +332,133 @@ export default function Resources({ lesson }: { lesson?: string }) {
       ) : !items.length ? (
         <p>No matching resources. Save a link to keep it close at hand.</p>
       ) : (
-        items.map((r) => {
-          const href = safeHref(r.url);
-          return (
-            <div key={r.id} className="line row wrap">
-              <input
-                type="checkbox"
-                aria-label={"Select " + r.title}
-                checked={checked.includes(r.id)}
-                onChange={(e) =>
-                  select(
-                    e.target.checked
-                      ? [...checked, r.id]
-                      : checked.filter((id) => id !== r.id),
-                  )
-                }
-              />
-              <div className="grow basis-40 min-w-0">
-                {href ? (
-                  <a
-                    href={href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="row"
-                    onClick={() => {
-                      void save("resources/" + r.id + "/access", {}, "POST", false);
-                    }}
-                  >
-                    <h3 className="truncate">{r.title}</h3>
-                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                  </a>
-                ) : (
-                  <h3>{r.title}</h3>
+        <div className={!lesson && viewMode === "grid" ? "resource-grid" : ""}>
+          {items.map((r) => {
+            const href = safeHref(r.url);
+            const isGrid = !lesson && viewMode === "grid";
+            return (
+              <div
+                key={r.id}
+                className={isGrid ? "resource-card" : "line row wrap"}
+              >
+                <div className={isGrid ? "row items-start" : "contents"}>
+                  <input
+                    type="checkbox"
+                    aria-label={"Select " + r.title}
+                    checked={checked.includes(r.id)}
+                    onChange={(e) =>
+                      select(
+                        e.target.checked
+                          ? [...checked, r.id]
+                          : checked.filter((id) => id !== r.id),
+                      )
+                    }
+                  />
+                  <div className="grow basis-40 min-w-0">
+                    {href ? (
+                      <a
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="row"
+                        onClick={() => {
+                          void save("resources/" + r.id + "/access", {}, "POST", false);
+                        }}
+                      >
+                        <h3 className="truncate">{r.title}</h3>
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      </a>
+                    ) : (
+                      <h3 className="truncate">{r.title}</h3>
+                    )}
+                    <small className="block truncate">
+                      {[safeHost(r.url), r.kind, r.collection, r.tags]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </small>
+                    {!isGrid && r.description && (
+                      <p className="text-sm">{r.description}</p>
+                    )}
+                  </div>
+                </div>
+                {isGrid && r.description && (
+                  <p className="text-sm line-clamp-2 grow">{r.description}</p>
                 )}
-                <small>
-                  {[safeHost(r.url), r.kind, r.collection, r.tags]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </small>
-                {r.description && <p className="text-sm">{r.description}</p>}
-              </div>
-              <div className="row !gap-0">
-                <Icon
-                  title={r.favorite ? "Remove favorite" : "Favorite resource"}
-                  onClick={() =>
-                    save("resources/" + r.id, { favorite: !r.favorite }, "PATCH")
-                  }
-                >
-                  <Star fill={r.favorite ? "currentColor" : "none"} />
-                </Icon>
-                <ActionMenu
-                  label={"Actions for resource " + r.title}
-                  items={[
-                    {
-                      label: "Open link",
-                      icon: <ExternalLink />,
-                      disabled: !href,
-                      onSelect: () => {
-                        if (!href) return;
-                        void save("resources/" + r.id + "/access", {}, "POST", false);
-                        const a = document.createElement("a");
-                        a.href = href;
-                        a.target = "_blank";
-                        a.rel = "noopener noreferrer";
-                        a.click();
+                <div className={"row !gap-0" + (isGrid ? " justify-end pt-1 border-t border-[var(--line)]" : "")}>
+                  <Icon
+                    title={r.favorite ? "Remove favorite" : "Favorite resource"}
+                    onClick={() =>
+                      save("resources/" + r.id, { favorite: !r.favorite }, "PATCH")
+                    }
+                  >
+                    <Star fill={r.favorite ? "currentColor" : "none"} />
+                  </Icon>
+                  <ActionMenu
+                    label={"Actions for resource " + r.title}
+                    items={[
+                      {
+                        label: "Open link",
+                        icon: <ExternalLink />,
+                        disabled: !href,
+                        onSelect: () => {
+                          if (!href) return;
+                          void save("resources/" + r.id + "/access", {}, "POST", false);
+                          const a = document.createElement("a");
+                          a.href = href;
+                          a.target = "_blank";
+                          a.rel = "noopener noreferrer";
+                          a.click();
+                        },
                       },
-                    },
-                    {
-                      label: "Edit resource",
-                      icon: <Pencil />,
-                      onSelect: () => set(r),
-                    },
-                    {
-                      label: r.favorite ? "Remove favorite" : "Add to favorites",
-                      icon: <Star />,
-                      onSelect: () =>
-                        save("resources/" + r.id, { favorite: !r.favorite }, "PATCH"),
-                    },
-                    ...(lesson
-                      ? [
-                          {
-                            label: "Unlink from this lesson",
-                            icon: <Unlink />,
-                            separatorBefore: true,
-                            onSelect: async () => {
-                              await save(
-                                "resources/" + r.id,
-                                { lessons: r.lessons.filter((id) => id !== lesson) },
-                                "PATCH",
-                              );
-                              toast.success("Unlinked from lesson (kept in library)");
+                      {
+                        label: "Edit resource",
+                        icon: <Pencil />,
+                        onSelect: () => set(r),
+                      },
+                      {
+                        label: r.favorite ? "Remove favorite" : "Add to favorites",
+                        icon: <Star />,
+                        onSelect: () =>
+                          save("resources/" + r.id, { favorite: !r.favorite }, "PATCH"),
+                      },
+                      ...(lesson
+                        ? [
+                            {
+                              label: "Unlink from this lesson",
+                              icon: <Unlink />,
+                              separatorBefore: true,
+                              onSelect: async () => {
+                                await save(
+                                  "resources/" + r.id,
+                                  { lessons: r.lessons.filter((id) => id !== lesson) },
+                                  "PATCH",
+                                );
+                                toast.success("Unlinked from lesson (kept in library)");
+                              },
                             },
-                          },
-                        ]
-                      : []),
-                    {
-                      label: "Delete permanently",
-                      icon: <Trash2 />,
-                      destructive: true,
-                      separatorBefore: true,
-                      onSelect: async () => {
-                        await remove("resources/" + r.id, r.title, {
-                          title: "Delete resource?",
-                          description:
-                            "Permanently removes this resource from your library and unlinks it from all lessons.",
-                          confirmLabel: "Delete resource",
-                        });
+                          ]
+                        : []),
+                      {
+                        label: "Delete permanently",
+                        icon: <Trash2 />,
+                        destructive: true,
+                        separatorBefore: true,
+                        onSelect: async () => {
+                          await remove("resources/" + r.id, r.title, {
+                            title: "Delete resource?",
+                            description:
+                              "Permanently removes this resource from your library and unlinks it from all lessons.",
+                            confirmLabel: "Delete resource",
+                          });
+                        },
                       },
-                    },
-                  ]}
-                />
+                    ]}
+                  />
+                </div>
               </div>
-            </div>
-          );
-        })
+            );
+          })}
+        </div>
       )}
 
       {attach && (

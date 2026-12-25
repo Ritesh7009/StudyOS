@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus, Pencil, Trash2, Layers, RotateCcw, Pause, Play } from "lucide-react";
 import { toast } from "sonner";
 import { useData, save, remove } from "../../services/api";
@@ -15,6 +15,7 @@ export default function Revision() {
   const [cardEdit, setCardEdit] = useState<Flashcard | null>();
   const [revealed, setRevealed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [reviewedCount, setReviewedCount] = useState(0);
 
   const decks = useData<Deck[]>("decks");
   const rawCards = useData<Flashcard[]>("cards");
@@ -48,11 +49,35 @@ export default function Revision() {
     setBusy(false);
     if (out) {
       setRevealed(false);
+      setReviewedCount((n) => n + 1);
       toast.success(
         `Scheduled next review in ${out.card.interval} day${out.card.interval === 1 ? "" : "s"}`,
       );
     }
   }
+
+  useEffect(() => {
+    if (tab !== "queue" || !current || deckEdit !== undefined || cardEdit !== undefined)
+      return;
+    function onKey(e: KeyboardEvent) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      const tag = el?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el?.isContentEditable)
+        return;
+      if (e.key === " " && !revealed) {
+        e.preventDefault();
+        setRevealed(true);
+      } else if (revealed && !busy) {
+        if (e.key === "1") void rate("again");
+        else if (e.key === "2") void rate("hard");
+        else if (e.key === "3") void rate("good");
+        else if (e.key === "4") void rate("easy");
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [tab, current, revealed, busy, deckEdit, cardEdit]);
 
   return (
     <>
@@ -140,17 +165,25 @@ export default function Revision() {
             </div>
           ) : (
             <div className="flashcard-stage stack">
-              <div className="row">
-                <small className="uppercase tracking-wider">
-                  {current.kind} ·{" "}
-                  {decks.data?.find((d) => d.id === current.deck_id)?.title ||
-                    "Deck"}
-                </small>
-                <span className="grow" />
-                <small className="tabular">
-                  {due.data.length} left · Ease {current.ease_factor.toFixed(2)} ·
-                  Interval {current.interval}d
-                </small>
+              <div className="stack !gap-2">
+                <div className="row">
+                  <small className="capitalize">
+                    {current.kind} ·{" "}
+                    {decks.data?.find((d) => d.id === current.deck_id)?.title ||
+                      "Deck"}
+                  </small>
+                  <span className="grow" />
+                  <small className="tabular">
+                    {reviewedCount > 0 ? `${reviewedCount} reviewed · ` : ""}
+                    {due.data.length} left · Ease {current.ease_factor.toFixed(2)} ·
+                    Interval {current.interval}d
+                  </small>
+                </div>
+                <progress
+                  value={reviewedCount}
+                  max={reviewedCount + due.data.length}
+                  aria-label="Review session progress"
+                />
               </div>
               <div className="card stack min-h-[14rem] justify-between">
                 <div className="stack">
@@ -165,7 +198,7 @@ export default function Revision() {
                 </div>
 
                 {revealed && (
-                  <div className="stack pt-4 border-t">
+                  <div className="stack pt-4 border-t border-[var(--line)]">
                     <small>Answer</small>
                     <Render body={current.back} />
                   </div>
@@ -173,34 +206,41 @@ export default function Revision() {
               </div>
 
               {!revealed ? (
-                <Button onClick={() => setRevealed(true)}>Show answer</Button>
+                <div className="stack !gap-2">
+                  <Button onClick={() => setRevealed(true)}>Show answer</Button>
+                  <small className="text-center">
+                    Shortcut: Space to reveal · 1–4 to rate
+                  </small>
+                </div>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <Button
-                    variant="destructive"
-                    disabled={busy}
-                    onClick={() => void rate("again")}
-                  >
-                    <RotateCcw />
-                    Again (1d)
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    disabled={busy}
-                    onClick={() => void rate("hard")}
-                  >
-                    Hard
-                  </Button>
-                  <Button disabled={busy} onClick={() => void rate("good")}>
-                    Good
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    disabled={busy}
-                    onClick={() => void rate("easy")}
-                  >
-                    Easy
-                  </Button>
+                <div className="stack !gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <Button
+                      variant="destructive"
+                      disabled={busy}
+                      onClick={() => void rate("again")}
+                    >
+                      <RotateCcw />
+                      Again (1)
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => void rate("hard")}
+                    >
+                      Hard (2)
+                    </Button>
+                    <Button disabled={busy} onClick={() => void rate("good")}>
+                      Good (3)
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => void rate("easy")}
+                    >
+                      Easy (4)
+                    </Button>
+                  </div>
                 </div>
               )}
             </div>

@@ -1,5 +1,5 @@
 import { useState, type ReactNode, useEffect } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { NavLink, Link, useLocation } from "react-router-dom";
 import {
   LayoutGrid,
   BookOpen,
@@ -18,6 +18,7 @@ import {
   Bookmark,
   CircleHelp,
   PlayCircle,
+  ChevronRight,
 } from "lucide-react";
 import { sendEmailVerification } from "firebase/auth";
 import { toast } from "sonner";
@@ -50,17 +51,16 @@ export const navGroups = [
     label: "Insights",
     items: [["analytics", "Analytics", ChartNoAxesColumn]],
   },
-  {
-    label: "System",
-    items: [["settings", "Settings", Settings]],
-  },
 ] as const;
 
 export const nav = [
   ...navGroups.flatMap((g) => g.items.map(([p, t, I]) => [p, t, I] as const)),
+  ["settings", "Settings", Settings] as const,
   ["bookmarks", "Bookmarks", Bookmark] as const,
   ["help", "Help & Docs", CircleHelp] as const,
 ];
+
+const SIDEBAR_KEY = "currio:sidebar-collapsed";
 
 export default function Shell({
   children,
@@ -70,7 +70,14 @@ export default function Shell({
   command: (mode: string) => void;
 }) {
   const [profile, menu] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [compact, setCompact] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
   const [verifying, setVerifying] = useState(false);
   const user = useAuth((s) => s.user)!;
   const loc = useLocation();
@@ -79,13 +86,13 @@ export default function Shell({
 
   useEffect(() => {
     menu(false);
-    if (matchMedia("(max-width: 820px)").matches) setCollapsed(false);
-  }, [loc]);
+    setMobileOpen(false);
+  }, [loc.pathname]);
 
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.key === "Escape") {
-        setCollapsed(false);
+        setMobileOpen(false);
         menu(false);
       }
     }
@@ -93,9 +100,32 @@ export default function Shell({
     return () => window.removeEventListener("keydown", key);
   }, []);
 
-  const currentLabel =
-    nav.find((n) => n[0] === (loc.pathname.split("/")[1] || ""))?.[1] ||
-    "Overview";
+  function toggleSidebar() {
+    if (matchMedia("(max-width: 820px)").matches) {
+      setMobileOpen((v) => !v);
+      return;
+    }
+    setCompact((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SIDEBAR_KEY, next ? "1" : "0");
+      } catch {
+        // ignore storage failures
+      }
+      return next;
+    });
+  }
+
+  const segments = loc.pathname.split("/").filter(Boolean);
+  const rootSeg = segments[0] || "";
+  const rootLabel =
+    nav.find((n) => n[0] === rootSeg)?.[1] || "Overview";
+  const subLabel =
+    segments[0] === "courses" && segments[2] === "build"
+      ? "Course Builder"
+      : segments[0] === "courses" && segments[1]
+        ? "Course Overview"
+        : "";
 
   async function resendVerification() {
     if (!auth.currentUser) return;
@@ -130,94 +160,153 @@ export default function Shell({
   }
 
   return (
-    <div className={"shell " + (collapsed ? "toggle" : "")}>
-      {collapsed && (
+    <div
+      className={
+        "shell" +
+        (mobileOpen ? " toggle" : "") +
+        (compact ? " is-compact" : "")
+      }
+    >
+      {mobileOpen && (
         <button
           className="shade"
           aria-label="Close navigation"
-          onClick={() => setCollapsed(false)}
+          onClick={() => setMobileOpen(false)}
         />
       )}
       <aside className="sidebar" aria-label="Primary navigation">
-        <Logo />
-        <Button variant="secondary" onClick={() => command("search")}>
+        <div className="sidebar-brand">
+          <Link to="/" aria-label="Currio home" title="Currio">
+            <Logo />
+          </Link>
+        </div>
+
+        <Button
+          variant="secondary"
+          className="sidebar-search"
+          title="Search workspace (⌘K)"
+          aria-label="Search workspace"
+          onClick={() => command("search")}
+        >
           <Search />
-          <span>Search</span>
-          <span className="grow" />
+          <span className="search-label">Search</span>
+          <span className="grow search-label" />
           <kbd>⌘K</kbd>
         </Button>
+
         <nav>
           {navGroups.map((group) => (
             <div key={group.label}>
               <small>{group.label}</small>
               {group.items.map(([path, label, I]) => (
-                <NavLink key={path} end={!path} to={"/" + path}>
+                <NavLink
+                  key={path}
+                  end={!path}
+                  to={"/" + path}
+                  title={compact ? label : undefined}
+                  aria-label={compact ? label : undefined}
+                >
                   <I />
-                  <span>{label}</span>
+                  <span className="nav-label">{label}</span>
                 </NavLink>
               ))}
             </div>
           ))}
         </nav>
-        {profile && (
-          <div className="stack card">
-            <small className="truncate">{user.email}</small>
-            <NavLink to="/bookmarks" className="row text-xs">
-              <Bookmark /> Bookmarks
+
+        <div className="sidebar-footer">
+          <div className="row justify-between !gap-1 sidebar-bottom-actions">
+            <NavLink
+              to="/settings"
+              className="btn ghost row !px-2 !min-h-[34px] flex-1 min-w-0"
+              title="Settings"
+              aria-label="Settings"
+            >
+              <Settings className="w-4 h-4 shrink-0" />
+              <span className="nav-label truncate text-[13px]">Settings</span>
             </NavLink>
-            <NavLink to="/settings" className="row text-xs">
-              <Settings /> Account settings
-            </NavLink>
-            <NavLink to="/help" className="row text-xs">
-              <CircleHelp /> Help & docs
-            </NavLink>
+            <Theme />
           </div>
-        )}
-        <div className="row profile">
-          <button
-            type="button"
-            className="grow row"
-            aria-label="Profile menu"
-            aria-expanded={profile}
-            onClick={() => menu(!profile)}
-          >
-            <b className="avatar">{user.name[0]?.toUpperCase() || "U"}</b>
-            <span className="truncate text-sm font-medium">{user.name}</span>
-          </button>
-          <Icon
-            title="Sign out"
-            onClick={async () => {
-              if (await save("auth/logout", {}, "POST", false)) {
-                accept();
-                location.replace("/");
-              }
-            }}
-          >
-            <LogOut />
-          </Icon>
+
+          {profile && (
+            <div className="stack card !p-2.5 !gap-1.5 text-xs">
+              <small className="truncate font-medium px-1">{user.email}</small>
+              <NavLink to="/bookmarks" className="row py-1 px-1.5 rounded interactive">
+                <Bookmark className="w-3.5 h-3.5" /> Bookmarks
+              </NavLink>
+              <NavLink to="/help" className="row py-1 px-1.5 rounded interactive">
+                <CircleHelp className="w-3.5 h-3.5" /> Help &amp; docs
+              </NavLink>
+              <button
+                type="button"
+                className="row py-1 px-1.5 rounded interactive text-left text-[var(--danger)]"
+                onClick={async () => {
+                  if (await save("auth/logout", {}, "POST", false)) {
+                    accept();
+                    location.replace("/");
+                  }
+                }}
+              >
+                <LogOut className="w-3.5 h-3.5" /> Sign out
+              </button>
+            </div>
+          )}
+
+          <div className="row !gap-1">
+            <button
+              type="button"
+              className="profile-btn grow"
+              aria-label="Profile menu"
+              aria-expanded={profile}
+              title={compact ? user.name : undefined}
+              onClick={() => menu(!profile)}
+            >
+              <b className="avatar">{user.name[0]?.toUpperCase() || "U"}</b>
+              <span className="profile-text truncate text-[13px] font-medium">
+                {user.name}
+              </span>
+            </button>
+          </div>
         </div>
       </aside>
+
       <section className="content">
         <header className="bar row">
-          <Icon title="Toggle navigation" onClick={() => setCollapsed(!collapsed)}>
+          <Icon
+            title={compact ? "Expand sidebar" : "Toggle sidebar"}
+            onClick={toggleSidebar}
+          >
             <PanelLeft />
           </Icon>
-          <span className="truncate text-sm font-medium">{currentLabel}</span>
-          <span className="grow" />
+
+          <div className="breadcrumb grow" aria-label="Breadcrumb">
+            {subLabel ? (
+              <>
+                <Link to={"/" + rootSeg} className="truncate shrink-0">
+                  {rootLabel}
+                </Link>
+                <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-60" />
+                <span className="breadcrumb-current truncate">{subLabel}</span>
+              </>
+            ) : (
+              <span className="breadcrumb-current truncate">{rootLabel}</span>
+            )}
+          </div>
+
           {lastCourse && (
             <Button variant="ghost" asChild className="hidden sm:inline-flex">
-              <NavLink to={"/courses/" + lastCourse.id + "/learn/current"}>
+              <Link to={"/courses/" + lastCourse.id + "/learn/current"}>
                 <PlayCircle />
                 Resume
-              </NavLink>
+              </Link>
             </Button>
           )}
-          <Theme />
           <Button onClick={() => command("create")}>
             <Plus />
             Create
           </Button>
         </header>
+
         {user.emailVerified === false && (
           <div className="demo row wrap" role="status">
             <span className="grow">

@@ -6,7 +6,7 @@
 - **Admin SDK Limitation**: Server-side Firestore reads/writes, Firebase Auth user management, and token revocation checks (`verifyIdToken(token, true)`) via `firebase-admin` require IAM roles (`roles/datastore.user`, `roles/firebaseauth.admin`) that are **not available** on a Google-hosted Starter Tier project. No service account keys were requested and `firestore.rules` was kept strictly locked down.
 - **Zero-IAM Token Verification (Live)**: `server.ts` verifies Firebase ID tokens (`RS256` against Google's public x509 certs, checking `aud`, `iss`, `sub`, `exp`, `iat`) with zero IAM or service account credentials.
 - **Runtime Environment Checks**:
-  - `YOUTUBE_API_KEY`: **Unset** in this container (manual YouTube imports work directly into Cloud Firestore; automatic playlist/video metadata preview returns HTTP 503 until a server key is configured).
+  - `YOUTUBE_API_KEY`: **Configured** (`youtube_configured: true` on `/health/ready`).
   - `GOOGLE_APPLICATION_CREDENTIALS` / ADC file: **Unset / Not present**.
   - `firebase` CLI: **15.39.0** installed; **Java JRE**: **Not installed** (official Firestore Local Emulator requires Java).
   - `pip` / `uv` / `docker` / `psql`: **Not installed** in this container.
@@ -24,7 +24,7 @@
   - `signInWithPassword` probe → `400 PASSWORD_LOGIN_DISABLED` (confirms **Email/Password** provider is not yet enabled in Firebase Console → Authentication → Sign-in method).
 - **Server Proxy Security Checks**:
   - `/health/live` → `200 {"ok":true}`.
-  - `/health/ready` → `200 {"ok":true,"mode":"firebase-client-sdk","firebase_project_configured":true,"youtube_configured":false}`.
+  - `/health/ready` → `200 {"ok":true,"mode":"firebase-client-sdk","firebase_project_configured":true,"youtube_configured":true}`.
   - Unauthenticated / invalid Bearer token requests to `/api/v1/youtube/videos/preview` → `401`.
   - Missing `X-StudyOS: 1` CSRF header → `403`.
   - Vite HMR client WebSocket connect disabled (`HMR_CONNECT_DISABLED_OK`).
@@ -56,10 +56,16 @@
 ## Preserved Legacy PostgreSQL Backend (`/backend/`)
 - Original Python FastAPI + SQLAlchemy async + PostgreSQL + Alembic codebase is preserved intact until a future upgrade to a user-owned Firebase project enables full `firebase-admin` server-side integration and migration verification.
 
+## Currio Rebrand & Workspace Redesign
+- **Brand & Design System**: Rebranded across app shell, auth, manifest, icons, exports, and docs (`Deep indigo #1E2138`, `Soft lavender #BFAEED`, `Warm ivory #F4F2EA`) using centralized CSS tokens in `src/styles/main.css` with `Geist Variable` and `JetBrains Mono Variable`.
+- **Auth & Input Polish**: Fixed global double-bordered inputs (`.input > input`), refined split-screen auth with dual-theme Google button, added `auth/cancelled-popup-request` & `auth/user-token-expired` handling, and wired honest `LegalModal` notices (Privacy, Terms, Contact).
+- **Public Landing & Read-Only Demo**: Added `/` marketing page (`Landing.tsx`) with interactive 4-tab preview, 5-step workflow, and 6-feature bento grid (zero fabricated metrics/testimonials), plus safe local-state-only `/demo` (`DemoWorkspace.tsx`) with zero Firestore writes.
+- **Workspace Shell & Screens**: Added collapsible desktop icon-only sidebar (`currio:sidebar-collapsed`), top-bar breadcrumbs, Grid/List view toggles in Courses (`currio:courses-view`) and Resources (`currio:resources-view`), 5-step Import Studio progress bar, sticky Builder toolbar with module duration/progress/expand-collapse/jump-to-module, desktop resizable Learn study pane (`currio:pane-w`), Learning Path stage labels (`Completed`/`Current`/`Upcoming`), standalone Notes master-detail split view, Planner today highlight & daily capacity meter, Revision session progress bar & `Space`/`1–4` shortcuts, Analytics heatmap legend & themed Recharts tooltips, and upgraded `Ctrl/Cmd + K` Command Palette.
+
 ## Remaining Limitations & Items Requiring User Action
-1. **Module `description` Field Not Written**: Currently deployed `firestore.rules` permits only `['title', 'position', 'updatedAt']` on module updates. Module edits intentionally omit `description` to prevent `PERMISSION_DENIED`; adding module descriptions requires deploying an updated `firestore.rules` file.
-2. **Enable Email/Password Auth**: Toggle on in **Firebase Console → Authentication → Sign-in method** if not already enabled.
-3. **Run Firestore Emulator Tests Locally**: Install Java + `@firebase/rules-unit-testing` and execute `npx firebase emulators:exec --only firestore "npx vitest run firestore.rules.test.ts"` to test authenticated multi-user isolation end-to-end (Java JRE is not installed in this container).
-4. **Live Signed-In Browser Verification**: End-to-end mutations (Google sign-in, creating/deleting courses, moving module lessons, duplicating lessons, moving flashcards between decks, clearing generated planner tasks) should be exercised in the signed-in preview app.
+1. **Enable Email/Password Auth**: Toggle on in **Firebase Console → Authentication → Sign-in method** if not already enabled.
+2. **Run Firestore Emulator Tests Locally**: Install Java + `@firebase/rules-unit-testing` and execute `npx firebase emulators:exec --only firestore "npx vitest run firestore.rules.test.ts"` to test authenticated multi-user isolation end-to-end (Java JRE is not installed in this container).
+3. **Live Signed-In Browser Verification**: End-to-end visual and interactive verification (light/dark theme contrast, responsive mobile drawer, Google sign-in, creating/deleting courses, dragging builder items, resizing study pane, Flashcard shortcuts, Playlist imports) should be performed manually in the live browser preview.
+4. **Legal Policy Review**: The Privacy Policy, Terms of Use, and Contact modal contain accurate architecture-based notices that should be reviewed by the product owner prior to public launch.
 5. **FastAPI `firebase-admin` Backend (only if desired later)**: Upgrading the project from Starter Tier to a standard user-owned Google Cloud project (`https://docs.cloud.google.com/docs/starter-tier`) is required for IAM access (`roles/datastore.user`, `roles/firebaseauth.admin`).
 

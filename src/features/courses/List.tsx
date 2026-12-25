@@ -13,11 +13,13 @@ import {
   Download,
   Trash2,
   FolderOpen,
+  LayoutGrid,
+  List as ListIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Summary, Course } from "../../types";
 import { Button } from "../../components/ui/button";
-import { Loading, mins } from "../../components/ui/common";
+import { Icon, Loading, mins } from "../../components/ui/common";
 import ActionMenu from "../../components/ui/ActionMenu";
 import { api, download, save, useAuth, useData } from "../../services/api";
 import { confirmDeleteCourse } from "../../services/actions";
@@ -38,8 +40,131 @@ export function Meter({ done, total }: { done: number; total: number }) {
   );
 }
 
-export function Courses({ items }: { items: Summary[] }) {
+function courseMenuItems(
+  c: Summary,
+  nav: ReturnType<typeof useNavigate>,
+) {
+  return [
+    {
+      label: c.accessed ? "Resume learning" : "Start learning",
+      icon: <Play />,
+      disabled: c.count === 0,
+      onSelect: () => nav("/courses/" + c.id + "/learn/current"),
+    },
+    {
+      label: "Edit curriculum",
+      icon: <FolderOpen />,
+      onSelect: () => nav("/courses/" + c.id + "/build"),
+    },
+    {
+      label: "Edit / rename",
+      icon: <Pencil />,
+      onSelect: () => open("course", { course: { ...c, modules: [] } }),
+    },
+    {
+      label: "Duplicate",
+      icon: <Copy />,
+      onSelect: async () => {
+        const dup = await save<Course>("courses/" + c.id + "/duplicate", {});
+        if (dup) {
+          toast.success(`Duplicated “${c.title}”`);
+          nav("/courses/" + dup.id + "/build");
+        }
+      },
+    },
+    {
+      label: c.archived ? "Restore course" : "Archive course",
+      icon: c.archived ? <ArchiveRestore /> : <Archive />,
+      separatorBefore: true,
+      onSelect: async () => {
+        if (
+          await save("courses/" + c.id, { archived: !c.archived }, "PATCH")
+        ) {
+          toast.success(c.archived ? "Course restored" : "Course archived");
+        }
+      },
+    },
+    {
+      label: "Export JSON",
+      icon: <Download />,
+      onSelect: async () => {
+        try {
+          download(c.title + ".json", await api("courses/" + c.id + "/export"));
+        } catch (e) {
+          toast.error(e instanceof Error ? e.message : "Export failed.");
+        }
+      },
+    },
+    {
+      label: "Delete course",
+      icon: <Trash2 />,
+      destructive: true,
+      separatorBefore: true,
+      onSelect: async () => {
+        await confirmDeleteCourse(c);
+      },
+    },
+  ];
+}
+
+export function Courses({
+  items,
+  view = "list",
+}: {
+  items: Summary[];
+  view?: "list" | "grid";
+}) {
   const nav = useNavigate();
+
+  if (view === "grid") {
+    return (
+      <div className="course-grid">
+        {items.map((c) => (
+          <article key={c.id} className="course-card">
+            <Link to={"/courses/" + c.id} className="block">
+              <div className={"cover course-card-cover " + c.cover} />
+            </Link>
+            <div className="course-card-body">
+              <Link to={"/courses/" + c.id} className="block">
+                <h3 className="line-clamp-2">
+                  {c.title}
+                  {c.archived ? " (Archived)" : ""}
+                </h3>
+              </Link>
+              <small className="tabular">
+                {[
+                  `${c.done}/${c.total} lessons`,
+                  mins(c.duration),
+                  c.difficulty,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </small>
+              <div className="mt-auto pt-1">
+                <Meter done={c.done} total={c.total} />
+              </div>
+            </div>
+            <div className="course-card-foot">
+              <Button
+                variant="secondary"
+                className="!min-h-[30px] !py-1 !px-2.5 !text-xs"
+                disabled={c.count === 0}
+                onClick={() => nav("/courses/" + c.id + "/learn/current")}
+              >
+                <Play className="w-3.5 h-3.5" />
+                {c.accessed ? "Continue" : "Start"}
+              </Button>
+              <ActionMenu
+                label={"Actions for " + c.title}
+                items={courseMenuItems(c, nav)}
+              />
+            </div>
+          </article>
+        ))}
+      </div>
+    );
+  }
+
   return (
     <div className="lines">
       {items.map((c) => (
@@ -54,98 +179,36 @@ export function Courses({ items }: { items: Summary[] }) {
               <small className="tabular">
                 {c.done} / {c.total} required lessons · {mins(c.duration)}{" "}
                 estimated
+                {c.difficulty ? " · " + c.difficulty : ""}
                 {c.accessed
                   ? " · " + new Date(c.accessed).toLocaleDateString()
                   : ""}
               </small>
               <Meter done={c.done} total={c.total} />
             </div>
-            <ChevronRight className="shrink-0" />
+            <ChevronRight className="shrink-0 muted" />
           </Link>
           <ActionMenu
             label={"Actions for " + c.title}
-            items={[
-              {
-                label: c.accessed ? "Resume learning" : "Start learning",
-                icon: <Play />,
-                disabled: c.count === 0,
-                onSelect: () => nav("/courses/" + c.id + "/learn/current"),
-              },
-              {
-                label: "Edit curriculum",
-                icon: <FolderOpen />,
-                onSelect: () => nav("/courses/" + c.id + "/build"),
-              },
-              {
-                label: "Edit / rename",
-                icon: <Pencil />,
-                onSelect: () => open("course", { course: { ...c, modules: [] } }),
-              },
-              {
-                label: "Duplicate",
-                icon: <Copy />,
-                onSelect: async () => {
-                  const dup = await save<Course>(
-                    "courses/" + c.id + "/duplicate",
-                    {},
-                  );
-                  if (dup) {
-                    toast.success(`Duplicated “${c.title}”`);
-                    nav("/courses/" + dup.id + "/build");
-                  }
-                },
-              },
-              {
-                label: c.archived ? "Restore course" : "Archive course",
-                icon: c.archived ? <ArchiveRestore /> : <Archive />,
-                separatorBefore: true,
-                onSelect: async () => {
-                  if (
-                    await save(
-                      "courses/" + c.id,
-                      { archived: !c.archived },
-                      "PATCH",
-                    )
-                  ) {
-                    toast.success(
-                      c.archived ? "Course restored" : "Course archived",
-                    );
-                  }
-                },
-              },
-              {
-                label: "Export JSON",
-                icon: <Download />,
-                onSelect: async () => {
-                  try {
-                    download(c.title + ".json", await api("courses/" + c.id + "/export"));
-                  } catch (e) {
-                    toast.error(e instanceof Error ? e.message : "Export failed.");
-                  }
-                },
-              },
-              {
-                label: "Delete course",
-                icon: <Trash2 />,
-                destructive: true,
-                separatorBefore: true,
-                onSelect: async () => {
-                  await confirmDeleteCourse(c);
-                },
-              },
-            ]}
+            items={courseMenuItems(c, nav)}
           />
         </div>
       ))}
     </div>
   );
 }
+
+const VIEW_KEY = "currio:courses-view";
+
 export default function List() {
   const userId = useAuth((s) => s.user?.id || "anon");
   const filterKey = `studyos:courses-filters:${userId}`;
   const loadSaved = () => {
     try {
-      return JSON.parse(sessionStorage.getItem(filterKey) || "{}") as Record<string, string>;
+      return JSON.parse(sessionStorage.getItem(filterKey) || "{}") as Record<
+        string,
+        string
+      >;
     } catch {
       return {};
     }
@@ -156,8 +219,16 @@ export default function List() {
     [sort, by] = useState(saved.sort || "recent"),
     [difficulty, level] = useState(saved.difficulty || ""),
     [status, filter] = useState(saved.status || ""),
+    [view, setView] = useState<"grid" | "list">(() => {
+      try {
+        return localStorage.getItem(VIEW_KEY) === "grid" ? "grid" : "list";
+      } catch {
+        return "list";
+      }
+    }),
     [page, go] = useState(0),
     nav = useNavigate();
+
   useEffect(() => {
     try {
       sessionStorage.setItem(
@@ -168,6 +239,16 @@ export default function List() {
       // ignore storage quota failures
     }
   }, [filterKey, q, category, sort, difficulty, status]);
+
+  function switchView(next: "grid" | "list") {
+    setView(next);
+    try {
+      localStorage.setItem(VIEW_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  }
+
   const { data, error } = useData<Summary[]>(
     "courses?" +
       new URLSearchParams({
@@ -181,10 +262,17 @@ export default function List() {
         limit: "25",
       }),
   );
+
   return (
     <>
       <div className="row wrap">
-        <h1 className="grow">My Courses</h1>
+        <div className="grow">
+          <h1>My Courses</h1>
+          <small>
+            Organize your courses, track completion, and jump back into any
+            lesson.
+          </small>
+        </div>
         <label className="btn secondary row cursor-pointer">
           <Upload />
           Import JSON
@@ -218,48 +306,109 @@ export default function List() {
           New course
         </Button>
       </div>
-      <div className="filters" onChange={() => go(0)}>
-        <input
-          placeholder="Search courses"
-          aria-label="Search courses"
-          value={q}
-          onChange={(e) => set(e.target.value)}
-        />
-        <input
-          placeholder="Category"
-          aria-label="Category"
-          value={category}
-          onChange={(e) => cat(e.target.value)}
-        />
-        <select aria-label="Status" value={status} onChange={(e) => filter(e.target.value)}>
-          <option value="">All active</option>
-          {["new", "started", "completed", "archived"].map((v) => (
-            <option key={v}>{v}</option>
-          ))}
-        </select>
-        <select aria-label="Difficulty" value={difficulty} onChange={(e) => level(e.target.value)}>
-          <option value="">All levels</option>
-          {levels.map((v) => (
-            <option key={v}>{v}</option>
-          ))}
-        </select>
-        <select aria-label="Sort" value={sort} onChange={(e) => by(e.target.value)}>
-          {["recent", "name", "date", "progress"].map((v) => (
-            <option key={v}>{v}</option>
-          ))}
-        </select>
+
+      <div className="row wrap !gap-3 items-stretch">
+        <div className="filters grow" onChange={() => go(0)}>
+          <input
+            placeholder="Search courses"
+            aria-label="Search courses"
+            value={q}
+            onChange={(e) => set(e.target.value)}
+          />
+          <input
+            placeholder="Category"
+            aria-label="Category"
+            value={category}
+            onChange={(e) => cat(e.target.value)}
+          />
+          <select
+            aria-label="Status"
+            value={status}
+            onChange={(e) => filter(e.target.value)}
+          >
+            <option value="">All active</option>
+            {["new", "started", "completed", "archived"].map((v) => (
+              <option key={v}>{v}</option>
+            ))}
+          </select>
+          <select
+            aria-label="Difficulty"
+            value={difficulty}
+            onChange={(e) => level(e.target.value)}
+          >
+            <option value="">All levels</option>
+            {levels.map((v) => (
+              <option key={v}>{v}</option>
+            ))}
+          </select>
+          <select
+            aria-label="Sort"
+            value={sort}
+            onChange={(e) => by(e.target.value)}
+          >
+            {["recent", "name", "date", "progress"].map((v) => (
+              <option key={v}>{v}</option>
+            ))}
+          </select>
+        </div>
+
+        <div
+          className="row !gap-0.5 p-1 rounded-md border border-[var(--line)] bg-[var(--side)] self-center shrink-0"
+          role="group"
+          aria-label="Course view mode"
+        >
+          <Icon
+            title="Grid view"
+            onClick={() => switchView("grid")}
+          >
+            <LayoutGrid
+              className={view === "grid" ? "text-[var(--accent)]" : ""}
+            />
+          </Icon>
+          <Icon
+            title="List view"
+            onClick={() => switchView("list")}
+          >
+            <ListIcon
+              className={view === "list" ? "text-[var(--accent)]" : ""}
+            />
+          </Icon>
+        </div>
       </div>
+
       {!data ? (
         <Loading error={error} />
       ) : data.length ? (
-        <Courses items={data} />
+        <Courses items={data} view={view} />
       ) : (
-        <p>No matching courses. Create a course or change your filters.</p>
+        <div className="card stack">
+          <h2>No matching courses</h2>
+          <p className="text-sm">
+            Create a course from scratch, import a YouTube playlist, or adjust
+            your filters.
+          </p>
+          <div className="row wrap">
+            <Button onClick={() => open("playlist")}>
+              <ListVideo />
+              Import playlist
+            </Button>
+            <Button variant="secondary" onClick={() => open("course")}>
+              <Plus />
+              Create course
+            </Button>
+          </div>
+        </div>
       )}
       <div className="row">
-        {page > 0 && <Button onClick={() => go(page - 1)}>Previous</Button>}
+        {page > 0 && (
+          <Button variant="secondary" onClick={() => go(page - 1)}>
+            Previous
+          </Button>
+        )}
         {data?.length === 25 && (
-          <Button onClick={() => go(page + 1)}>Next</Button>
+          <Button variant="secondary" onClick={() => go(page + 1)}>
+            Next
+          </Button>
         )}
       </div>
     </>

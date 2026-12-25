@@ -25,8 +25,9 @@ function CodingArea({ item }: { item: PracticeItem }) {
     <div className="stack">
       <div className="row wrap">
         <small className="font-mono uppercase">{item.language || "code"}</small>
-        <span className="grow" />
-        <small>Draft saved privately in your account — code is never executed.</small>
+      </div>
+      <div className="practice-notice">
+        Drafts and snapshots are saved privately in your account — code is not executed here.
       </div>
       {item.examples && (
         <div className="text-sm">

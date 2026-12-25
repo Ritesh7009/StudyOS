@@ -1,4 +1,4 @@
-# StudyOS Security Specification (Payload-First TDD)
+# Currio Security Specification (Payload-First TDD)
 
 ## 1. Data Invariants
 1. Every document lives under `/users/{userId}` and MUST carry `ownerId == request.auth.uid == userId`.

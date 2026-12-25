@@ -66,7 +66,7 @@ export default function Settings() {
       title: "Delete account permanently?",
       itemName: user.email || user.name,
       description:
-        "This permanently deletes your StudyOS profile, courses, notes, and learning data, then signs you out.",
+        "This permanently deletes your Currio profile, courses, notes, and learning data, then signs you out.",
       consequences: [
         "Export your JSON backup first if you want a copy of your data.",
         "Immutable audit history logs remain protected by security rules.",
@@ -306,7 +306,7 @@ export default function Settings() {
             variant="secondary"
             onClick={async () => {
               try {
-                download("studyos-personal.json", await api("users/me/export"));
+                download("currio-personal.json", await api("users/me/export"));
               } catch (e) {
                 toast.error(String(e));
               }

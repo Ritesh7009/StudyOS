@@ -5,8 +5,8 @@ import { Button } from "./button";
 export function Logo() {
   return (
     <div className="logo">
-      <img src="/logo.svg" alt="" width="34" />
-      StudyOS
+      <img src="/currio-mark.png" alt="Currio" width="34" height="34" />
+      <span className="logo-text">Currio</span>
     </div>
   );
 }

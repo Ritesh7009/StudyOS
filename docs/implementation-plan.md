@@ -1,4 +1,4 @@
-# StudyOS implementation plan
+# Currio implementation plan
 
 Work in vertical slices with PostgreSQL integration checks and strict TypeScript builds. Record outcomes in implementation-status.md.
 

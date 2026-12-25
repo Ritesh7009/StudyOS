@@ -22,18 +22,28 @@ export default defineConfig({
     VitePWA({
       registerType: "autoUpdate",
       manifest: {
-        name: "StudyOS",
-        short_name: "StudyOS",
-        description: "Turn scattered content into structured learning.",
+        name: "Currio",
+        short_name: "Currio",
+        description:
+          "A personal learning workspace that transforms scattered educational content into structured courses, personalized learning paths, study plans and measurable progress.",
         start_url: "/",
         display: "standalone",
-        theme_color: "#111111",
-        background_color: "#111111",
-        icons: [192, 512].map((n) => ({
-          src: "/icon-" + n + ".png",
-          sizes: n + "x" + n,
-          type: "image/png",
-        })),
+        theme_color: "#1E2138",
+        background_color: "#1E2138",
+        icons: [
+          {
+            src: "/icon-192.png",
+            sizes: "192x192",
+            type: "image/png",
+            purpose: "any maskable",
+          },
+          {
+            src: "/icon-512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "any maskable",
+          },
+        ],
       },
       workbox: {
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,

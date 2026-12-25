@@ -22,7 +22,7 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error("StudyOS ErrorBoundary:", error.message, info.componentStack);
+    console.error("Currio ErrorBoundary:", error.message, info.componentStack);
   }
 
   render() {
@@ -32,7 +32,7 @@ export class ErrorBoundary extends Component<Props, State> {
           <div className="card stack max-w-lg mx-auto mt-16" role="alert">
             <h1>Something went wrong</h1>
             <p className="text-sm">{this.state.message}</p>
-            <Button onClick={() => location.reload()}>Reload StudyOS</Button>
+            <Button onClick={() => location.reload()}>Reload Currio</Button>
           </div>
         </main>
       );

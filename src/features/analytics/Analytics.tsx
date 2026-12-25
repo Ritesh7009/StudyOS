@@ -63,13 +63,28 @@ export function Activity({ compact = false }: { compact?: boolean }) {
         <div className="h-52">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={chart}>
-              <XAxis dataKey="date" fontSize={11} />
-              <YAxis width={34} fontSize={11} unit="m" />
+              <XAxis
+                dataKey="date"
+                fontSize={11}
+                stroke="var(--line)"
+                tick={{ fill: "var(--muted)", fontFamily: "var(--font-mono)" }}
+              />
+              <YAxis
+                width={38}
+                fontSize={11}
+                unit="m"
+                stroke="var(--line)"
+                tick={{ fill: "var(--muted)", fontFamily: "var(--font-mono)" }}
+              />
               <Tooltip
+                cursor={{ fill: "color-mix(in srgb, var(--text) 4%, transparent)" }}
                 contentStyle={{
                   background: "var(--surface)",
                   border: "1px solid var(--edge)",
+                  borderRadius: "var(--radius-sm)",
                   fontSize: "12px",
+                  fontFamily: "var(--font-mono)",
+                  color: "var(--text)",
                 }}
               />
               <Legend wrapperStyle={{ fontSize: "12px" }} />
@@ -111,6 +126,15 @@ export function Activity({ compact = false }: { compact?: boolean }) {
             ))}
           </div>
         ))}
+      </div>
+      <div className="heat-legend" aria-hidden="true">
+        <span>Less</span>
+        <span className="heat-cell" style={{ background: heatLevel(0) }} />
+        <span className="heat-cell" style={{ background: heatLevel(10 * 60) }} />
+        <span className="heat-cell" style={{ background: heatLevel(30 * 60) }} />
+        <span className="heat-cell" style={{ background: heatLevel(60 * 60) }} />
+        <span className="heat-cell" style={{ background: heatLevel(100 * 60) }} />
+        <span>More</span>
       </div>
       <small>Each column is 1 week; darker cells reflect more recorded study minutes.</small>
 

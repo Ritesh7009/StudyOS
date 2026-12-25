@@ -6,6 +6,20 @@ import {
   useMatch,
   Navigate,
 } from "react-router-dom";
+import {
+  BookOpen,
+  Code2,
+  FilePlus2,
+  FileText,
+  Layers,
+  Link2,
+  ListVideo,
+  Play,
+  Route as RouteIcon,
+  Search,
+  SunMoon,
+  ArrowRight,
+} from "lucide-react";
 import Shell, { nav } from "../components/layout/Shell";
 import { Modal, Loading, toggleTheme } from "../components/ui/common";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
@@ -75,6 +89,30 @@ const GROUP_ORDER = [
   "Flashcards",
 ];
 
+function hitIcon(kind: string) {
+  const k = (kind || "").toLowerCase();
+  if (k.includes("course")) return <BookOpen />;
+  if (k.includes("path")) return <RouteIcon />;
+  if (k.includes("note")) return <FileText />;
+  if (k.includes("resource")) return <Link2 />;
+  if (k.includes("practice")) return <Code2 />;
+  if (k.includes("flashcard")) return <Layers />;
+  return <Play />;
+}
+
+function actionIcon(path: string) {
+  if (path === "course") return <FilePlus2 />;
+  if (path === "playlist") return <ListVideo />;
+  if (path === "multi") return <Layers />;
+  if (path === "path") return <RouteIcon />;
+  if (path === "note") return <FileText />;
+  if (path === "theme") return <SunMoon />;
+  if (path === "/practice") return <Code2 />;
+  if (path === "/revision") return <Layers />;
+  if (path.includes("/learn/")) return <Play />;
+  return <ArrowRight />;
+}
+
 function Palette({ create }: { create: boolean }) {
   const [v, set] = useState(""),
     go = useNavigate(),
@@ -123,26 +161,33 @@ function Palette({ create }: { create: boolean }) {
     ...GROUP_ORDER.filter((k) => grouped[k]?.length),
     ...Object.keys(grouped).filter((k) => !GROUP_ORDER.includes(k)),
   ];
+  const filteredActions = actions.filter(([t]) =>
+    t.toLowerCase().includes(v.toLowerCase()),
+  );
 
   return (
     <Modal title={create ? "Create" : "Search workspace"} close={close}>
       {!create && (
-        <input
-          placeholder="Search courses, lessons, notes, flashcards, practice…"
-          aria-label="Search workspace"
-          onKeyDown={(e) => {
-            if (e.key === "ArrowDown" || e.key === "Enter") {
-              const first =
-                e.currentTarget.nextElementSibling?.querySelector("button");
-              if (e.key === "Enter") first?.click();
-              else first?.focus();
-            }
-          }}
-          onChange={(e) => set(e.target.value)}
-        />
+        <span className="input">
+          <Search />
+          <input
+            autoFocus
+            placeholder="Search courses, lessons, notes, flashcards, practice…"
+            aria-label="Search workspace"
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown" || e.key === "Enter") {
+                const container = e.currentTarget.closest(".input")?.nextElementSibling;
+                const first = container?.querySelector("button");
+                if (e.key === "Enter") first?.click();
+                else first?.focus();
+              }
+            }}
+            onChange={(e) => set(e.target.value)}
+          />
+        </span>
       )}
       <div
-        className="stack max-h-[60vh] overflow-y-auto"
+        className="stack !gap-1 max-h-[58vh] overflow-y-auto"
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
@@ -158,45 +203,52 @@ function Palette({ create }: { create: boolean }) {
       >
         {error && <p role="alert">{error.message}</p>}
         {q && !create && orderedKinds.length === 0 && data && (
-          <small>No matching workspace records for “{q}”.</small>
+          <small className="py-2 px-2">
+            No matching workspace records for “{q}”.
+          </small>
         )}
         {q &&
           !create &&
           orderedKinds.map((kind) => (
             <div key={kind}>
-              <small className="block py-1 font-medium uppercase tracking-wider">
-                {kind}
-              </small>
+              <div className="cmd-group-label">{kind}</div>
               {grouped[kind].map((r) => (
                 <button
-                  className="line row interactive w-full text-left"
+                  className="cmd-item"
                   key={r.kind + "-" + r.id}
                   onClick={() => run(r.path)}
                 >
+                  {hitIcon(r.kind)}
                   <span className="truncate grow">{r.title}</span>
                   <small>{r.kind}</small>
                 </button>
               ))}
             </div>
           ))}
-        <div>
-          {q && !create && (
-            <small className="block py-1 font-medium uppercase tracking-wider">
-              Commands
-            </small>
-          )}
-          {actions
-            .filter(([t]) => t.toLowerCase().includes(v.toLowerCase()))
-            .map(([label, path]) => (
+        {filteredActions.length > 0 && (
+          <div>
+            {!create && (
+              <div className="cmd-group-label">
+                {q ? "Commands" : "Quick actions"}
+              </div>
+            )}
+            {filteredActions.map(([label, path]) => (
               <button
                 key={path}
-                className="line row interactive w-full text-left"
+                className="cmd-item"
                 onClick={() => run(path)}
               >
-                {label}
+                {actionIcon(path)}
+                <span className="truncate grow">{label}</span>
               </button>
             ))}
-        </div>
+          </div>
+        )}
+      </div>
+      <div className="cmd-hints" aria-hidden="true">
+        <span>↑↓ Navigate</span>
+        <span>Enter Open</span>
+        <span>Esc Close</span>
       </div>
     </Modal>
   );

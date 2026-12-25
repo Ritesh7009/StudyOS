@@ -455,6 +455,16 @@ export default function Paths() {
                   {items.map((c, i) => {
                     const meta = entryMap.get(c.id);
                     const pct = Math.round((100 * c.done) / (c.total || 1));
+                    const isComplete = c.total > 0 && c.done >= c.total;
+                    const firstIncomplete = items.findIndex(
+                      (x) => !(x.total > 0 && x.done >= x.total),
+                    );
+                    const isCurrent = !isComplete && i === firstIncomplete;
+                    const stageLabel = isComplete
+                      ? "Completed"
+                      : isCurrent
+                        ? "Current"
+                        : "Upcoming";
                     const prereqNames = (meta?.prerequisites || [])
                       .map((pid) => courses.data?.find((x) => x.id === pid)?.title)
                       .filter(Boolean);
@@ -462,11 +472,17 @@ export default function Paths() {
                       <Link
                         key={c.id}
                         to={"/courses/" + c.id}
-                        className="roadmap-node"
+                        className={
+                          "roadmap-node" +
+                          (isComplete ? " done" : isCurrent ? " current" : "")
+                        }
                       >
                         <div className="row">
                           <small className="tabular font-medium">
                             {String(i + 1).padStart(2, "0")}
+                          </small>
+                          <small className="roadmap-stage-label">
+                            {stageLabel}
                           </small>
                           <span className="grow" />
                           <small>

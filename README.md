@@ -1,6 +1,6 @@
-# StudyOS
+# Currio
 
-StudyOS is a personal learning management platform that turns YouTube playlists, videos, documentation, and study resources into structured, self-paced courses with notes, spaced repetition, practice drills, deterministic planning, and real analytics.
+Currio is a personal learning workspace that transforms scattered educational content into structured courses, personalized learning paths, study plans and measurable progress. Turn curiosity into curriculum.
 
 ## Active Architecture (Firebase Auth + Cloud Firestore)
 
@@ -24,7 +24,7 @@ Copy `.env.example` to `.env` as needed. Runtime PostgreSQL and JWT secrets (`DA
 - **Google Sign-In** is enabled automatically.
 - **Email/Password** registration, sign-in, password reset, and email verification require enabling the **Email/Password** provider in **Firebase Console → Authentication → Sign-in method**.
 - **Authorized Domains**: Add your preview or production domain under **Firebase Console → Authentication → Settings → Authorized domains** if popup sign-in reports `auth/unauthorized-domain`.
-- **Security Rules Review**: Before sharing StudyOS broadly, review and test `firestore.rules` against your deployment using the Firebase Emulator and `firestore.rules.test.ts`.
+- **Security Rules Review**: Before sharing Currio broadly, review and test `firestore.rules` against your deployment using the Firebase Emulator and `firestore.rules.test.ts`.
 - **Spark Free-Tier Optimizations**: Playback checkpoints are throttled to 45s (skipping `<10s` deltas), note autosaves are debounced, queries are bounded with `limit(...)`, and unnecessary real-time listeners are avoided.
 
 ## Security Rules & Linting

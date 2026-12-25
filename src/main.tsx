@@ -1,32 +1,72 @@
 import { useConnectivity, Offline } from "./app/Offline";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
 import { qc, refresh, useAuth } from "./services/api";
 import { lazy, Suspense } from "react";
-const Auth = lazy(() => import("./features/auth/Auth"));
-const Workspace = lazy(() => import("./app/Workspace"));
-import { Loading } from "./components/ui/common";
+import { Logo } from "./components/ui/common";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import "./styles/main.css";
+import "./styles/work.css";
+import "./styles/study.css";
+import "./styles/dashboard.css";
+
+const Landing = lazy(() => import("./features/marketing/Landing"));
+const DemoWorkspace = lazy(() => import("./features/marketing/DemoWorkspace"));
+const Auth = lazy(() => import("./features/auth/Auth"));
+const Workspace = lazy(() => import("./app/Workspace"));
+
 if (localStorage.theme === "light")
   document.documentElement.classList.add("light");
 if (navigator.onLine) void refresh();
 else window.addEventListener("online", () => location.reload(), { once: true });
+
+function BootScreen() {
+  return (
+    <div className="app-boot" role="status" aria-label="Loading Currio">
+      <div className="stack items-center !gap-3">
+        <Logo />
+        <small>Loading your workspace…</small>
+      </div>
+    </div>
+  );
+}
+
 function App() {
   const online = useConnectivity();
   const { user, ready } = useAuth();
   if (!online) return <Offline />;
-  if (!ready) return <Loading />;
-  if (!user) return <Auth />;
-  return <Workspace />;
+  if (!ready) return <BootScreen />;
+  if (!user) {
+    return (
+      <Routes>
+        <Route path="/" element={<Landing />} />
+        <Route path="/demo" element={<DemoWorkspace />} />
+        <Route path="/login" element={<Auth initialMode="signin" />} />
+        <Route path="/signin" element={<Auth initialMode="signin" />} />
+        <Route path="/signup" element={<Auth initialMode="signup" />} />
+        <Route path="/register" element={<Auth initialMode="signup" />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    );
+  }
+  return (
+    <Routes>
+      <Route path="/demo" element={<DemoWorkspace />} />
+      <Route path="/login" element={<Navigate to="/" replace />} />
+      <Route path="/signin" element={<Navigate to="/" replace />} />
+      <Route path="/signup" element={<Navigate to="/" replace />} />
+      <Route path="/*" element={<Workspace />} />
+    </Routes>
+  );
 }
+
 createRoot(document.getElementById("root")!).render(
   <ErrorBoundary>
     <QueryClientProvider client={qc}>
       <BrowserRouter>
-        <Suspense fallback={<Loading />}>
+        <Suspense fallback={<BootScreen />}>
           <App />
         </Suspense>
         <Toaster richColors />
@@ -34,6 +74,3 @@ createRoot(document.getElementById("root")!).render(
     </QueryClientProvider>
   </ErrorBoundary>,
 );
-import "./styles/work.css";
-import "./styles/study.css";
-import "./styles/dashboard.css";

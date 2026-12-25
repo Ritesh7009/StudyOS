@@ -57,14 +57,14 @@ function buildIcs(tasks: Task[]): string {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//StudyOS//Study Planner//EN",
+    "PRODID:-//Currio//Study Planner//EN",
   ];
   for (const t of tasks) {
     if (!t.date) continue;
     const d = t.date.replace(/-/g, "");
     lines.push(
       "BEGIN:VEVENT",
-      `UID:${t.id}@studyos`,
+      `UID:${t.id}@currio`,
       `DTSTART;VALUE=DATE:${d}`,
       `SUMMARY:${esc(t.title)}`,
       `DESCRIPTION:${esc(`${t.kind} · ${t.minutes} min`)}`,
@@ -449,7 +449,7 @@ export default function Planner() {
         <Button
           variant="secondary"
           disabled={!data?.some((t) => t.date)}
-          onClick={() => download("studyos-schedule.ics", buildIcs(data || []))}
+          onClick={() => download("currio-schedule.ics", buildIcs(data || []))}
         >
           <Download />
           Export .ics
@@ -478,6 +478,32 @@ export default function Planner() {
         ))}
       </div>
 
+      {tab === "Today" && data && (() => {
+        const cap = prefs.data?.daily || 60;
+        const todayTasks = data.filter((t) => t.date === today);
+        const plannedMin = todayTasks.reduce((s, t) => s + (t.minutes || 0), 0);
+        const doneMin = todayTasks
+          .filter((t) => t.done)
+          .reduce((s, t) => s + (t.minutes || 0), 0);
+        const overCap = plannedMin > cap;
+        return (
+          <div className="card stack">
+            <div className="row wrap">
+              <strong className="text-sm grow">Today&apos;s capacity</strong>
+              <small className={"tabular" + (overCap ? " amber" : "")}>
+                {doneMin} / {plannedMin} min scheduled · {cap} min target
+                {overCap ? " · Over target" : ""}
+              </small>
+            </div>
+            <progress
+              value={Math.min(plannedMin, cap)}
+              max={cap}
+              aria-label="Daily study capacity"
+            />
+          </div>
+        );
+      })()}
+
       {(tab === "Week" || month) && (
         <>
           <div className="row">
@@ -496,7 +522,12 @@ export default function Planner() {
             {range.map((d, i) => (
               <div
                 key={d}
-                className={dragDay === d ? "drag-over" : ""}
+                className={[
+                  d === today ? "is-today" : "",
+                  dragDay === d ? "drag-over" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
                 style={{
                   gridColumnStart: i === 0 ? start.getDay() + 1 : undefined,
                 }}

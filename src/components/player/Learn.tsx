@@ -80,9 +80,49 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
     [theater, setTheater] = useState(false),
     [outline, setOutline] = useState(innerWidth > 900),
     [studyPane, setStudyPane] = useState(innerWidth > 1100),
+    [paneWidth, setPaneWidth] = useState(() => {
+      try {
+        const saved = Number(localStorage.getItem("currio:pane-w"));
+        return saved >= 280 && saved <= 520 ? saved : 340;
+      } catch {
+        return 340;
+      }
+    }),
+    [draggingPane, setDraggingPane] = useState(false),
     [tab, choose] = useState("Notes"),
     [q, search] = useState(""),
     player = useRef<Player | null>(null);
+
+  function startPaneResize(e: React.PointerEvent<HTMLDivElement>) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = paneWidth;
+    setDraggingPane(true);
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.max(280, Math.min(520, Math.round(startW + (startX - ev.clientX))));
+      setPaneWidth(next);
+    };
+    const onUp = () => {
+      setDraggingPane(false);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      try {
+        localStorage.setItem("currio:pane-w", String(paneWidth));
+      } catch {
+        // ignore storage errors
+      }
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("currio:pane-w", String(paneWidth));
+    } catch {
+      // ignore storage errors
+    }
+  }, [paneWidth]);
 
   const lessons = c.modules.flatMap((m) => m.lessons),
     index = lessons.indexOf(l),
@@ -435,7 +475,31 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
         </main>
 
         {showStudyPane && (
-          <aside className="study-pane">{studyContent}</aside>
+          <>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize study panel"
+              tabIndex={0}
+              className={"pane-resizer" + (draggingPane ? " is-dragging" : "")}
+              onPointerDown={startPaneResize}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowLeft") {
+                  e.preventDefault();
+                  setPaneWidth((w) => Math.min(520, w + 20));
+                } else if (e.key === "ArrowRight") {
+                  e.preventDefault();
+                  setPaneWidth((w) => Math.max(280, w - 20));
+                }
+              }}
+            />
+            <aside
+              className="study-pane"
+              style={{ ["--study-pane-w" as string]: `${paneWidth}px` }}
+            >
+              {studyContent}
+            </aside>
+          </>
         )}
       </div>
     </div>

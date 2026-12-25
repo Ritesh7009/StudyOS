@@ -250,18 +250,24 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
       return null;
 
     const hidden = !q && fold.includes(m.id);
+    const modStats = progress(m.lessons);
+    const modDur = m.lessons.reduce((sum, x) => sum + (x.duration || 0), 0);
     const head = (
       <div className="row wrap grow">
         <button
-          className="row grow text-left py-2"
+          className="row grow text-left py-2 min-w-0"
           onClick={() =>
             collapse(hidden ? fold.filter((k) => k !== m.id) : [...fold, m.id])
           }
           aria-expanded={!hidden}
         >
-          <ChevronDown className={hidden ? "-rotate-90" : ""} />
-          <strong>{m.title}</strong>
-          <small className="tabular">{m.lessons.length}</small>
+          <ChevronDown className={hidden ? "-rotate-90 shrink-0" : "shrink-0"} />
+          <strong className="truncate">{m.title}</strong>
+          <small className="mod-stats shrink-0 tabular">
+            {m.lessons.length}
+            {modDur > 0 ? " · " + time(modDur) : ""}
+            {m.lessons.length > 0 ? " · " + modStats.percent + "%" : ""}
+          </small>
         </button>
         {!preview && (
           <div className="row !gap-0">
@@ -338,7 +344,7 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
     const shownLessons = q ? visibleLessons : visibleLessons.slice(0, limit);
     const hiddenCount = q ? 0 : Math.max(0, visibleLessons.length - shownLessons.length);
     return (
-      <div key={m.id} className="module">
+      <div key={m.id} id={"mod-" + m.id} className="module">
         {preview ? (
           head
         ) : (
@@ -562,11 +568,28 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
 
   return (
     <>
+      <nav className="builder-crumb" aria-label="Breadcrumb">
+        <Link to="/courses">My Courses</Link>
+        <span aria-hidden="true">/</span>
+        <span className="truncate">{c.title}</span>
+        {!preview && (
+          <>
+            <span aria-hidden="true">/</span>
+            <span>Builder</span>
+          </>
+        )}
+      </nav>
       <div className="row wrap">
-        <div className="grow">
-          <h1>{c.title}</h1>
+        <div className="grow min-w-0">
+          <h1 className="truncate">{c.title}</h1>
           <small>
-            {[c.difficulty, c.category, c.deadline && "Due " + c.deadline]
+            {[
+              c.difficulty,
+              c.category,
+              c.deadline && "Due " + c.deadline,
+              lessons.length > 0 &&
+                `${lessons.length} lesson${lessons.length === 1 ? "" : "s"} · ${progress(lessons).percent}% done`,
+            ]
               .filter(Boolean)
               .join(" · ")}
           </small>
@@ -604,7 +627,7 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
           <Meter {...progress(lessons)} />
         </div>
       ) : (
-        <div className="row wrap">
+        <div className="row wrap builder-toolbar">
           <Icon
             title="Undo order"
             disabled={!past.length || busy}
@@ -620,6 +643,44 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
             <Redo2 />
           </Icon>
           <small className="grow">{busy ? "Saving…" : "Saved"}</small>
+          {modules.length > 1 && (
+            <>
+              <Button
+                variant="ghost"
+                onClick={() =>
+                  collapse(fold.length === mid.length ? [] : [...mid])
+                }
+              >
+                {fold.length === mid.length ? (
+                  <ChevronsUpDown />
+                ) : (
+                  <ChevronsDownUp />
+                )}
+                {fold.length === mid.length ? "Expand all" : "Collapse all"}
+              </Button>
+              <select
+                className="!w-auto max-w-[190px]"
+                aria-label="Jump to module"
+                value=""
+                onChange={(e) => {
+                  const id = e.target.value;
+                  collapse((prev) => prev.filter((k) => k !== id));
+                  document
+                    .getElementById("mod-" + id)
+                    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }}
+              >
+                <option value="" disabled>
+                  Jump to module…
+                </option>
+                {modules.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.title}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
           <Button
             variant="secondary"
             disabled={busy}

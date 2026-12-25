@@ -1,6 +1,6 @@
 {
-  "name": "StudyOS",
-  "description": "Personal learning workspace to turn scattered videos and resources into structured courses, learning paths, study plans, and notes.",
+  "name": "Currio",
+  "description": "A personal learning workspace that transforms scattered educational content into structured courses, personalized learning paths, study plans and measurable progress.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

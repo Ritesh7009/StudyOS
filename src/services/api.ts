@@ -148,7 +148,7 @@ async function fetchYouTubeProxy<T>(
         throw err;
       }
       throw new Error(
-        "Server unavailable. Could not reach the StudyOS YouTube preview endpoint. Check your connection and retry.",
+        "Server unavailable. Could not reach the Currio YouTube preview endpoint. Check your connection and retry.",
       );
     } finally {
       clearTimeout(timer);
