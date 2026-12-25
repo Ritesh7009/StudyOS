@@ -52,7 +52,6 @@ export default defineConfig({
         // Prefer the current HTML online; retain an offline app-shell fallback.
         navigateFallback: null,
         directoryIndex: null,
-        cleanURLs: false,
         cleanupOutdatedCaches: true,
         runtimeCaching: [{
           urlPattern: ({ request, url, sameOrigin }) => sameOrigin && request.mode === "navigate" && !/^\/(assets|api|health)(\/|$)/.test(url.pathname),
