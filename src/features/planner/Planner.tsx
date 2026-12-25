@@ -12,12 +12,14 @@ import {
   CheckCircle2,
   Circle,
   CalendarX2,
+  ListVideo,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
 import { Icon, Loading, Modal, values } from "../../components/ui/common";
 import ActionMenu from "../../components/ui/ActionMenu";
 import { confirmDialog } from "../../stores/confirm";
+import { open } from "../../stores/dialog";
 import { save, useData, remove } from "../../services/api";
 import { download } from "../../services/api";
 import { LessonSelect } from "../resources/Resources";
@@ -175,7 +177,7 @@ function Generate({ close }: { close: () => void }) {
   const defaultEnd = day(new Date(Date.now() + 28 * 86400000));
 
   return (
-    <Modal title="Generate deterministic study schedule" close={close} wide>
+    <Modal title="Generate study plan" close={close} wide>
       {!previewData ? (
         <form
           className="stack"
@@ -206,9 +208,34 @@ function Generate({ close }: { close: () => void }) {
           }}
         >
           {!(paths.data?.length || courses.data?.length) ? (
-            <p className="text-sm">
-              Create a course or learning path first to generate a study schedule.
-            </p>
+            <div className="card stack">
+              <p className="text-sm">
+                Create a course or import a YouTube playlist first to generate a study plan.
+              </p>
+              <div className="row wrap">
+                <Button
+                  type="button"
+                  onClick={() => {
+                    close();
+                    open("course");
+                  }}
+                >
+                  <Plus />
+                  Create course
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => {
+                    close();
+                    open("playlist");
+                  }}
+                >
+                  <ListVideo />
+                  Import playlist
+                </Button>
+              </div>
+            </div>
           ) : (
           <label>
             Course or learning path
@@ -249,7 +276,7 @@ function Generate({ close }: { close: () => void }) {
           </label>
           <label className="row text-sm">
             <input type="checkbox" name="respect_prerequisites" defaultChecked />
-            Respect learning path prerequisites (topological sort)
+            Follow the recommended course order
           </label>
           <label className="row text-sm">
             <input type="checkbox" name="include_revision" />
@@ -455,7 +482,7 @@ export default function Planner() {
           Export .ics
         </Button>
         <Button variant="secondary" onClick={() => plan(true)}>
-          Generate schedule
+          Generate study plan
         </Button>
         <Button onClick={() => set(null)}>
           <Plus />
@@ -546,7 +573,7 @@ export default function Planner() {
                 }}
               >
                 <small>
-                  {new Date(d + "T12:00").toLocaleDateString("en", {
+                  {new Date(d + "T12:00").toLocaleDateString(undefined, {
                     weekday: "short",
                   })}{" "}
                   <strong className="tabular">{Number(d.slice(-2))}</strong>

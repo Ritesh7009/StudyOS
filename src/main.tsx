@@ -17,7 +17,11 @@ const DemoWorkspace = lazy(() => import("./features/marketing/DemoWorkspace"));
 const Auth = lazy(() => import("./features/auth/Auth"));
 const Workspace = lazy(() => import("./app/Workspace"));
 
-if (localStorage.theme === "light")
+if (
+  localStorage.theme === "light" ||
+  (localStorage.theme === "system" &&
+    window.matchMedia("(prefers-color-scheme: light)").matches)
+)
   document.documentElement.classList.add("light");
 if (navigator.onLine) void refresh();
 else window.addEventListener("online", () => location.reload(), { once: true });

@@ -568,17 +568,6 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
 
   return (
     <>
-      <nav className="builder-crumb" aria-label="Breadcrumb">
-        <Link to="/courses">My Courses</Link>
-        <span aria-hidden="true">/</span>
-        <span className="truncate">{c.title}</span>
-        {!preview && (
-          <>
-            <span aria-hidden="true">/</span>
-            <span>Builder</span>
-          </>
-        )}
-      </nav>
       <div className="row wrap">
         <div className="grow min-w-0">
           <h1 className="truncate">{c.title}</h1>

@@ -39,11 +39,29 @@ function subscribe(fn: () => void) {
   window.addEventListener("studyos:theme", fn);
   return () => window.removeEventListener("studyos:theme", fn);
 }
-export function toggleTheme() {
-  localStorage.theme = document.documentElement.classList.toggle("light")
-    ? "light"
-    : "dark";
+export type ThemeMode = "dark" | "light" | "system";
+export function resolveLightTheme(mode: string | null | undefined): boolean {
+  if (mode === "light") return true;
+  if (mode === "system") {
+    return typeof window !== "undefined" &&
+      window.matchMedia("(prefers-color-scheme: light)").matches;
+  }
+  return false;
+}
+export function applyThemeMode(mode: ThemeMode) {
+  try {
+    localStorage.theme = mode;
+  } catch {
+    // ignore storage errors
+  }
+  document.documentElement.classList.toggle("light", resolveLightTheme(mode));
   window.dispatchEvent(new Event("studyos:theme"));
+}
+export function toggleTheme() {
+  const next: ThemeMode = document.documentElement.classList.contains("light")
+    ? "dark"
+    : "light";
+  applyThemeMode(next);
 }
 export function Theme() {
   const light = useSyncExternalStore(subscribe, () =>

@@ -82,7 +82,7 @@ async function checkServerHealth() {
 export function accept(s?: Session) {
   if (!s || (localStorage.workspace && localStorage.workspace !== s.user.id)) {
     Object.keys(localStorage)
-      .filter((k) => k.startsWith("note:"))
+      .filter((k) => k.startsWith("note:") || k.startsWith("currio:note-draft:"))
       .forEach((k) => localStorage.removeItem(k));
   }
   if (s) localStorage.workspace = s.user.id;

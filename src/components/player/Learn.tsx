@@ -80,6 +80,15 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
     [theater, setTheater] = useState(false),
     [outline, setOutline] = useState(innerWidth > 900),
     [studyPane, setStudyPane] = useState(innerWidth > 1100),
+    [outlineWidth, setOutlineWidth] = useState(() => {
+      try {
+        const saved = Number(localStorage.getItem("currio:outline-w"));
+        return saved >= 240 && saved <= 440 ? saved : 300;
+      } catch {
+        return 300;
+      }
+    }),
+    [draggingOutline, setDraggingOutline] = useState(false),
     [paneWidth, setPaneWidth] = useState(() => {
       try {
         const saved = Number(localStorage.getItem("currio:pane-w"));
@@ -91,7 +100,26 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
     [draggingPane, setDraggingPane] = useState(false),
     [tab, choose] = useState("Notes"),
     [q, search] = useState(""),
-    player = useRef<Player | null>(null);
+    player = useRef<Player | null>(null),
+    activeLessonRef = useRef<HTMLAnchorElement | null>(null);
+
+  function startOutlineResize(e: React.PointerEvent<HTMLDivElement>) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = outlineWidth;
+    setDraggingOutline(true);
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.max(240, Math.min(440, Math.round(startW + (ev.clientX - startX))));
+      setOutlineWidth(next);
+    };
+    const onUp = () => {
+      setDraggingOutline(false);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
 
   function startPaneResize(e: React.PointerEvent<HTMLDivElement>) {
     e.preventDefault();
@@ -106,15 +134,18 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
       setDraggingPane(false);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
-      try {
-        localStorage.setItem("currio:pane-w", String(paneWidth));
-      } catch {
-        // ignore storage errors
-      }
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
   }
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("currio:outline-w", String(outlineWidth));
+    } catch {
+      // ignore storage errors
+    }
+  }, [outlineWidth]);
 
   useEffect(() => {
     try {
@@ -172,6 +203,9 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
     window.addEventListener("keydown", key);
     media.addEventListener("change", resize);
     window.scrollTo(0, 0);
+    requestAnimationFrame(() => {
+      activeLessonRef.current?.scrollIntoView({ block: "nearest" });
+    });
     return () => {
       media.removeEventListener("change", resize);
       window.removeEventListener("keydown", key);
@@ -312,7 +346,10 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
               aria-label="Close outline"
               onClick={() => setOutline(false)}
             />
-            <aside className="outline stack">
+            <aside
+              className="outline stack"
+              style={{ ["--outline-w" as string]: `${outlineWidth}px` }}
+            >
               <div className="row">
                 <h3 className="grow">Curriculum</h3>
                 <Icon title="Hide outline" onClick={() => setOutline(false)}>
@@ -325,7 +362,10 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
                 onChange={(e) => search(e.target.value)}
               />
               {c.modules.map((m) => (
-                <details open={!!q || current.id === m.id} key={m.id}>
+                <details
+                  open={!!q || current.id === m.id}
+                  key={m.id + ":" + (current.id === m.id ? "active" : "idle")}
+                >
                   <summary className="tabular">
                     {m.title} · {progress(m.lessons).percent}%
                   </summary>
@@ -333,29 +373,57 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
                     .filter((x) =>
                       x.title.toLowerCase().includes(q.toLowerCase()),
                     )
-                    .map((x) => (
-                      <Link
-                        key={x.id}
-                        className={
-                          "row line interactive " +
-                          (x.id === l.id ? "active-lesson" : "")
-                        }
-                        to={url(x)}
-                      >
-                        {x.progress?.completed ? (
-                          <CheckCircle2 className="green shrink-0" />
-                        ) : (
-                          <Circle className="shrink-0" />
-                        )}
-                        <span className="grow truncate">{x.title}</span>
-                        {!!x.duration && (
-                          <small className="tabular">{time(x.duration)}</small>
-                        )}
-                      </Link>
-                    ))}
+                    .map((x) => {
+                      const isActive = x.id === l.id;
+                      return (
+                        <Link
+                          key={x.id}
+                          ref={isActive ? activeLessonRef : undefined}
+                          title={x.title}
+                          aria-current={isActive ? "page" : undefined}
+                          className={
+                            "lesson-nav-row line interactive " +
+                            (isActive ? "active-lesson" : "")
+                          }
+                          to={url(x)}
+                        >
+                          {x.progress?.completed ? (
+                            <CheckCircle2 className="lesson-nav-icon green" />
+                          ) : (
+                            <Circle className="lesson-nav-icon" />
+                          )}
+                          <span className="lesson-nav-title">{x.title}</span>
+                          {!!x.duration && (
+                            <span className="lesson-nav-dur">
+                              {time(x.duration)}
+                            </span>
+                          )}
+                        </Link>
+                      );
+                    })}
                 </details>
               ))}
             </aside>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize curriculum sidebar"
+              tabIndex={0}
+              className={
+                "outline-resizer hidden md:block" +
+                (draggingOutline ? " is-dragging" : "")
+              }
+              onPointerDown={startOutlineResize}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowRight") {
+                  e.preventDefault();
+                  setOutlineWidth((w) => Math.min(440, w + 20));
+                } else if (e.key === "ArrowLeft") {
+                  e.preventDefault();
+                  setOutlineWidth((w) => Math.max(240, w - 20));
+                }
+              }}
+            />
           </>
         )}
 

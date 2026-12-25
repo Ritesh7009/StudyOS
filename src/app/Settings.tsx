@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { ShieldCheck, MailCheck, KeyRound } from "lucide-react";
+import { ShieldCheck, MailCheck, KeyRound, AlertTriangle, RotateCcw } from "lucide-react";
 import {
   deleteUser,
   sendEmailVerification,
@@ -18,7 +18,13 @@ import {
   type Session,
 } from "../services/api";
 import { Button } from "../components/ui/button";
-import { values, Loading, Theme } from "../components/ui/common";
+import {
+  values,
+  Loading,
+  Theme,
+  applyThemeMode,
+  type ThemeMode,
+} from "../components/ui/common";
 import { confirmDialog } from "../stores/confirm";
 import type { Prefs } from "../features/planner/Planner";
 
@@ -34,6 +40,36 @@ export default function Settings() {
   const { data, error } = useData<Prefs>("preferences");
   const sessions = useData<ActiveSession[]>("users/me/sessions");
   const [busy, setBusy] = useState(false);
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
+    try {
+      const saved = localStorage.theme;
+      if (saved === "light" || saved === "dark" || saved === "system") return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return "dark";
+  });
+
+  const providerIds = new Set(
+    (auth.currentUser?.providerData || []).map((p) => p.providerId),
+  );
+  const hasGoogle = providerIds.has("google.com");
+  const hasPassword = providerIds.has("password");
+  const providerSummary = [
+    hasGoogle && "Google",
+    hasPassword && "Email & password",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  function resetOnboardingChecklist() {
+    try {
+      localStorage.removeItem(`currio:onboarding-dismissed:${user.id}`);
+    } catch {
+      // ignore storage errors
+    }
+    toast.success("Getting-started checklist restored on Overview.");
+  }
 
   async function handlePasswordReset() {
     if (!user.email) return;
@@ -138,23 +174,35 @@ export default function Settings() {
           }}
         >
           <h2>Profile</h2>
-          <p>{user.email}</p>
+          <div className="stack !gap-1">
+            <p className="text-sm">{user.email}</p>
+            {providerSummary && (
+              <small>Signed in with {providerSummary}</small>
+            )}
+          </div>
           <label>
             Name
             <input name="name" defaultValue={user.name} required />
           </label>
           <div className="row wrap">
             <Button>Update profile</Button>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={busy}
-              onClick={handlePasswordReset}
-            >
-              <KeyRound />
-              Send password reset
-            </Button>
+            {hasPassword && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                onClick={handlePasswordReset}
+              >
+                <KeyRound />
+                Send password reset
+              </Button>
+            )}
           </div>
+          {hasGoogle && !hasPassword && (
+            <small>
+              Password management is handled by your Google account.
+            </small>
+          )}
           {user.emailVerified === false && (
             <div className="row wrap">
               <small className="grow">Email not yet verified.</small>
@@ -197,6 +245,21 @@ export default function Settings() {
               <Theme />
             </div>
             <label>
+              Appearance
+              <select
+                value={themeMode}
+                onChange={(e) => {
+                  const next = e.target.value as ThemeMode;
+                  setThemeMode(next);
+                  applyThemeMode(next);
+                }}
+              >
+                <option value="dark">Dark</option>
+                <option value="light">Light</option>
+                <option value="system">System default</option>
+              </select>
+            </label>
+            <label>
               Daily study minutes
               <input
                 name="daily"
@@ -238,7 +301,17 @@ export default function Settings() {
               />
               Advance to the next lesson
             </label>
-            <Button>Save preferences</Button>
+            <div className="row wrap">
+              <Button>Save preferences</Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={resetOnboardingChecklist}
+              >
+                <RotateCcw />
+                Show getting-started checklist
+              </Button>
+            </div>
           </form>
         ) : (
           <Loading error={error} />
@@ -314,6 +387,25 @@ export default function Settings() {
           >
             Export personal data (JSON)
           </Button>
+        </div>
+      </section>
+
+      <section
+        className="card stack border-[color-mix(in_srgb,var(--danger)_38%,var(--line))]"
+        aria-labelledby="danger-zone-heading"
+      >
+        <div className="row">
+          <AlertTriangle className="w-4 h-4 text-[var(--danger)] shrink-0" />
+          <h2 id="danger-zone-heading" className="text-[var(--danger)]">
+            Danger zone
+          </h2>
+        </div>
+        <small>
+          Permanently deleting your account removes your profile, courses,
+          modules, lessons, notes, flashcards, and progress. Export your JSON
+          backup above first if you want a copy.
+        </small>
+        <div className="row wrap">
           <Button
             variant="destructive"
             disabled={busy}

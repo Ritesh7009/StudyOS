@@ -13,18 +13,10 @@ import { Trash2 } from "lucide-react";
 import { useData, save, remove } from "../../services/api";
 import { Loading, mins, values, Icon } from "../../components/ui/common";
 import { Button } from "../../components/ui/button";
+import ConsistencyHeatmap from "../../components/ui/ConsistencyHeatmap";
 import { day, dates } from "../planner/Planner";
 import type { AnalyticsData, Summary, Item } from "../../types";
 import { Courses } from "../courses/List";
-
-function heatLevel(sec: number): string {
-  if (!sec) return "var(--line)";
-  const m = sec / 60;
-  if (m < 20) return "color-mix(in srgb, var(--accent) 30%, var(--line))";
-  if (m < 45) return "color-mix(in srgb, var(--accent) 55%, var(--line))";
-  if (m < 90) return "color-mix(in srgb, var(--accent) 80%, var(--line))";
-  return "var(--accent)";
-}
 
 export function Activity({ compact = false }: { compact?: boolean }) {
   const { data, error } = useData<AnalyticsData>("analytics");
@@ -40,11 +32,6 @@ export function Activity({ compact = false }: { compact?: boolean }) {
   }));
 
   const hasChartData = chart.some((x) => x.actual > 0 || x.planned > 0);
-  const heatDays = dates(84, new Date(Date.now() - 83 * 86400000));
-  const weeks: string[][] = [];
-  for (let i = 0; i < heatDays.length; i += 7) {
-    weeks.push(heatDays.slice(i, i + 7));
-  }
 
   return (
     <section className="stack">
@@ -113,30 +100,7 @@ export function Activity({ compact = false }: { compact?: boolean }) {
       )}
 
       <h3>Consistency · Last 12 weeks</h3>
-      <div className="heat-wrap" role="img" aria-label="12 week study consistency grid">
-        {weeks.map((week, wi) => (
-          <div className="heat-col" key={wi}>
-            {week.map((d) => (
-              <span
-                key={d}
-                className="heat-cell"
-                title={d + " · " + mins(data.days[d] || 0)}
-                style={{ background: heatLevel(data.days[d] || 0) }}
-              />
-            ))}
-          </div>
-        ))}
-      </div>
-      <div className="heat-legend" aria-hidden="true">
-        <span>Less</span>
-        <span className="heat-cell" style={{ background: heatLevel(0) }} />
-        <span className="heat-cell" style={{ background: heatLevel(10 * 60) }} />
-        <span className="heat-cell" style={{ background: heatLevel(30 * 60) }} />
-        <span className="heat-cell" style={{ background: heatLevel(60 * 60) }} />
-        <span className="heat-cell" style={{ background: heatLevel(100 * 60) }} />
-        <span>More</span>
-      </div>
-      <small>Each column is 1 week; darker cells reflect more recorded study minutes.</small>
+      <ConsistencyHeatmap days={data.days} weeksCount={12} />
 
       {!compact && !!data.recent.length && (
         <>

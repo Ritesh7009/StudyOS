@@ -1,16 +1,46 @@
 import { useEffect, useState } from "react";
-import { Plus, Pencil, Trash2, Layers, RotateCcw, Pause, Play } from "lucide-react";
+import { Plus, Pencil, Trash2, Layers, RotateCcw, Pause, Play, Download } from "lucide-react";
 import { toast } from "sonner";
-import { useData, save, remove } from "../../services/api";
+import { useData, save, remove, download } from "../../services/api";
 import { Button } from "../../components/ui/button";
 import { Icon, Loading, Modal, values } from "../../components/ui/common";
 import ActionMenu from "../../components/ui/ActionMenu";
 import { Render } from "../notes/Notes";
 import type { CardReview, Deck, Flashcard, Summary } from "../../types";
 
+function csvCell(value: string | number | boolean | null | undefined): string {
+  const s = String(value ?? "");
+  const safe = /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+function buildCardsCsv(cards: Flashcard[], decks: Deck[]): string {
+  const deckMap = new Map(decks.map((d) => [d.id, d.title]));
+  const header = ["Deck", "Type", "Front", "Back", "Due Date", "Interval Days", "Ease Factor", "Repetitions", "Suspended"]
+    .map(csvCell)
+    .join(",");
+  const rows = cards.map((c) =>
+    [
+      deckMap.get(c.deck_id) || "",
+      c.kind,
+      c.front,
+      c.back,
+      c.due_date,
+      c.interval,
+      c.ease_factor.toFixed(2),
+      c.repetitions,
+      c.suspended ? "Yes" : "No",
+    ]
+      .map(csvCell)
+      .join(","),
+  );
+  return [header, ...rows].join("\r\n");
+}
+
 export default function Revision() {
   const [tab, setTab] = useState<"queue" | "decks" | "cards" | "history">("queue");
   const [deckFilter, setDeckFilter] = useState("");
+  const [search, setSearch] = useState("");
   const [deckEdit, setDeckEdit] = useState<Deck | null>();
   const [cardEdit, setCardEdit] = useState<Flashcard | null>();
   const [revealed, setRevealed] = useState(false);
@@ -25,17 +55,29 @@ export default function Revision() {
   const todayStr = new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
     .toISOString()
     .slice(0, 10);
+  const q = search.trim().toLowerCase();
   const allUnfilteredDue = rawCards.data?.filter(
     (c) => !c.suspended && c.due_date <= todayStr,
   );
   const allCards = {
-    data: rawCards.data?.filter((c) => !deckFilter || c.deck_id === deckFilter),
+    data: rawCards.data?.filter((c) => {
+      if (deckFilter && c.deck_id !== deckFilter) return false;
+      if (q && !`${c.front} ${c.back} ${c.kind}`.toLowerCase().includes(q))
+        return false;
+      return true;
+    }),
     error: rawCards.error,
   };
+  const totalInDeck =
+    rawCards.data?.filter((c) => !deckFilter || c.deck_id === deckFilter).length || 0;
   const due = {
     data: allUnfilteredDue?.filter((c) => !deckFilter || c.deck_id === deckFilter),
     error: rawCards.error,
   };
+  const overdueCount = due.data?.filter((c) => c.due_date < todayStr).length || 0;
+  const filteredDecks = decks.data?.filter(
+    (d) => !q || `${d.title} ${d.description || ""} ${d.tags || ""}`.toLowerCase().includes(q),
+  );
 
   const current = due.data?.[0];
 
@@ -85,10 +127,24 @@ export default function Revision() {
         <div className="grow">
           <h1>Revision Center</h1>
           <p className="text-sm tabular">
-            SM-2 spaced repetition · {due.data?.length || 0} due today ·{" "}
-            {allCards.data?.length || 0} cards · {decks.data?.length || 0} decks
+            SM-2 spaced repetition · {due.data?.length || 0} due today
+            {overdueCount > 0 ? ` (${overdueCount} overdue)` : ""} ·{" "}
+            {totalInDeck} cards · {decks.data?.length || 0} decks
           </p>
         </div>
+        <Button
+          variant="secondary"
+          disabled={!allCards.data?.length}
+          onClick={() =>
+            download(
+              "currio-flashcards.csv",
+              buildCardsCsv(allCards.data || [], decks.data || []),
+            )
+          }
+        >
+          <Download />
+          Export CSV
+        </Button>
         <Button variant="secondary" onClick={() => setDeckEdit(null)}>
           <Plus />
           New deck
@@ -121,6 +177,16 @@ export default function Revision() {
             </button>
           ))}
         </div>
+        {(tab === "decks" || tab === "cards") && (
+          <input
+            type="search"
+            className="!w-auto min-w-[180px]"
+            aria-label={tab === "decks" ? "Search decks" : "Search flashcards"}
+            placeholder={tab === "decks" ? "Search decks…" : "Search cards…"}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        )}
         <select
           className="!w-auto"
           aria-label="Filter by deck"
@@ -147,18 +213,31 @@ export default function Revision() {
             <div className="card stack">
               <div className="row">
                 <Layers className="w-5 h-5" />
-                <h2>All caught up</h2>
+                <h2>
+                  {totalInDeck === 0
+                    ? "No flashcards yet"
+                    : reviewedCount > 0
+                      ? "Session complete"
+                      : "No cards due today"}
+                </h2>
               </div>
               <p>
-                {allCards.data?.length
-                  ? "No cards are due right now. Come back tomorrow or add new flashcards."
-                  : "Create a deck and add Q&A, concept, or code flashcards — or generate cards directly from your notes."}
+                {totalInDeck === 0
+                  ? "Create a deck and add Q&A, concept, or code flashcards — or generate cards directly from your notes."
+                  : reviewedCount > 0
+                    ? `You reviewed ${reviewedCount} card${reviewedCount === 1 ? "" : "s"} in this session. No more cards are due right now.`
+                    : "All active flashcards are scheduled for future review dates. Add new cards or switch decks to keep studying."}
               </p>
               <div className="row wrap">
                 <Button onClick={() => setDeckEdit(null)}>Create deck</Button>
                 {!!decks.data?.length && (
                   <Button variant="secondary" onClick={() => setCardEdit(null)}>
                     Add flashcard
+                  </Button>
+                )}
+                {reviewedCount > 0 && (
+                  <Button variant="ghost" onClick={() => setTab("history")}>
+                    View review history
                   </Button>
                 )}
               </div>
@@ -252,11 +331,15 @@ export default function Revision() {
         <>
           {!decks.data ? (
             <Loading error={decks.error} />
-          ) : !decks.data.length ? (
-            <p>No decks created yet.</p>
+          ) : !filteredDecks?.length ? (
+            <p>
+              {decks.data.length
+                ? "No decks match your search."
+                : "No decks created yet."}
+            </p>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {decks.data.map((d) => {
+              {filteredDecks.map((d) => {
                 const count =
                   rawCards.data?.filter((c) => c.deck_id === d.id).length || 0;
                 const dueCount =

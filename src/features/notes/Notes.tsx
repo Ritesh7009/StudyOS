@@ -13,6 +13,15 @@ import {
   Pencil,
   WifiOff,
   Layers,
+  Copy,
+  RefreshCw,
+  Bold,
+  Italic,
+  Heading2,
+  List,
+  CheckSquare,
+  Code,
+  Link2,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -103,52 +112,160 @@ export function Editor({
   close,
   summary,
 }: { summary?: boolean; note?: Note; close: () => void } & Props) {
-  const [title, setTitle] = useState(
-      note?.title || (summary ? "Personal summary" : ""),
-    ),
-    [body, setBody] = useState(note?.body || ""),
-    [tags, setTags] = useState(note?.tags || ""),
-    [status, set] = useState(""),
-    [mode, setMode] = useState<"split" | "edit" | "preview">("split");
+  const uid = useAuth((s) => s.user?.id || "anon");
+  const draftKey = `currio:note-draft:${uid}:${note?.id || (summary ? `summary:${lesson || "none"}` : lesson || "new")}`;
+  const normalize = (t: string, b: string, tg: string) =>
+    JSON.stringify([t.trim(), b, tg.trim()]);
+
+  const initialTitle = note?.title || (summary ? "Personal summary" : "");
+  const initialBody = note?.body || "";
+  const initialTags = note?.tags || "";
+
+  const [title, setTitle] = useState(initialTitle),
+    [body, setBody] = useState(initialBody),
+    [tags, setTags] = useState(initialTags),
+    [status, setStatus] = useState(note ? "Saved" : "Untouched"),
+    [saveFailed, setSaveFailed] = useState(false),
+    [mode, setMode] = useState<"split" | "edit" | "preview">("split"),
+    [hasDraftNotice, setHasDraftNotice] = useState(false);
+
   const area = useRef<HTMLTextAreaElement>(null),
     stored = useRef(note),
     queue = useRef(Promise.resolve(true)),
-    last = useRef(JSON.stringify([title, body, tags])),
-    latest = useRef(JSON.stringify([title, body, tags]));
-  latest.current = JSON.stringify([title, body, tags]);
+    saveSeq = useRef(0),
+    mounted = useRef(true),
+    last = useRef(normalize(initialTitle, initialBody, initialTags)),
+    latest = useRef(normalize(initialTitle, initialBody, initialTags));
+  latest.current = normalize(title, body, tags);
 
-  function persist() {
-    const content = JSON.stringify([title, body, tags]);
+  // Restore user-scoped local draft if newer/present on mount
+  useEffect(() => {
+    mounted.current = true;
+    try {
+      const raw = localStorage.getItem(draftKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          title?: string;
+          body?: string;
+          tags?: string;
+        };
+        const snap = normalize(parsed.title || "", parsed.body || "", parsed.tags || "");
+        if (snap !== last.current && (parsed.title?.trim() || parsed.body?.trim())) {
+          setTitle(parsed.title || initialTitle);
+          setBody(parsed.body || initialBody);
+          setTags(parsed.tags || initialTags);
+          setHasDraftNotice(true);
+          setStatus("Offline draft");
+        }
+      }
+    } catch {
+      // ignore invalid local drafts
+    }
+    return () => {
+      mounted.current = false;
+    };
+  }, [draftKey]);
+
+  const isDirty = latest.current !== last.current;
+  const isBlankNew = !stored.current && !title.trim() && !body.trim() && !tags.trim();
+
+  function clearDraft() {
+    try {
+      localStorage.removeItem(draftKey);
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function saveDraftLocal(t: string, b: string, tg: string) {
+    try {
+      localStorage.setItem(draftKey, JSON.stringify({ title: t, body: b, tags: tg, at: Date.now() }));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  function persist(explicit = false) {
+    const content = normalize(title, body, tags);
+    // Never create an empty Firestore note
+    if (!stored.current && !title.trim() && !body.trim()) {
+      clearDraft();
+      setSaveFailed(false);
+      setStatus("Untouched");
+      return Promise.resolve(true);
+    }
+    if (content === last.current && stored.current) {
+      clearDraft();
+      setSaveFailed(false);
+      setStatus("Saved");
+      return Promise.resolve(true);
+    }
     if (!title.trim()) {
-      set("Unsaved — enter a title to save");
+      saveDraftLocal(title, body, tags);
+      setStatus("Unsaved — enter a title to save");
       return Promise.resolve(false);
     }
+    if (!navigator.onLine) {
+      saveDraftLocal(title, body, tags);
+      setSaveFailed(true);
+      setStatus("Offline draft");
+      return Promise.resolve(false);
+    }
+
+    const seq = ++saveSeq.current;
+    const snapTitle = title.trim();
+    const snapBody = body;
+    const snapTags = tags.trim();
+
     queue.current = queue.current.then(async () => {
+      if (seq < saveSeq.current && latest.current !== content && !explicit) {
+        return true;
+      }
       if (content === last.current && stored.current) return true;
       const current = stored.current;
-      set("Saving…");
+      if (mounted.current) {
+        setSaveFailed(false);
+        setStatus("Saving…");
+      }
       try {
         const out = await api<Note>(
           current ? "notes/" + current.id : "notes",
           current ? "PATCH" : "POST",
           {
-            title,
-            body,
-            tags,
+            title: snapTitle,
+            body: snapBody,
+            tags: snapTags,
             lesson_id: current?.lesson_id || lesson || null,
             modified: current?.updated_at,
           },
         );
         stored.current = out;
         last.current = content;
-        set(latest.current === content ? "Saved" : "Unsaved changes");
+        if (latest.current === content) {
+          clearDraft();
+          setHasDraftNotice(false);
+        } else {
+          saveDraftLocal(title, body, tags);
+        }
+        if (mounted.current) {
+          setSaveFailed(false);
+          setStatus(latest.current === content ? "Saved" : "Unsaved changes");
+        }
         if (localStorage.getItem("note:" + out.id)) cache(out);
         void qc.invalidateQueries({
           predicate: (q) => String(q.queryKey[0]).startsWith("notes"),
         });
         return true;
       } catch (e) {
-        set("Failed: " + (e as Error).message);
+        const msg = (e as Error).message || "Could not save note";
+        saveDraftLocal(snapTitle, snapBody, snapTags);
+        if (mounted.current) {
+          setSaveFailed(true);
+          if (/conflict|modified/i.test(msg)) setStatus("Conflict detected");
+          else if (!navigator.onLine || /offline|network/i.test(msg))
+            setStatus("Offline draft");
+          else setStatus("Save failed");
+        }
         return false;
       }
     });
@@ -156,23 +273,33 @@ export function Editor({
   }
 
   useEffect(() => {
-    const dirty = last.current !== JSON.stringify([title, body, tags]);
-    if (dirty && title.trim() && status !== "Saving…") set("Unsaved changes");
+    const content = normalize(title, body, tags);
+    const dirty = last.current !== content;
+    if (dirty) {
+      saveDraftLocal(title, body, tags);
+      if (title.trim() && status !== "Saving…") {
+        setStatus(navigator.onLine ? "Unsaved changes" : "Offline draft");
+      } else if (!title.trim() && (body.trim() || tags.trim())) {
+        setStatus("Unsaved — enter a title to save");
+      }
+    } else if (!stored.current && !hasDraftNotice) {
+      setStatus("Untouched");
+    }
+
     function warn(e: BeforeUnloadEvent) {
-      if (last.current !== JSON.stringify([title, body, tags]))
-        e.preventDefault();
+      if (last.current !== normalize(title, body, tags)) e.preventDefault();
     }
     function onKey(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        void persist();
+        void persist(true);
       }
     }
     window.addEventListener("beforeunload", warn);
     window.addEventListener("keydown", onKey);
     const t = setTimeout(() => {
-      if (dirty && title.trim()) void persist();
-    }, 850);
+      if (dirty && title.trim() && navigator.onLine) void persist();
+    }, 900);
     return () => {
       clearTimeout(t);
       window.removeEventListener("beforeunload", warn);
@@ -180,15 +307,36 @@ export function Editor({
     };
   }, [title, body, tags]);
 
+  function insertSnippet(before: string, after = "", placeholder = "") {
+    const a = area.current;
+    if (!a) return;
+    const start = a.selectionStart;
+    const end = a.selectionEnd;
+    const selected = body.slice(start, end) || placeholder;
+    const next = body.slice(0, start) + before + selected + after + body.slice(end);
+    setBody(next);
+    requestAnimationFrame(() => {
+      a.focus();
+      const cursorStart = start + before.length;
+      a.setSelectionRange(cursorStart, cursorStart + selected.length);
+    });
+  }
+
   async function finish() {
-    if (await persist()) {
+    // Opening and closing an untouched editor must never show a warning.
+    if (!isDirty || isBlankNew) {
+      close();
+      return;
+    }
+    if (await persist(true)) {
       close();
       return;
     }
     const ok = await confirmDialog({
       title: "Discard unsaved edits?",
-      description: "Your latest note edits could not be saved yet. Closing now will discard them.",
-      confirmLabel: "Discard edits",
+      description:
+        "Your latest note edits could not be synced yet. A local draft is kept in this browser, or you can keep editing to save them.",
+      confirmLabel: "Close anyway",
       cancelLabel: "Keep editing",
       destructive: true,
     });
@@ -197,41 +345,80 @@ export function Editor({
 
   return (
     <Modal title={note ? "Edit note" : "New note"} close={finish} wide>
+      {hasDraftNotice && (
+        <div className="practice-notice row wrap">
+          <span className="grow">Restored an unsaved draft from this device.</span>
+          <button
+            type="button"
+            className="link text-xs"
+            onClick={() => {
+              clearDraft();
+              setTitle(initialTitle);
+              setBody(initialBody);
+              setTags(initialTags);
+              setHasDraftNotice(false);
+              setSaveFailed(false);
+              setStatus(note ? "Saved" : "Untouched");
+            }}
+          >
+            Discard draft
+          </button>
+        </div>
+      )}
       <input
         readOnly={summary}
         aria-label="Note title"
         placeholder="Note title"
+        maxLength={200}
         value={title}
         onChange={(e) => setTitle(e.target.value)}
       />
       <div className="row wrap">
-        <div className="tabs row">
+        <div className="tabs row" role="tablist" aria-label="Editor view mode">
           {(["split", "edit", "preview"] as const).map((m) => (
             <button
               type="button"
+              role="tab"
+              aria-selected={mode === m}
               key={m}
-              aria-pressed={mode === m}
               onClick={() => setMode(m)}
             >
               {m === "split" ? "Split" : m === "edit" ? "Write" : "Preview"}
             </button>
           ))}
         </div>
+        {mode !== "preview" && (
+          <div className="row !gap-0.5" role="toolbar" aria-label="Markdown formatting">
+            <Icon title="Heading" onClick={() => insertSnippet("## ", "", "Heading")}>
+              <Heading2 />
+            </Icon>
+            <Icon title="Bold" onClick={() => insertSnippet("**", "**", "bold")}>
+              <Bold />
+            </Icon>
+            <Icon title="Italic" onClick={() => insertSnippet("*", "*", "italic")}>
+              <Italic />
+            </Icon>
+            <Icon title="Bullet list" onClick={() => insertSnippet("- ", "", "Item")}>
+              <List />
+            </Icon>
+            <Icon title="Checklist" onClick={() => insertSnippet("- [ ] ", "", "Task")}>
+              <CheckSquare />
+            </Icon>
+            <Icon title="Code block" onClick={() => insertSnippet("```\n", "\n```", "code")}>
+              <Code />
+            </Icon>
+            <Icon title="Link" onClick={() => insertSnippet("[", "](https://)", "label")}>
+              <Link2 />
+            </Icon>
+          </div>
+        )}
         {position && mode !== "preview" && (
           <Button
             type="button"
             variant="secondary"
             onClick={() => {
-              const t = Math.floor(position()),
-                a = area.current;
-              if (!a) return;
-              const p = a.selectionStart,
-                s = "[" + time(t) + "](#t=" + t + ") ";
-              setBody(body.slice(0, p) + s + body.slice(a.selectionEnd));
-              requestAnimationFrame(() => {
-                a.focus();
-                a.setSelectionRange(p + s.length, p + s.length);
-              });
+              const t = Math.floor(position());
+              insertSnippet("[" + time(t) + "](#t=" + t + ") ");
             }}
           >
             <Clock3 />
@@ -272,17 +459,28 @@ export function Editor({
       <input
         aria-label="Tags"
         placeholder="Tags, separated by commas"
+        maxLength={255}
         value={tags}
         onChange={(e) => setTags(e.target.value)}
       />
-      <div className="row">
+      <div className="row wrap">
         <small className="grow" role="status">
           {status}
         </small>
+        {saveFailed && (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => void persist(true)}
+          >
+            <RefreshCw />
+            Retry save
+          </Button>
+        )}
         <Button
           disabled={!title.trim()}
           onClick={async () => {
-            if (await persist()) close();
+            if (await persist(true)) close();
           }}
         >
           Save note
@@ -425,9 +623,34 @@ export default function Notes({ lesson, position, seek }: Props) {
               onSelect: () => setCardNote(n),
             },
             {
+              label: "Duplicate note",
+              icon: <Copy />,
+              onSelect: async () => {
+                const dup = await save<Note>("notes", {
+                  title: `${n.title} (copy)`.slice(0, 200),
+                  body: n.body,
+                  tags: n.tags,
+                  lesson_id: n.lesson_id || null,
+                });
+                if (dup) toast.success("Note duplicated");
+              },
+            },
+            {
+              label: "Copy Markdown",
+              icon: <Copy />,
+              separatorBefore: true,
+              onSelect: async () => {
+                try {
+                  await navigator.clipboard.writeText(`# ${n.title}\n\n${n.body}`);
+                  toast.success("Copied Markdown to clipboard");
+                } catch {
+                  toast.error("Could not copy to clipboard");
+                }
+              },
+            },
+            {
               label: "Export Markdown",
               icon: <Download />,
-              separatorBefore: true,
               onSelect: () =>
                 download(n.title + ".md", "# " + n.title + "\n\n" + n.body),
             },

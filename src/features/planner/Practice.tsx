@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Trash2, Plus, CheckCircle2, XCircle, Code2, Pencil, RotateCcw } from "lucide-react";
+import { Trash2, Plus, CheckCircle2, XCircle, Code2, Pencil, RotateCcw, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
 import { Icon, Loading, Modal, values } from "../../components/ui/common";
 import ActionMenu from "../../components/ui/ActionMenu";
+import { validateMcqOptions } from "../../lib/validation";
 import { save, useData, remove } from "../../services/api";
 import { Render } from "../notes/Notes";
 import type { AttemptItem, Lesson, PracticeItem } from "../../types";
@@ -87,8 +88,348 @@ function CodingArea({ item }: { item: PracticeItem }) {
         >
           Submit snapshot
         </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(code);
+              toast.success("Code copied");
+            } catch {
+              toast.error("Could not copy code");
+            }
+          }}
+        >
+          <Copy />
+          Copy
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={busy || code === (item.starter_code || "")}
+          onClick={() => setCode(item.starter_code || "")}
+        >
+          <RotateCcw />
+          Reset
+        </Button>
       </div>
     </div>
+  );
+}
+
+function PracticeModal({
+  editing,
+  lesson,
+  close,
+}: {
+  editing: PracticeItem | null;
+  lesson?: Lesson;
+  close: () => void;
+}) {
+  const [kind, setKind] = useState(editing?.kind || "Coding exercise");
+  const [topic, setTopic] = useState(editing?.topic || "");
+  const [title, setTitle] = useState(editing?.title || "");
+  const [optionsRaw, setOptionsRaw] = useState((editing?.options || []).join("\n"));
+  const [correctAnswer, setCorrectAnswer] = useState(
+    editing?.kind === "True/False" ? "True" : "",
+  );
+  const [language, setLanguage] = useState(editing?.language || "python");
+  const [starterCode, setStarterCode] = useState(editing?.starter_code || "");
+  const [examples, setExamples] = useState(editing?.examples || "");
+  const [constraints, setConstraints] = useState(editing?.constraints || "");
+  const [checklistRaw, setChecklistRaw] = useState(
+    (editing?.checklist || []).map((s) => s.text).join("\n"),
+  );
+  const [explanation, setExplanation] = useState(editing?.explanation || "");
+  const [assignModule, setAssignModule] = useState(false);
+  const [touched, setTouched] = useState<{ title?: boolean; options?: boolean }>({});
+  const [busy, setBusy] = useState(false);
+
+  const titleError = !title.trim() ? "Prompt or question is required." : "";
+  const mcqCheck =
+    kind === "Multiple choice"
+      ? validateMcqOptions(optionsRaw)
+      : { options: [] as string[], error: null };
+  const effectiveCorrect =
+    kind === "Multiple choice"
+      ? mcqCheck.options.includes(correctAnswer)
+        ? correctAnswer
+        : mcqCheck.options[0] || ""
+      : correctAnswer;
+  const optionsChanged =
+    Boolean(editing) &&
+    kind === "Multiple choice" &&
+    optionsRaw.trim() !== (editing?.options || []).join("\n").trim();
+  const mcqAnswerError =
+    kind === "Multiple choice" &&
+    !mcqCheck.error &&
+    (!editing || optionsChanged) &&
+    !mcqCheck.options.includes(effectiveCorrect)
+      ? "Select a valid correct answer from the options above."
+      : "";
+
+  const isValid =
+    !titleError &&
+    !mcqCheck.error &&
+    !mcqAnswerError;
+
+  return (
+    <Modal
+      title={editing ? "Edit practice item" : "Add practice item"}
+      close={close}
+      wide
+      lockClose={busy}
+    >
+      <form
+        className="stack"
+        noValidate
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (busy) return;
+          setTouched({ title: true, options: true });
+          if (!isValid) {
+            e.currentTarget
+              .querySelector<HTMLElement>('[aria-invalid="true"]')
+              ?.focus();
+            return;
+          }
+          const options = kind === "True/False" ? ["True", "False"] : mcqCheck.options;
+          const existingChecklist = editing?.checklist || [];
+          const checklistLines = checklistRaw
+            .split("\n")
+            .map((s) => s.trim())
+            .filter(Boolean);
+          const checklist = checklistLines.map((text, idx) => {
+            const match = existingChecklist[idx];
+            return match && match.text === text
+              ? match
+              : { id: crypto.randomUUID(), text, done: false };
+          });
+          setBusy(true);
+          const payload = {
+            title: title.trim(),
+            kind,
+            topic: topic.trim(),
+            explanation: explanation.trim(),
+            options,
+            ...(kind === "Multiple choice"
+              ? !editing || optionsChanged || Boolean(correctAnswer)
+                ? { correct_answer: effectiveCorrect }
+                : {}
+              : kind === "True/False"
+                ? { correct_answer: correctAnswer || "True" }
+                : {}),
+            language: language.trim(),
+            starter_code: starterCode,
+            examples: examples.trim(),
+            constraints: constraints.trim(),
+            checklist,
+            ...(editing
+              ? {}
+              : {
+                  module_id: lesson?.module_id || null,
+                  lesson_id: lesson ? (assignModule ? null : lesson.id) : null,
+                }),
+          };
+          const ok = await save(
+            editing ? "practice/" + editing.id : "practice",
+            payload,
+            editing ? "PATCH" : "POST",
+          );
+          setBusy(false);
+          if (ok) {
+            toast.success(
+              editing ? "Practice item updated" : "Practice item created",
+            );
+            close();
+          }
+        }}
+      >
+        <div className="pair">
+          <label>
+            Type
+            <select
+              name="kind"
+              value={kind}
+              onChange={(e) => {
+                setKind(e.target.value);
+                if (e.target.value === "True/False") setCorrectAnswer("True");
+              }}
+            >
+              {PRACTICE_KINDS.map((k) => (
+                <option key={k}>{k}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Topic (for mastery tracking)
+            <input
+              name="topic"
+              value={topic}
+              onChange={(e) => setTopic(e.target.value)}
+              placeholder="e.g. AsyncIO, SQL Joins"
+            />
+          </label>
+        </div>
+        <label>
+          <span>Prompt or question <span aria-hidden="true" className="danger-text">*</span></span>
+          <textarea
+            name="title"
+            rows={2}
+            required
+            aria-invalid={Boolean(touched.title && titleError)}
+            onBlur={() => setTouched((t) => ({ ...t, title: true }))}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+          {touched.title && titleError && (
+            <small role="alert" className="danger-text">{titleError}</small>
+          )}
+        </label>
+
+        {kind === "Multiple choice" && (
+          <>
+            <label>
+              <span>Options (one distinct option per line) <span aria-hidden="true" className="danger-text">*</span></span>
+              <textarea
+                name="options_raw"
+                rows={4}
+                required
+                aria-invalid={Boolean(touched.options && mcqCheck.error)}
+                onBlur={() => setTouched((t) => ({ ...t, options: true }))}
+                value={optionsRaw}
+                onChange={(e) => setOptionsRaw(e.target.value)}
+                placeholder={"O(1)\nO(log n)\nO(n)\nO(n log n)"}
+              />
+              {touched.options && mcqCheck.error && (
+                <small role="alert" className="danger-text">{mcqCheck.error}</small>
+              )}
+            </label>
+            {mcqCheck.options.length >= 2 && (
+              <label>
+                Correct option {editing && !optionsChanged ? "(leave as-is or update)" : ""}
+                <select
+                  name="correct_answer"
+                  value={editing && !optionsChanged && !correctAnswer ? "__keep__" : effectiveCorrect}
+                  onChange={(e) =>
+                    setCorrectAnswer(e.target.value === "__keep__" ? "" : e.target.value)
+                  }
+                >
+                  {editing && !optionsChanged && (
+                    <option value="__keep__">Keep existing saved answer</option>
+                  )}
+                  {mcqCheck.options.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+                {mcqAnswerError && (
+                  <small role="alert" className="danger-text">{mcqAnswerError}</small>
+                )}
+              </label>
+            )}
+          </>
+        )}
+
+        {kind === "True/False" && (
+          <label>
+            Correct answer (stored privately in your account)
+            <select
+              name="correct_answer"
+              value={correctAnswer || "True"}
+              onChange={(e) => setCorrectAnswer(e.target.value)}
+            >
+              <option value="True">True</option>
+              <option value="False">False</option>
+            </select>
+          </label>
+        )}
+
+        {kind === "Coding exercise" && (
+          <>
+            <label>
+              Language
+              <input
+                name="language"
+                value={language}
+                onChange={(e) => setLanguage(e.target.value)}
+              />
+            </label>
+            <label>
+              Starter code
+              <textarea
+                name="starter_code"
+                rows={4}
+                value={starterCode}
+                onChange={(e) => setStarterCode(e.target.value)}
+                className="font-mono text-sm"
+                placeholder={"def solve(nums):\n    pass"}
+              />
+            </label>
+            <label>
+              Examples (Markdown)
+              <textarea
+                name="examples"
+                rows={2}
+                value={examples}
+                onChange={(e) => setExamples(e.target.value)}
+              />
+            </label>
+            <label>
+              Constraints
+              <input
+                name="constraints"
+                value={constraints}
+                onChange={(e) => setConstraints(e.target.value)}
+                placeholder="O(n) time, O(1) space"
+              />
+            </label>
+          </>
+        )}
+
+        {kind === "Project milestone" && (
+          <label>
+            Checklist steps (one per line)
+            <textarea
+              name="checklist_raw"
+              rows={4}
+              value={checklistRaw}
+              onChange={(e) => setChecklistRaw(e.target.value)}
+              placeholder={"Design database schema\nWrite API endpoints\nAdd pytest tests"}
+            />
+          </label>
+        )}
+
+        <label>
+          Explanation (shown after toggle)
+          <textarea
+            name="explanation"
+            rows={2}
+            value={explanation}
+            onChange={(e) => setExplanation(e.target.value)}
+          />
+        </label>
+        {lesson && !editing && (
+          <label className="row text-sm">
+            <input
+              name="scope"
+              type="checkbox"
+              checked={assignModule}
+              onChange={(e) => setAssignModule(e.target.checked)}
+            />
+            Assign to entire module
+          </label>
+        )}
+        <Button disabled={busy || !isValid}>
+          {busy
+            ? "Saving…"
+            : editing
+              ? "Save changes"
+              : "Save practice item"}
+        </Button>
+      </form>
+    </Modal>
   );
 }
 
@@ -97,9 +438,7 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
   const [editing, setEditing] = useState<PracticeItem | null>(null);
   const [filterKind, setFilterKind] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "open" | "done">("all");
-  const [createKind, setCreateKind] = useState("Coding exercise");
   const [submittingId, setSubmittingId] = useState<string | null>(null);
-  const [savingForm, setSavingForm] = useState(false);
 
   const { data, error } = useData<PracticeItem[]>("practice?limit=500");
   const attempts = useData<AttemptItem[]>("attempts?limit=500");
@@ -205,7 +544,6 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
                   <Icon
                     title="Edit practice"
                     onClick={() => {
-                      setCreateKind(t.kind);
                       setEditing(t);
                     }}
                   >
@@ -218,7 +556,6 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
                         label: "Edit item",
                         icon: <Pencil />,
                         onSelect: () => {
-                          setCreateKind(t.kind);
                           setEditing(t);
                         },
                       },
@@ -391,220 +728,14 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
       )}
 
       {(add || editing) && (
-        <Modal
-          title={editing ? "Edit practice item" : "Add practice item"}
+        <PracticeModal
+          editing={editing}
+          lesson={lesson}
           close={() => {
             setAdd(false);
             setEditing(null);
           }}
-          wide
-          lockClose={savingForm}
-        >
-          <form
-            className="stack"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (savingForm) return;
-              const d = values(e.currentTarget);
-              if (!d.title?.trim()) {
-                toast.error("Prompt or question cannot be empty.");
-                return;
-              }
-              const options =
-                d.kind === "True/False"
-                  ? ["True", "False"]
-                  : (d.options_raw || "")
-                      .split("\n")
-                      .map((s) => s.trim())
-                      .filter(Boolean);
-              const existingChecklist = editing?.checklist || [];
-              const checklistLines = (d.checklist_raw || "")
-                .split("\n")
-                .map((s) => s.trim())
-                .filter(Boolean);
-              const checklist = checklistLines.map((text, idx) => {
-                const match = existingChecklist[idx];
-                return match && match.text === text
-                  ? match
-                  : { id: crypto.randomUUID(), text, done: false };
-              });
-              setSavingForm(true);
-              const payload = {
-                title: d.title.trim(),
-                kind: d.kind,
-                topic: d.topic || "",
-                explanation: d.explanation || "",
-                options,
-                ...(editing && !d.correct_answer?.trim()
-                  ? {}
-                  : { correct_answer: d.correct_answer || "" }),
-                language: d.language || "",
-                starter_code: d.starter_code || "",
-                examples: d.examples || "",
-                constraints: d.constraints || "",
-                checklist,
-                ...(editing
-                  ? {}
-                  : {
-                      module_id: lesson?.module_id || null,
-                      lesson_id: lesson ? (d.scope ? null : lesson.id) : null,
-                    }),
-              };
-              const ok = await save(
-                editing ? "practice/" + editing.id : "practice",
-                payload,
-                editing ? "PATCH" : "POST",
-              );
-              setSavingForm(false);
-              if (ok) {
-                toast.success(
-                  editing ? "Practice item updated" : "Practice item created",
-                );
-                setAdd(false);
-                setEditing(null);
-              }
-            }}
-          >
-            <div className="pair">
-              <label>
-                Type
-                <select
-                  name="kind"
-                  value={createKind}
-                  onChange={(e) => setCreateKind(e.target.value)}
-                >
-                  {PRACTICE_KINDS.map((k) => (
-                    <option key={k}>{k}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Topic (for mastery tracking)
-                <input
-                  name="topic"
-                  defaultValue={editing?.topic || ""}
-                  placeholder="e.g. AsyncIO, SQL Joins"
-                />
-              </label>
-            </div>
-            <label>
-              Prompt or question
-              <textarea
-                name="title"
-                rows={2}
-                required
-                defaultValue={editing?.title || ""}
-              />
-            </label>
-
-            {createKind === "Multiple choice" && (
-              <>
-                <label>
-                  Options (one per line)
-                  <textarea
-                    name="options_raw"
-                    rows={4}
-                    required
-                    defaultValue={(editing?.options || []).join("\n")}
-                    placeholder={"O(1)\nO(log n)\nO(n)\nO(n log n)"}
-                  />
-                </label>
-                <label>
-                  Correct answer (exact match, leave blank to keep existing when editing)
-                  <input
-                    name="correct_answer"
-                    required={!editing}
-                    placeholder="O(log n)"
-                  />
-                </label>
-              </>
-            )}
-
-            {createKind === "True/False" && (
-              <label>
-                Correct answer (stored privately in your account)
-                <select name="correct_answer" defaultValue="True">
-                  <option value="True">True</option>
-                  <option value="False">False</option>
-                </select>
-              </label>
-            )}
-
-            {createKind === "Coding exercise" && (
-              <>
-                <label>
-                  Language
-                  <input
-                    name="language"
-                    defaultValue={editing?.language || "python"}
-                  />
-                </label>
-                <label>
-                  Starter code
-                  <textarea
-                    name="starter_code"
-                    rows={4}
-                    defaultValue={editing?.starter_code || ""}
-                    className="font-mono text-sm"
-                    placeholder="def solve(nums):\n    pass"
-                  />
-                </label>
-                <label>
-                  Examples (Markdown)
-                  <textarea
-                    name="examples"
-                    rows={2}
-                    defaultValue={editing?.examples || ""}
-                  />
-                </label>
-                <label>
-                  Constraints
-                  <input
-                    name="constraints"
-                    defaultValue={editing?.constraints || ""}
-                    placeholder="O(n) time, O(1) space"
-                  />
-                </label>
-              </>
-            )}
-
-            {createKind === "Project milestone" && (
-              <label>
-                Checklist steps (one per line)
-                <textarea
-                  name="checklist_raw"
-                  rows={4}
-                  defaultValue={(editing?.checklist || [])
-                    .map((s) => s.text)
-                    .join("\n")}
-                  placeholder={"Design database schema\nWrite API endpoints\nAdd pytest tests"}
-                />
-              </label>
-            )}
-
-            <label>
-              Explanation (shown after toggle)
-              <textarea
-                name="explanation"
-                rows={2}
-                defaultValue={editing?.explanation || ""}
-              />
-            </label>
-            {lesson && !editing && (
-              <label className="row text-sm">
-                <input name="scope" type="checkbox" />
-                Assign to entire module
-              </label>
-            )}
-            <Button disabled={savingForm}>
-              {savingForm
-                ? "Saving…"
-                : editing
-                  ? "Save changes"
-                  : "Save practice item"}
-            </Button>
-          </form>
-        </Modal>
+        />
       )}
     </div>
   );

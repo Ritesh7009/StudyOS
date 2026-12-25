@@ -218,24 +218,100 @@
   background: var(--accent-soft);
 }
 
-/* Activity Heatmap */
-.heat-wrap {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 4px;
-  max-width: 560px;
+/* Compact Consistency Heatmap */
+.heatmap-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  max-width: 100%;
+  overflow: hidden;
 }
 
-.heat-col {
-  display: grid;
-  grid-template-rows: repeat(7, 1fr);
+.heatmap-scroll {
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.heatmap-grid {
+  display: inline-flex;
+  flex-direction: column;
   gap: 4px;
+}
+
+.heatmap-months {
+  display: grid;
+  grid-template-columns: 20px repeat(var(--heat-weeks, 13), 14px);
+  gap: 3px;
+  align-items: end;
+  min-height: 14px;
+}
+
+.heatmap-weekday-spacer {
+  display: block;
+}
+
+.heatmap-month-label {
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.heatmap-body {
+  display: flex;
+  gap: 3px;
+  align-items: flex-start;
+}
+
+.heatmap-weekdays {
+  display: grid;
+  grid-template-rows: repeat(7, 14px);
+  gap: 3px;
+  width: 20px;
+  flex: none;
+}
+
+.heatmap-weekday-label {
+  font-size: 10px;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  line-height: 1;
+}
+
+.heatmap-cols {
+  display: flex;
+  gap: 3px;
+}
+
+.heatmap-col {
+  display: grid;
+  grid-template-rows: repeat(7, 14px);
+  gap: 3px;
 }
 
 .heat-cell {
-  aspect-ratio: 1;
+  width: 14px;
+  height: 14px;
   border-radius: 3px;
   background: var(--line);
+  display: block;
+}
+
+.heat-cell.is-future {
+  background: transparent;
+}
+
+.heatmap-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
 }
 
 .heat-legend {
@@ -244,13 +320,22 @@
   gap: 4px;
   font-size: 11px;
   color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
-.heat-legend span {
+.heat-legend-text {
+  white-space: nowrap;
+  line-height: 1;
+  padding: 0 2px;
+}
+
+.heat-legend-swatch {
   width: 11px;
   height: 11px;
   border-radius: 2px;
   display: inline-block;
+  flex: none;
 }
 
 /* Revision Stage */

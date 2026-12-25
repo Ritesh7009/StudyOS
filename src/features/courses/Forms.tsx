@@ -5,6 +5,7 @@ import { Modal, values } from "../../components/ui/common";
 import { Button } from "../../components/ui/button";
 import { close, useDialog } from "../../stores/dialog";
 import { confirmDialog } from "../../stores/confirm";
+import { validateSafeUrl } from "../../lib/validation";
 import { save, remove, download, api } from "../../services/api";
 import { confirmDeleteCourse } from "../../services/actions";
 import type { Course } from "../../types";
@@ -28,8 +29,11 @@ export const kinds = [
 export function CourseForm() {
   const { course: c } = useDialog((s) => s.ctx),
     nav = useNavigate(),
-    [busy, set] = useState(false);
+    [busy, set] = useState(false),
+    [title, setTitle] = useState(c?.title || ""),
+    [touched, setTouched] = useState(false);
   const path = "courses/" + c?.id;
+  const titleError = !title.trim() ? "Course title is required." : "";
   function go(out?: Course) {
     if (out) {
       close();
@@ -40,20 +44,22 @@ export function CourseForm() {
     <Modal title={c ? "Course settings" : "Create course"} close={close}>
       <form
         className="stack"
+        noValidate
         onSubmit={async (e) => {
           e.preventDefault();
           if (busy) return;
-          const d = values(e.currentTarget);
-          if (!d.title?.trim()) {
-            toast.error("Course title cannot be empty.");
+          setTouched(true);
+          if (titleError) {
+            e.currentTarget.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
             return;
           }
+          const d = values(e.currentTarget);
           set(true);
           const out = await save<Course>(
             c ? path : "courses",
             {
               ...d,
-              title: d.title.trim(),
+              title: title.trim(),
               deadline: d.deadline || null,
               archived: d.archived === "on",
             },
@@ -65,13 +71,20 @@ export function CourseForm() {
         }}
       >
         <label>
-          Course title
+          <span>Course title <span aria-hidden="true" className="danger-text">*</span></span>
           <input
             name="title"
-            defaultValue={c?.title}
+            value={title}
+            maxLength={200}
+            aria-invalid={Boolean(touched && titleError)}
+            onBlur={() => setTouched(true)}
+            onChange={(e) => setTitle(e.target.value)}
             required
             placeholder="e.g. Python Fundamentals"
           />
+          {touched && titleError && (
+            <small role="alert" className="danger-text">{titleError}</small>
+          )}
         </label>
         <label>
           Description
@@ -134,7 +147,9 @@ export function CourseForm() {
             Archived
           </label>
         )}
-        <Button disabled={busy}>{c ? "Save changes" : "Create course"}</Button>
+        <Button disabled={busy || Boolean(titleError)}>
+          {busy ? "Saving…" : c ? "Save changes" : "Create course"}
+        </Button>
       </form>
       {c && (
         <div className="row wrap">
@@ -207,18 +222,23 @@ export function CourseForm() {
 export function ModuleForm() {
   const { course: c, module: m } = useDialog((s) => s.ctx);
   const [busy, setBusy] = useState(false);
+  const [title, setTitle] = useState(m?.title || "");
+  const [touched, setTouched] = useState(false);
+  const titleError = !title.trim() ? "Module title is required." : "";
   return (
     <Modal title={m ? "Edit module" : "New module"} close={close} lockClose={busy}>
       <form
         className="stack"
+        noValidate
         onSubmit={async (e) => {
           e.preventDefault();
           if (busy) return;
-          const d = values(e.currentTarget);
-          if (!d.title?.trim()) {
-            toast.error("Module title cannot be empty.");
+          setTouched(true);
+          if (titleError) {
+            e.currentTarget.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
             return;
           }
+          const d = values(e.currentTarget);
           setBusy(true);
           const endpoint = m
             ? c
@@ -228,7 +248,7 @@ export function ModuleForm() {
           const ok = await save(
             endpoint,
             {
-              title: d.title.trim(),
+              title: title.trim(),
               description: (d.description || "").trim().slice(0, 2000),
             },
             m ? "PATCH" : "POST",
@@ -241,8 +261,19 @@ export function ModuleForm() {
         }}
       >
         <label>
-          Module title
-          <input required name="title" defaultValue={m?.title} maxLength={200} />
+          <span>Module title <span aria-hidden="true" className="danger-text">*</span></span>
+          <input
+            required
+            name="title"
+            value={title}
+            maxLength={200}
+            aria-invalid={Boolean(touched && titleError)}
+            onBlur={() => setTouched(true)}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+          {touched && titleError && (
+            <small role="alert" className="danger-text">{titleError}</small>
+          )}
         </label>
         <label>
           Description (optional)
@@ -254,7 +285,9 @@ export function ModuleForm() {
             placeholder="Outline what learners will cover in this module."
           />
         </label>
-        <Button disabled={busy}>{busy ? "Saving…" : "Save module"}</Button>
+        <Button disabled={busy || Boolean(titleError)}>
+          {busy ? "Saving…" : "Save module"}
+        </Button>
       </form>
     </Modal>
   );
@@ -263,6 +296,9 @@ export function ModuleForm() {
 export function LessonForm() {
   const { module: m, lesson: l, kind } = useDialog((s) => s.ctx),
     [type, set] = useState(l?.kind || kind || "Text"),
+    [title, setTitle] = useState(l?.title || ""),
+    [url, setUrl] = useState(l?.url || ""),
+    [touched, setTouched] = useState<{ title?: boolean; url?: boolean }>({}),
     [busy, setBusy] = useState(false);
   const urlOptional = [
     "Text",
@@ -271,24 +307,31 @@ export function LessonForm() {
     "Quiz",
     "Project milestone",
   ].includes(type);
+  const titleError = !title.trim() ? "Lesson title is required." : "";
+  const urlCheck = validateSafeUrl(url, !urlOptional);
+  const urlError = !urlCheck.ok ? urlCheck.error : "";
+  const isValid = !titleError && urlCheck.ok;
   return (
     <Modal title={l ? "Lesson properties" : "New lesson"} close={close} lockClose={busy}>
       <form
         className="stack"
+        noValidate
         onSubmit={async (e) => {
           e.preventDefault();
           if (busy) return;
-          const d = values(e.currentTarget);
-          if (!d.title?.trim()) {
-            toast.error("Lesson title cannot be empty.");
+          setTouched({ title: true, url: true });
+          if (!isValid || !urlCheck.ok) {
+            e.currentTarget.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
             return;
           }
+          const d = values(e.currentTarget);
           setBusy(true);
           const ok = await save(
             l ? "lessons/" + l.id : "modules/" + m!.id + "/lessons",
             {
               ...d,
-              title: d.title.trim(),
+              title: title.trim(),
+              url: urlCheck.value,
               required: !!d.required,
               creator: d.creator || "",
               duration: Math.max(0, Number(d.duration || 0)),
@@ -314,14 +357,37 @@ export function LessonForm() {
           </select>
         </label>
         <label>
-          Lesson title
-          <input name="title" required defaultValue={l?.title} />
+          <span>Lesson title <span aria-hidden="true" className="danger-text">*</span></span>
+          <input
+            name="title"
+            required
+            maxLength={200}
+            value={title}
+            aria-invalid={Boolean(touched.title && titleError)}
+            onBlur={() => setTouched((t) => ({ ...t, title: true }))}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+          {touched.title && titleError && (
+            <small role="alert" className="danger-text">{titleError}</small>
+          )}
         </label>
         {l?.original && <small>Original YouTube title · {l.original}</small>}
         {!urlOptional && (
           <label>
-            Source URL
-            <input type="url" required name="url" defaultValue={l?.url} />
+            <span>Source URL <span aria-hidden="true" className="danger-text">*</span></span>
+            <input
+              type="url"
+              required
+              name="url"
+              value={url}
+              aria-invalid={Boolean(touched.url && urlError)}
+              onBlur={() => setTouched((t) => ({ ...t, url: true }))}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="https://..."
+            />
+            {touched.url && urlError && (
+              <small role="alert" className="danger-text">{urlError}</small>
+            )}
           </label>
         )}
         {type === "PDF" && (
@@ -387,7 +453,7 @@ export function LessonForm() {
           Required for completion
         </label>
         <div className="row wrap">
-          <Button className="grow" disabled={busy}>
+          <Button className="grow" disabled={busy || !isValid}>
             {busy ? "Saving…" : "Save lesson"}
           </Button>
           {l && (

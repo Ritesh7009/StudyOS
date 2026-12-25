@@ -12,11 +12,13 @@ import {
   FolderMinus,
   LayoutGrid,
   List,
+  Copy,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useData, save, remove, qc, download } from "../../services/api";
 import { manageResourceCollection } from "../../services/firestoreApi";
 import { confirmDialog } from "../../stores/confirm";
+import { validateSafeUrl } from "../../lib/validation";
 import { Button } from "../../components/ui/button";
 import { Icon, Loading, Modal, values } from "../../components/ui/common";
 import ActionMenu from "../../components/ui/ActionMenu";
@@ -90,6 +92,183 @@ function safeHost(raw: string): string {
   } catch {
     return "link";
   }
+}
+
+function ResourceModal({
+  edit,
+  lesson,
+  existing,
+  collections,
+  close,
+}: {
+  edit: Resource | null;
+  lesson?: string;
+  existing: Resource[];
+  collections: string[];
+  close: () => void;
+}) {
+  const [title, setTitle] = useState(edit?.title || "");
+  const [url, setUrl] = useState(edit?.url || "");
+  const [description, setDescription] = useState(edit?.description || "");
+  const [collection, setCollection] = useState(edit?.collection || "");
+  const [tags, setTags] = useState(edit?.tags || "");
+  const [kind, setKind] = useState(edit?.kind || RESOURCE_KINDS[0]);
+  const [favorite, setFavorite] = useState(Boolean(edit?.favorite));
+  const [touched, setTouched] = useState<{ title?: boolean; url?: boolean }>({});
+  const [busy, setBusy] = useState(false);
+
+  const titleError = !title.trim() ? "Resource title is required." : title.trim().length > 200 ? "Maximum 200 characters." : "";
+  const urlCheck = validateSafeUrl(url, true);
+  const urlError = !urlCheck.ok ? urlCheck.error : "";
+  const isValid = !titleError && urlCheck.ok;
+
+  const normalizedUrl = urlCheck.ok ? urlCheck.value.replace(/\/+$/, "").toLowerCase() : "";
+  const duplicate =
+    normalizedUrl &&
+    existing.find(
+      (r) =>
+        r.id !== edit?.id &&
+        r.url.trim().replace(/\/+$/, "").toLowerCase() === normalizedUrl,
+    );
+
+  return (
+    <Modal title={edit ? "Edit resource" : "Add resource"} close={close} lockClose={busy}>
+      <form
+        className="stack"
+        noValidate
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (busy) return;
+          setTouched({ title: true, url: true });
+          if (!isValid || !urlCheck.ok) {
+            const first = e.currentTarget.querySelector<HTMLElement>('[aria-invalid="true"]');
+            first?.focus();
+            return;
+          }
+          setBusy(true);
+          const ok = await save(
+            edit ? "resources/" + edit.id : "resources",
+            {
+              title: title.trim(),
+              url: urlCheck.value,
+              description: description.trim().slice(0, 2000),
+              collection: collection.trim().slice(0, 120),
+              tags: tags.trim().slice(0, 255),
+              kind,
+              favorite,
+              lessons: edit?.lessons || (lesson ? [lesson] : []),
+            },
+            edit ? "PATCH" : "POST",
+          );
+          setBusy(false);
+          if (ok) close();
+        }}
+      >
+        <label>
+          <span>Title <span aria-hidden="true" className="danger-text">*</span></span>
+          <input
+            name="title"
+            required
+            maxLength={200}
+            value={title}
+            aria-invalid={Boolean(touched.title && titleError)}
+            onBlur={() => setTouched((t) => ({ ...t, title: true }))}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="e.g. MDN Web Docs — Fetch API"
+          />
+          {touched.title && titleError && (
+            <small role="alert" className="danger-text">{titleError}</small>
+          )}
+        </label>
+
+        <label>
+          <span>URL <span aria-hidden="true" className="danger-text">*</span></span>
+          <input
+            name="url"
+            type="url"
+            required
+            value={url}
+            aria-invalid={Boolean(touched.url && urlError)}
+            onBlur={() => setTouched((t) => ({ ...t, url: true }))}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://example.com/resource"
+          />
+          {touched.url && urlError && (
+            <small role="alert" className="danger-text">{urlError}</small>
+          )}
+          {!urlError && duplicate && (
+            <small className="amber">
+              Already saved as “{duplicate.title}”. You can still save if intentional.
+            </small>
+          )}
+        </label>
+
+        <label>
+          Description
+          <textarea
+            name="description"
+            rows={3}
+            maxLength={2000}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Why is this resource useful? Key chapters or notes."
+          />
+        </label>
+
+        <div className="pair">
+          <label>
+            Collection
+            <input
+              name="collection"
+              list="currio-resource-collections"
+              maxLength={120}
+              value={collection}
+              onChange={(e) => setCollection(e.target.value)}
+              placeholder="e.g. Backend Docs"
+            />
+            <datalist id="currio-resource-collections">
+              {collections.map((c) => (
+                <option key={c} value={c} />
+              ))}
+            </datalist>
+          </label>
+          <label>
+            Tags
+            <input
+              name="tags"
+              maxLength={255}
+              value={tags}
+              onChange={(e) => setTags(e.target.value)}
+              placeholder="http, docs, reference"
+            />
+          </label>
+        </div>
+
+        <label>
+          Type
+          <select name="kind" value={kind} onChange={(e) => setKind(e.target.value)}>
+            {RESOURCE_KINDS.map((t) => (
+              <option key={t}>{t}</option>
+            ))}
+          </select>
+        </label>
+
+        <label className="row">
+          <input
+            type="checkbox"
+            name="favorite"
+            checked={favorite}
+            onChange={(e) => setFavorite(e.target.checked)}
+          />
+          Mark as favorite
+        </label>
+
+        <Button disabled={busy || !isValid}>
+          {busy ? "Saving…" : "Save resource"}
+        </Button>
+      </form>
+    </Modal>
+  );
 }
 
 export default function Resources({ lesson }: { lesson?: string }) {
@@ -411,6 +590,20 @@ export default function Resources({ lesson }: { lesson?: string }) {
                         },
                       },
                       {
+                        label: "Copy link",
+                        icon: <Copy />,
+                        disabled: !href,
+                        onSelect: async () => {
+                          if (!href) return;
+                          try {
+                            await navigator.clipboard.writeText(href);
+                            toast.success("Link copied to clipboard");
+                          } catch {
+                            toast.error("Could not copy link");
+                          }
+                        },
+                      },
+                      {
                         label: "Edit resource",
                         icon: <Pencil />,
                         onSelect: () => set(r),
@@ -476,66 +669,15 @@ export default function Resources({ lesson }: { lesson?: string }) {
         </Modal>
       )}
       {edit !== undefined && (
-        <Modal
-          title={edit ? "Edit resource" : "Add resource"}
+        <ResourceModal
+          edit={edit}
+          lesson={lesson}
+          existing={data || []}
+          collections={[
+            ...new Set((data || []).map((r) => r.collection).filter(Boolean)),
+          ]}
           close={() => set(undefined)}
-        >
-          <form
-            className="stack"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const d = values(e.currentTarget);
-              if (!d.title?.trim()) {
-                toast.error("Resource title cannot be empty.");
-                return;
-              }
-              if (
-                await save(
-                  edit ? "resources/" + edit.id : "resources",
-                  {
-                    ...d,
-                    title: d.title.trim(),
-                    favorite: d.favorite === "on",
-                    lessons: edit?.lessons || (lesson ? [lesson] : []),
-                  },
-                  edit ? "PATCH" : "POST",
-                )
-              )
-                set(undefined);
-            }}
-          >
-            {(
-              ["title", "url", "description", "collection", "tags"] as const
-            ).map((k) => (
-              <label className="capitalize" key={k}>
-                {k}
-                <input
-                  name={k}
-                  type={k === "url" ? "url" : "text"}
-                  required={["title", "url"].includes(k)}
-                  defaultValue={edit?.[k]}
-                />
-              </label>
-            ))}
-            <label>
-              Type
-              <select name="kind" defaultValue={edit?.kind}>
-                {RESOURCE_KINDS.map((t) => (
-                  <option key={t}>{t}</option>
-                ))}
-              </select>
-            </label>
-            <label className="row">
-              <input
-                type="checkbox"
-                name="favorite"
-                defaultChecked={edit?.favorite}
-              />
-              Mark as favorite
-            </label>
-            <Button>Save resource</Button>
-          </form>
-        </Modal>
+        />
       )}
     </div>
   );

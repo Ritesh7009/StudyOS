@@ -9,6 +9,27 @@ import ActionMenu from "../../components/ui/ActionMenu";
 import { Meter } from "../courses/List";
 import type { Summary, Path, PathEntryMeta, MilestoneItem } from "../../types";
 
+function hasPrerequisiteCycle(entries: PathEntryMeta[] | undefined): boolean {
+  if (!entries?.length) return false;
+  const map = new Map(entries.map((e) => [e.course_id, e.prerequisites || []]));
+  const state = new Map<string, 1 | 2>(); // 1 visiting, 2 visited
+  const dfs = (id: string): boolean => {
+    const s = state.get(id);
+    if (s === 1) return true;
+    if (s === 2) return false;
+    state.set(id, 1);
+    for (const pre of map.get(id) || []) {
+      if (map.has(pre) && dfs(pre)) return true;
+    }
+    state.set(id, 2);
+    return false;
+  };
+  for (const id of map.keys()) {
+    if (dfs(id)) return true;
+  }
+  return false;
+}
+
 export function PathForm({ path, close }: { path?: Path; close: () => void }) {
   const initialEntries: PathEntryMeta[] =
     path?.entries && path.entries.length
@@ -370,6 +391,7 @@ export default function Paths() {
           const missingCount = courses.data
             ? p.courses.filter((id) => !courses.data?.some((c) => c.id === id)).length
             : 0;
+          const hasCycle = hasPrerequisiteCycle(p.entries);
           const entryMap = new Map(
             (p.entries || []).map((e) => [e.course_id, e]),
           );
@@ -448,6 +470,12 @@ export default function Paths() {
               <Meter done={sum("done")} total={sum("total")} />
               {p.prerequisites && (
                 <small>Prerequisites · {p.prerequisites}</small>
+              )}
+              {hasCycle && (
+                <div className="card text-xs text-[var(--amber)]" role="alert">
+                  Circular prerequisite detected in this path. Open Edit path to
+                  remove the cycle so the recommended study order is valid.
+                </div>
               )}
 
               {map ? (

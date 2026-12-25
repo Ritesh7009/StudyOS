@@ -9,8 +9,11 @@ import {
   Layers,
   Code2,
   ExternalLink,
+  CheckCircle2,
+  Circle,
+  X,
 } from "lucide-react";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useAuth, useData } from "../../services/api";
 import { open } from "../../stores/dialog";
 import { Button } from "../../components/ui/button";
@@ -46,6 +49,14 @@ export default function Home() {
   const prefs = useData<Prefs>("preferences");
   const analytics = useData<AnalyticsData>("analytics");
   const paths = useData<Path[]>("paths");
+  const dismissKey = `currio:onboarding-dismissed:${user.id}`;
+  const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(dismissKey) === "1";
+    } catch {
+      return false;
+    }
+  });
 
   if (!data) return <Loading error={error} />;
 
@@ -59,12 +70,69 @@ export default function Home() {
   const pathTotal = pathCourses.reduce((n, x) => n + x.total, 0);
   const activeCoursePct = c ? Math.round((100 * c.done) / (c.total || 1)) : 0;
 
+  const totalCourses = allCourses.data?.length || 0;
+  const totalLessons = (allCourses.data || []).reduce((n, x) => n + (x.count || 0), 0);
+  const hasGoal = Boolean(prefs.data?.daily && prefs.data.daily > 0 && prefs.data.days?.length > 0);
+  const hasTask = (tasks.data?.length || 0) > 0;
+  const hasStartedLearning = Boolean(
+    allCourses.data?.some((x) => x.accessed || x.done > 0) ||
+      (analytics.data?.weekly_seconds || 0) > 0,
+  );
+  const checklist = [
+    {
+      id: "course",
+      label: "Create a course or import a playlist",
+      done: totalCourses > 0,
+      action: () => open("course"),
+      actionLabel: "Create",
+    },
+    {
+      id: "lesson",
+      label: "Add or import at least one lesson",
+      done: totalLessons > 0,
+      to: c ? `/courses/${c.id}/build` : "/courses",
+      actionLabel: "Add",
+    },
+    {
+      id: "goal",
+      label: "Confirm your daily study goal",
+      done: hasGoal,
+      to: "/settings",
+      actionLabel: "Settings",
+    },
+    {
+      id: "task",
+      label: "Schedule a study task",
+      done: hasTask,
+      to: "/planner",
+      actionLabel: "Planner",
+    },
+    {
+      id: "learn",
+      label: "Start your first learning session",
+      done: hasStartedLearning,
+      to: c && c.count > 0 ? `/courses/${c.id}/learn/current` : "/courses",
+      actionLabel: "Start",
+    },
+  ];
+  const doneSteps = checklist.filter((item) => item.done).length;
+  const showChecklist = !onboardingDismissed && doneSteps < checklist.length;
+
+  function dismissOnboarding() {
+    setOnboardingDismissed(true);
+    try {
+      localStorage.setItem(dismissKey, "1");
+    } catch {
+      // ignore storage errors
+    }
+  }
+
   return (
     <>
       <div className="row wrap">
         <div className="grow">
           <small className="block mb-0.5">
-            {new Date().toLocaleDateString("en", {
+            {new Date().toLocaleDateString(undefined, {
               weekday: "long",
               month: "long",
               day: "numeric",
@@ -169,6 +237,65 @@ export default function Home() {
               </>
             )}
           </div>
+
+          {showChecklist && (
+            <section className="card stack" aria-label="Getting started checklist">
+              <div className="row wrap">
+                <div className="grow min-w-0">
+                  <h3>Getting started</h3>
+                  <small className="tabular">
+                    {doneSteps} of {checklist.length} completed · you can restore this in Settings
+                  </small>
+                </div>
+                <Button
+                  variant="ghost"
+                  className="icon"
+                  title="Dismiss checklist"
+                  aria-label="Dismiss getting started checklist"
+                  onClick={dismissOnboarding}
+                >
+                  <X />
+                </Button>
+              </div>
+              <progress
+                value={doneSteps}
+                max={checklist.length}
+                aria-label="Getting started progress"
+              />
+              <div>
+                {checklist.map((item) => (
+                  <div className="line row wrap" key={item.id}>
+                    {item.done ? (
+                      <CheckCircle2 className="w-4 h-4 shrink-0 text-[var(--accent)]" />
+                    ) : (
+                      <Circle className="w-4 h-4 shrink-0 muted" />
+                    )}
+                    <span
+                      className={
+                        "grow text-sm " + (item.done ? "line-through muted" : "")
+                      }
+                    >
+                      {item.label}
+                    </span>
+                    {!item.done &&
+                      (item.to ? (
+                        <Link className="link text-xs" to={item.to}>
+                          {item.actionLabel}
+                        </Link>
+                      ) : (
+                        <button
+                          type="button"
+                          className="link text-xs"
+                          onClick={item.action}
+                        >
+                          {item.actionLabel}
+                        </button>
+                      ))}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
           {activePath && (
             <section className="card stack">

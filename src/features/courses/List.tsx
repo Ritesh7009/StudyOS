@@ -200,6 +200,21 @@ export function Courses({
 
 const VIEW_KEY = "currio:courses-view";
 
+const STATUS_OPTIONS = [
+  { value: "", label: "All active" },
+  { value: "new", label: "Not started" },
+  { value: "started", label: "In progress" },
+  { value: "completed", label: "Completed" },
+  { value: "archived", label: "Archived" },
+] as const;
+
+const SORT_OPTIONS = [
+  { value: "recent", label: "Recently accessed" },
+  { value: "name", label: "Name (A–Z)" },
+  { value: "date", label: "Recently created" },
+  { value: "progress", label: "Completion progress" },
+] as const;
+
 export default function List() {
   const userId = useAuth((s) => s.user?.id || "anon");
   const filterKey = `studyos:courses-filters:${userId}`;
@@ -247,6 +262,15 @@ export default function List() {
     } catch {
       // ignore storage errors
     }
+  }
+
+  const hasFilters = Boolean(q.trim() || category.trim() || difficulty || status);
+  function clearFilters() {
+    set("");
+    cat("");
+    level("");
+    filter("");
+    go(0);
   }
 
   const { data, error } = useData<Summary[]>(
@@ -326,9 +350,10 @@ export default function List() {
             value={status}
             onChange={(e) => filter(e.target.value)}
           >
-            <option value="">All active</option>
-            {["new", "started", "completed", "archived"].map((v) => (
-              <option key={v}>{v}</option>
+            {STATUS_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
             ))}
           </select>
           <select
@@ -338,7 +363,9 @@ export default function List() {
           >
             <option value="">All levels</option>
             {levels.map((v) => (
-              <option key={v}>{v}</option>
+              <option key={v} value={v}>
+                {v}
+              </option>
             ))}
           </select>
           <select
@@ -346,10 +373,17 @@ export default function List() {
             value={sort}
             onChange={(e) => by(e.target.value)}
           >
-            {["recent", "name", "date", "progress"].map((v) => (
-              <option key={v}>{v}</option>
+            {SORT_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
             ))}
           </select>
+          {hasFilters && (
+            <Button variant="ghost" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          )}
         </div>
 
         <div
@@ -382,12 +416,18 @@ export default function List() {
         <Courses items={data} view={view} />
       ) : (
         <div className="card stack">
-          <h2>No matching courses</h2>
+          <h2>{hasFilters ? "No matching courses" : "No courses yet"}</h2>
           <p className="text-sm">
-            Create a course from scratch, import a YouTube playlist, or adjust
-            your filters.
+            {hasFilters
+              ? "No courses match your current search or filters. Clear them to see your full library."
+              : "Create a course from scratch, import a YouTube playlist, or import a JSON backup."}
           </p>
           <div className="row wrap">
+            {hasFilters && (
+              <Button variant="secondary" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            )}
             <Button onClick={() => open("playlist")}>
               <ListVideo />
               Import playlist

@@ -26,6 +26,7 @@ import { auth } from "../../lib/firebase";
 import { Icon, Logo, Theme } from "../ui/common";
 import { Button } from "../ui/button";
 import { accept, save, useAuth, useData } from "../../services/api";
+import { formatShortcutHint } from "../../lib/validation";
 import type { Summary } from "../../types";
 
 export const navGroups = [
@@ -82,7 +83,8 @@ export default function Shell({
   const user = useAuth((s) => s.user)!;
   const loc = useLocation();
   const recent = useData<Summary[]>("courses?limit=1");
-  const lastCourse = recent.data?.find((c) => c.accessed);
+  const lastCourse = recent.data?.find((c) => c.accessed && c.count > 0);
+  const shortcutHint = formatShortcutHint();
 
   useEffect(() => {
     menu(false);
@@ -184,14 +186,14 @@ export default function Shell({
         <Button
           variant="secondary"
           className="sidebar-search"
-          title="Search workspace (⌘K)"
+          title={`Search workspace (${shortcutHint})`}
           aria-label="Search workspace"
           onClick={() => command("search")}
         >
           <Search />
           <span className="search-label">Search</span>
           <span className="grow search-label" />
-          <kbd>⌘K</kbd>
+          <kbd>{shortcutHint}</kbd>
         </Button>
 
         <nav>

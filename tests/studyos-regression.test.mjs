@@ -281,3 +281,115 @@ test("module descriptions are edited, displayed, duplicated, and exported", () =
   assert.match(api, /const modDesc = clampStr\(m\.description, 2000\)/);
   assert.match(api, /const modDesc = clampStr\(modSnap\.description, 2000\)/);
 });
+
+// 18. ConsistencyHeatmap legend text and swatches are separated to prevent wrapping
+test("ConsistencyHeatmap separates legend text from swatch elements and CSS keeps Less/More nowrap", () => {
+  const hm = read("src/components/ui/ConsistencyHeatmap.tsx");
+  assert.match(hm, /className="heat-legend-text">Less<\/span>/);
+  assert.match(hm, /className="heat-legend-text">More<\/span>/);
+  assert.match(hm, /className="heat-legend-swatch"/);
+
+  const analytics = read("src/features/analytics/Analytics.tsx");
+  assert.match(analytics, /<ConsistencyHeatmap\b/);
+
+  const css = read("src/styles/dashboard.css");
+  assert.match(css, /\.heat-legend-text[\s\S]*?white-space:\s*nowrap/);
+  assert.doesNotMatch(css, /\.heat-legend\s+span\s*\{[^}]*width:\s*11px/);
+});
+
+// 19. Curriculum sidebar durations never wrap vertically and active lesson scrolls into view
+test("Learn sidebar uses non-wrapping duration badges, 2-line title clamp, and resizable outline", () => {
+  const learn = read("src/components/player/Learn.tsx");
+  assert.match(learn, /currio:outline-w/);
+  assert.match(learn, /activeLessonRef/);
+  assert.match(learn, /lesson-nav-dur/);
+  assert.match(learn, /lesson-nav-title/);
+  assert.match(learn, /aria-current=/);
+
+  const css = read("src/styles/study.css");
+  assert.match(css, /\.lesson-nav-dur[\s\S]*?white-space:\s*nowrap/);
+  assert.match(css, /\.lesson-nav-title[\s\S]*?-webkit-line-clamp:\s*2/);
+});
+
+// 20. Note editor drafts are cleared on sign-out and untouched editors never warn on close
+test("Note editor uses user-scoped local drafts cleared on sign-out and tracks Untouched state", () => {
+  const api = read("src/services/api.ts");
+  assert.match(api, /currio:note-draft:/);
+  const notes = read("src/features/notes/Notes.tsx");
+  assert.match(notes, /currio:note-draft:/);
+  assert.match(notes, /isBlankNew/);
+  assert.match(notes, /"Untouched"/);
+  assert.match(notes, /"Offline draft"/);
+  assert.match(notes, /"Conflict detected"/);
+  assert.match(notes, /saveSeq/);
+  assert.match(notes, /role="tablist"/);
+  assert.doesNotMatch(notes, /role="tab"[\s\S]{0,120}aria-pressed=/);
+});
+
+// 21. Shared validation rejects unsafe URL protocols and enforces distinct MCQ options
+test("src/lib/validation.ts rejects javascript:/data:/vbscript:/file: URLs and duplicate MCQ options", () => {
+  const v = read("src/lib/validation.ts");
+  assert.match(v, /javascript\|data\|vbscript\|file/);
+  assert.match(v, /\["http:", "https:", "mailto:"\]/);
+  assert.match(v, /validateMcqOptions/);
+  assert.match(v, /Add at least two distinct answer options/);
+
+  const res = read("src/features/resources/Resources.tsx");
+  assert.match(res, /validateSafeUrl/);
+  assert.doesNotMatch(res, />Url</);
+  const forms = read("src/features/courses/Forms.tsx");
+  assert.match(forms, /validateSafeUrl/);
+  const practice = read("src/features/planner/Practice.tsx");
+  assert.match(practice, /validateMcqOptions/);
+});
+
+// 22. Single breadcrumb system: Builder no longer renders duplicate .builder-crumb
+test("Course Builder relies on Shell breadcrumb and does not render duplicate builder-crumb", () => {
+  const shell = read("src/components/layout/Shell.tsx");
+  assert.match(shell, /aria-label="Breadcrumb"/);
+  assert.match(shell, /formatShortcutHint\(\)/);
+  const builder = read("src/features/courses/Builder.tsx");
+  assert.doesNotMatch(builder, /builder-crumb/);
+});
+
+// 23. Planner uses plain-language labels and actionable empty states
+test("Planner replaces technical jargon with plain-language study plan copy", () => {
+  const planner = read("src/features/planner/Planner.tsx");
+  assert.doesNotMatch(planner, /deterministic study schedule/i);
+  assert.doesNotMatch(planner, /topological sort/i);
+  assert.match(planner, /Generate study plan/);
+  assert.match(planner, /Follow the recommended course order/);
+});
+
+// 24. Revision distinguishes No flashcards yet from No cards due today and supports safe CSV export
+test("Revision distinguishes empty library from due-queue completion and exports escaped CSV", () => {
+  const rev = read("src/features/revision/Revision.tsx");
+  assert.match(rev, /No flashcards yet/);
+  assert.match(rev, /No cards due today/);
+  assert.match(rev, /Session complete/);
+  assert.doesNotMatch(rev, /All caught up/);
+  assert.match(rev, /currio-flashcards\.csv/);
+  assert.ok(rev.includes("/^[=+\\-@\\t\\r]/"), "Expected CSV formula-injection guard");
+});
+
+// 25. Home onboarding checklist is real-data driven and Settings is provider-aware with Danger Zone
+test("Home includes dismissible onboarding checklist and Settings separates Danger zone and provider checks", () => {
+  const home = read("src/features/dashboard/Home.tsx");
+  assert.match(home, /currio:onboarding-dismissed:/);
+  assert.match(home, /Getting started/);
+
+  const settings = read("src/app/Settings.tsx");
+  assert.match(settings, /providerData/);
+  assert.match(settings, /hasPassword &&/);
+  assert.match(settings, /applyThemeMode/);
+  assert.match(settings, /Danger zone/);
+  assert.match(settings, /Show getting-started checklist/);
+});
+
+// 26. Learning path roadmap detects circular prerequisites without mutating data
+test("Paths detects circular prerequisite graphs and surfaces an alert notice", () => {
+  const paths = read("src/features/learning-paths/Paths.tsx");
+  assert.match(paths, /hasPrerequisiteCycle/);
+  assert.match(paths, /Circular prerequisite detected/);
+});
+
