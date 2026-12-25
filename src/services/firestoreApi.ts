@@ -20,7 +20,7 @@ import {
   type QuerySnapshot,
 } from "firebase/firestore";
 import { validateMcqOptions } from "../lib/validation";
-import { isRoutineOccurrence, overlaps, previewRoutine, timingPatch, validateRoutine, validateTiming, type StudyRoutine, type Timing } from "../lib/studySchedule";
+import { isRoutineOccurrence, overlaps, previewRoutine, timingPatch, validateRoutine, validateTiming, type Timing } from "../lib/studySchedule";
 import { db } from "../lib/database";
 import { auth, handleFirestoreError, OperationType } from "../lib/firebase";
 
