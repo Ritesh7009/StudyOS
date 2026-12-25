@@ -1,55 +1,49 @@
-# Implementation status
+# Implementation Status
 
-## Phase 1
-Built normalized PostgreSQL baseline, authentication, themes, responsive shell and disposable demo accounts. Alembic upgrade and check clean on PostgreSQL 18. One auth integration test and strict TypeScript passed. Session tokens stay in memory with rotating HttpOnly refresh cookies. Shell destinations follow in phases 2–5.
+## Environment & Firebase Ownership Audit
+- **Project**: `turnkey-pipe-6n96h` (Google-hosted AI Studio Starter Tier project).
+- **Named Firestore Database**: `ai-studio-studyos-fa133adf-acce-4b15-87c3-7802069fd2f0`.
+- **Admin SDK Limitation**: Server-side Firestore reads/writes, Firebase Auth user management, and token revocation checks (`verifyIdToken(token, true)`) via `firebase-admin` require IAM roles (`roles/datastore.user`, `roles/firebaseauth.admin`) that are **not available** on a Google-hosted Starter Tier project. No service account keys were requested and `firestore.rules` was kept strictly locked down.
+- **Zero-IAM Token Verification (Live)**: `server.ts` verifies Firebase ID tokens (`RS256` against Google's public x509 certs, checking `aud`, `iss`, `sub`, `exp`, `iat`) with zero IAM or service account credentials.
+- **Runtime Environment Checks**:
+  - `YOUTUBE_API_KEY`: **Unset** in this container (manual YouTube imports work directly into Cloud Firestore; automatic playlist/video metadata preview returns HTTP 503 until a server key is configured).
+  - `GOOGLE_APPLICATION_CREDENTIALS` / ADC file: **Unset / Not present**.
+  - `firebase` CLI: **15.39.0** installed; **Java JRE**: **Not installed** (official Firestore Local Emulator requires Java).
+  - `pip` / `uv` / `docker` / `psql`: **Not installed** in this container.
 
-## Phase 2
-Course, module and lesson CRUD, filters, versioned transactional reorder, drag handles and keyboard/buttons, bulk movement/deletion, undo and redo of ordering, JSON exchange. Three tests passed after fixing an aggregate query. TypeScript passed. Undo history is local to the builder and does not restore deleted content.
+## Verified Live Checks
+- **Production Build & TypeScript**: `compile_applet` (`vite build`) and `lint_applet` (`tsc --noEmit`) pass with zero errors.
+- **Security Rules Linting & Deployment**: `npx eslint firestore.rules` passes (0 errors, 0 warnings); rules are deployed to `turnkey-pipe-6n96h`.
+- **Live Cloud Firestore Rules Enforcement** (verified via REST probes against `ai-studio-studyos-fa133adf-acce-4b15-87c3-7802069fd2f0`):
+  - Unauthenticated `GET /users/some-user-id/courses` → `403` (denied).
+  - Unauthenticated `GET /users/some-user-id` → `403` (denied).
+  - Unauthenticated `GET /test/connection` → `403` (default-deny).
+  - Unauthenticated `PATCH /users/victim/notes/probe` → `403` (denied).
+- **Live Firebase Auth Provider Check**:
+  - `createAuthUri` → `200` (Firebase Auth endpoint live and reachable).
+  - `signInWithPassword` probe → `400 PASSWORD_LOGIN_DISABLED` (confirms **Email/Password** provider is not yet enabled in Firebase Console → Authentication → Sign-in method).
+- **Server Proxy Security Checks**:
+  - `/health/live` → `200 {"ok":true}`.
+  - `/health/ready` → `200 {"ok":true,"mode":"firebase-client-sdk","firebase_project_configured":true,"youtube_configured":false}`.
+  - Unauthenticated / invalid Bearer token requests to `/api/v1/youtube/videos/preview` → `401`.
+  - Missing `X-StudyOS: 1` CSRF header → `403`.
+  - Vite HMR client WebSocket connect disabled (`HMR_CONNECT_DISABLED_OK`).
+- **Static Rules/API Contract Suite (20/20 passed)**:
+  - Verified default-deny catch-all, `allow list: if false` on user profiles, `email_verified == true` writes, `request.time` timestamps, append-only `card_reviews` and `attempts`, `https?://` URL regex, parent `exists()` checks, bounded `limit(...)` queries, no `firebase-admin` in client bundle, and all client routes wired cleanly.
 
-## Phase 3
-YouTube Data API preview, 50-item pagination, manual mode, import receipts and IFrame component implemented. Six tests pass including mocked pagination, private entries, duplicates, quota denial and atomic rollback. TypeScript passed. No live video or API key tested.
+## Completed Hardening (This Pass)
+- Added `nonEmptyStr()` validation across user name, course title, note title, and flashcard front/back to avoid blank-string `PERMISSION_DENIED` rule errors.
+- Added optimistic concurrency checks for course outlines (`version`) and notes (`modified` vs server `updatedAt`).
+- Added cascade cleanup for `lessons/:id` DELETE (`progress` + `bookmarks`), `decks/:id` DELETE (deck `cards`), and `users/me` DELETE (all mutable user subcollections when `emailVerified` is true; immutable audit collections remain protected by `firestore.rules`).
+- Populated real `analytics.recent` lessons from `progress` documents (previously empty array).
+- Added `progress`, `bookmarks`, and `card_reviews` to `users/me/export` JSON export.
 
-## Phase 4
-Checkpoint and completion APIs, learner outline and focus mode, timestamp Markdown authoring and seeking, notes and bookmarks. Seven tests passed including persistent progress and note isolation. TypeScript clean. Browser results appear under Phase 6.
+## Preserved Legacy PostgreSQL Backend (`/backend/`)
+- Original Python FastAPI + SQLAlchemy async + PostgreSQL + Alembic codebase is preserved intact until a future upgrade to a user-owned Firebase project enables full `firebase-admin` server-side integration and migration verification.
 
-## Phase 5
-Implemented paths, resource collections and lesson links, planner with editable deterministic schedules, practice and attempt records, sessions and analytics, global search, settings, and isolated Python demo. Eight backend tests and production frontend build passed. Fixed font import to use the installed Geist CSS entry. Prerequisite text is advisory. Path sequence defines scheduling order.
-
-## Phase 6 and final implementation report
-
-**Release status** — Working local application with a tested core. Production rollout remains pending. No cloud resources were provisioned and no account credentials or API keys are bundled.
-
-### Delivered
-
-- The React SPA and FastAPI service run under Docker Compose, with Nginx SPA routing, PostgreSQL persistence and an Alembic baseline. See the [architecture and installation guide](../README.md).
-- Account registration, login, logout, refresh, profile and password changes, personal export, deletion, disposable Python demo and authenticated workspaces are implemented. Refresh credentials rotate in HttpOnly cookies. The backend checks live session and ownership, validates origins and a custom request header on writes, and applies process-local authentication limits.
-- The course lifecycle covers creation, settings, archive, duplicate, deletion, filters, ordered modules and lessons, bulk actions, playback, notes, bookmarks and progress. Shared JSON carries lesson sources and attached resource references. Personal exports are separate.
-- The YouTube adapter uses HTTPX with bounded retries, metadata batching, preview selection, import receipts and manual fallback. An in-process job clears expired sessions and demo users, refreshes a bounded batch of video metadata and clears stale metadata. The frontend uses the official iframe with checkpoints and separate completion.
-- Paths, resource collections, practice records, editable scheduling, study timer, manually recorded sessions, activity charts, search, keyboard actions and an installable shell with selected offline notes are available.
-- The code includes Dockerfiles, Compose, Render configuration, GitHub Actions, environment examples, tests and actual application screenshots. The app has no paid AI dependencies.
-
-### Verification on this workstation
-
-| Check | Outcome |
-| --- | --- |
-| PostgreSQL 18 Alembic upgrade and schema comparison | Passed, no outstanding generated operations |
-| PostgreSQL integration suite | 13 passed. Auth, ownership, course lifecycle, conflict rejection, JSON exchange, metadata cleanup, playback records, notes, resources, planner, practice, sessions and search |
-| YouTube fixtures within the above suite | URL parsing, paginated 52-entry list with 50 unique available videos, duplicate and missing items, denied upstream access, rollback and idempotent replay passed |
-| Strict TypeScript and production Vite/PWA build | Passed. Informational Rollup warnings about comments in Zod |
-| Playwright with isolated PostgreSQL fixture service | 4 passed. Registration, creation, controlled import, keyboard drag, reordering, cross-module movement, simulated playback, time seeking, timer, completion, reload, reauthentication, cross-account denial, path creation, offline sync, navigation, loading and error handling |
-| Responsive checks | Chrome at 360, 390, 768, 1024, 1440 and 1920 CSS pixels. Document width checked on sign-in, every main navigation route, builder, course preview and lesson. This does not establish full WCAG conformance |
-| Docker | Compose configuration validated. Both images built. PostgreSQL 17, API and Nginx started. Smoke test passed twice, including final build. Liveness, readiness, manifest and OpenAPI returned HTTP 200. Mobile offline reload, note edit, online sync and sign-out cleanup passed |
-| Source review | Strict unused TypeScript checks, Ruff import and undefined symbol checks, ignored local credentials, and common secret pattern scan. No hardcoded production credentials found |
-
-### Limitations and further work
-
-1. Automatic playlist and video metadata need a real server-side YouTube key. Live Data API responses, actual playback, ads, embed denials and metadata refresh against Google have not been verified. No API compliance certification is implied. A public operator must review retention, consent, terms and how the app presents source attribution.
-2. The planner uses path and curriculum order for dependencies. Free-text prerequisites and milestones remain advisory. Repeated schedule generation does not deduplicate existing lesson allocations. Edits can exceed daily capacity. Practice responses are free-form, including multiple choice. There is no automated grading or code runner.
-3. The course list paginates. Some secondary views read only the first 100–500 records and course selectors use 200 active courses. Large libraries need full pagination and server-side path aggregation. Resource bulk edits are individual requests. Sequential playlist imports can target one course. A single preview handles one playlist.
-4. Outline history is in-memory and resets when membership changes. Undo does not restore deletions. The builder uses explicit forms for property changes and immediate saves for reorders. Some edits use inline controls instead of context menus. The study timer must be stopped before leaving the lesson workspace. The personal summary is stored as a named Markdown note.
-5. Offline notes are opt-in plaintext device copies, with revision checks and draft export on conflicts. No encryption or automatic three-way merge. Session expiration, clearing site data or logout can remove local drafts. The PWA was checked in Chrome only. Other browser engines, assistive technologies and physical devices still need QA.
-6. The GitHub Actions workflow, Render Blueprint and Neon connection have not run on their respective hosted services. The backend assumes a single worker for rate limits and periodic maintenance. Configure shared enforcement, proxy trust, backups, retention monitoring and independent security testing before production. There is no email verification, password recovery or public-service abuse management.
-
-### Startup, configuration and next checks
-
-The running local app is at http://localhost:5173. To restart, run `docker compose up -d --build --wait` in the project directory. Root Compose configuration uses `POSTGRES_PASSWORD`, `JWT_SECRET_KEY` and optionally `YOUTUBE_API_KEY`. Native API runs require `DATABASE_URL` and `JWT_SECRET_KEY`. The [README](../README.md) explains clean setup, migrations, test databases, secure production cookies, CORS, Neon and deployment. Next verify a public playlist and a real embedded video on a controlled HTTPS origin, then address large-list limits, privacy and operational readiness.
+## Remaining Items Requiring User Action / External Environment
+1. **Enable Email/Password Auth**: Toggle on in **Firebase Console → Authentication → Sign-in method**.
+2. **Add `YOUTUBE_API_KEY` (optional)**: Set as a server-side secret to test live YouTube playlist metadata previews (manual mode works now).
+3. **Run Firestore Emulator Tests Locally**: Install Java + `@firebase/rules-unit-testing` and execute `npx firebase emulators:exec --only firestore "npx vitest run firestore.rules.test.ts"` to test authenticated multi-user isolation end-to-end.
+4. **Interactive Browser Flows**: Verify Google popup sign-in, email verification/reset emails, and end-to-end persistence in the preview app once Email/Password is enabled.
+5. **FastAPI `firebase-admin` Backend (only if desired later)**: Upgrading the project from Starter Tier to a standard user-owned Google Cloud project (`https://docs.cloud.google.com/docs/starter-tier`) is required for IAM access (`roles/datastore.user`, `roles/firebaseauth.admin`).

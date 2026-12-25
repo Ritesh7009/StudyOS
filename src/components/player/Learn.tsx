@@ -1,0 +1,419 @@
+import Timer from "./Timer";
+import Resources from "../../features/resources/Resources";
+import Practice from "../../features/planner/Practice";
+import { useEffect, useRef, useState } from "react";
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
+import {
+  ArrowLeft,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  PanelLeft,
+  PanelRight,
+  Maximize2,
+  Minimize2,
+  Bookmark,
+  Settings,
+  Circle,
+  CheckCircle2,
+  RectangleHorizontal,
+} from "lucide-react";
+import { save, useAuth, useData, qc } from "../../services/api";
+import { open } from "../../stores/dialog";
+import { Icon, Loading, time } from "../ui/common";
+import { Button } from "../ui/button";
+import {
+  latest,
+  progress,
+  safeHref,
+  type Full,
+  type Lesson,
+  type Item,
+  type Progress,
+} from "../../types";
+import { Meter } from "../../features/courses/List";
+import YouTube, { type Player } from "./YouTube";
+import Notes, { Render, Summary } from "../../features/notes/Notes";
+
+export default function Learn() {
+  const { id, lid } = useParams(),
+    { data, error } = useData<Full>("courses/" + id);
+  if (!data) return <Loading error={error} />;
+  const l =
+    data.modules.flatMap((m) => m.lessons).find((l) => l.id === lid) ||
+    latest(data);
+  if (!l)
+    return (
+      <div className="page">
+        <Link className="link" to={"/courses/" + id + "/build"}>
+          Add lessons in the course builder
+        </Link>
+      </div>
+    );
+  return <Room c={data} l={l} />;
+}
+
+function Room({ c, l }: { c: Full; l: Lesson }) {
+  const path = "/courses/" + c.id,
+    base = "lessons/" + l.id,
+    nav = useNavigate(),
+    [params] = useSearchParams();
+  const [focus, setFocus] = useState(false),
+    [theater, setTheater] = useState(false),
+    [outline, setOutline] = useState(innerWidth > 900),
+    [studyPane, setStudyPane] = useState(innerWidth > 1100),
+    [tab, choose] = useState("Notes"),
+    [q, search] = useState(""),
+    player = useRef<Player | null>(null);
+
+  const lessons = c.modules.flatMap((m) => m.lessons),
+    index = lessons.indexOf(l),
+    current = c.modules.find((m) => m.id === l.module_id)!,
+    done = l.progress?.completed;
+  const prefs = useData<{ auto_complete: boolean; auto_next: boolean }>(
+    "preferences",
+  ).data;
+  const bookmark = useData<Item[]>("bookmarks?lesson_id=" + l.id).data?.[0];
+  const url = (lesson: Lesson) => path + "/learn/" + lesson.id;
+
+  useEffect(() => {
+    void save(base + "/progress", { active: true }, "PUT", false).then(() =>
+      qc.invalidateQueries({
+        predicate: (q) => String(q.queryKey[0]).startsWith("courses"),
+      }),
+    );
+    if (innerWidth <= 900) setOutline(false);
+    const media = matchMedia("(max-width:900px)");
+    const resize = () => setOutline(!media.matches);
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && media.matches) {
+        setOutline(false);
+        return;
+      }
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target as HTMLElement)?.isContentEditable)
+        return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k === "j" && lessons[index + 1]) nav(url(lessons[index + 1]));
+      else if (k === "k" && lessons[index - 1]) nav(url(lessons[index - 1]));
+      else if (k === "f") setFocus((v) => !v);
+      else if (k === "t") setTheater((v) => !v);
+    };
+    window.addEventListener("keydown", key);
+    media.addEventListener("change", resize);
+    window.scrollTo(0, 0);
+    return () => {
+      media.removeEventListener("change", resize);
+      window.removeEventListener("keydown", key);
+    };
+  }, [l.id, index]);
+
+  async function checkpoint(seconds: number, end: boolean) {
+    const stored = await save<Progress>(
+      base + "/progress",
+      { seconds, ended: end },
+      "PUT",
+      false,
+    );
+    if (!stored) return;
+    qc.setQueryData<Full>(
+      ["courses/" + c.id, useAuth.getState().user?.id],
+      (old) =>
+        old && {
+          ...old,
+          modules: old.modules.map((m) =>
+            m.id !== l.module_id
+              ? m
+              : {
+                  ...m,
+                  lessons: m.lessons.map((x) =>
+                    x.id !== l.id
+                      ? x
+                      : {
+                          ...x,
+                          progress: {
+                            ...stored,
+                            completed:
+                              x.progress?.completed ?? stored.completed,
+                          },
+                        },
+                  ),
+                },
+          ),
+        },
+    );
+    void qc.invalidateQueries({ queryKey: ["analytics"] });
+    if (end && prefs?.auto_complete && !done) await save(base + "/complete");
+    if (end && prefs?.auto_next && lessons[index + 1])
+      nav(url(lessons[index + 1]));
+  }
+
+  const paneTabs = ["Notes", "Practice", "Resources", "Summary"];
+  const safeUrl = safeHref(l.url);
+  const showStudyPane = studyPane && !focus && !theater;
+  const gridClass =
+    "room-grid " +
+    (showStudyPane ? "with-pane " : "") +
+    (!outline || focus ? "no-outline " : "");
+
+  const studyContent = (
+    <div className="stack">
+      <div className="tabs row wrap">
+        {paneTabs.map((t) => (
+          <button
+            key={t}
+            aria-pressed={t === tab}
+            onClick={() => choose(t)}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      {tab === "Notes" && (
+        <Notes
+          lesson={l.id}
+          position={
+            l.video_id
+              ? () =>
+                  player.current?.getCurrentTime() ??
+                  l.progress?.seconds ??
+                  l.start
+              : undefined
+          }
+          seek={(t) => player.current?.seekTo(t, true)}
+        />
+      )}
+      {tab === "Practice" && <Practice lesson={l} />}
+      {tab === "Resources" && <Resources lesson={l.id} />}
+      {tab === "Summary" && <Summary lesson={l.id} />}
+    </div>
+  );
+
+  return (
+    <div className="room">
+      <header className="bar row">
+        <Icon title="Back to course" onClick={() => nav(path)}>
+          <ArrowLeft />
+        </Icon>
+        {!focus && (
+          <Icon title="Toggle outline" onClick={() => setOutline(!outline)}>
+            <PanelLeft />
+          </Icon>
+        )}
+        <div className="grow truncate">
+          <span className="text-sm font-medium">{c.title}</span>
+          <small className="block truncate">{current.title}</small>
+        </div>
+        <div className="hidden md:block w-36">
+          <Meter {...progress(lessons)} />
+        </div>
+        {!focus && (
+          <Icon
+            title="Theater mode (T)"
+            onClick={() => setTheater((v) => !v)}
+          >
+            <RectangleHorizontal />
+          </Icon>
+        )}
+        <Icon title="Focus mode (F)" onClick={() => setFocus((v) => !v)}>
+          {focus ? <Minimize2 /> : <Maximize2 />}
+        </Icon>
+        {!focus && !theater && (
+          <Icon
+            title="Toggle study panel"
+            onClick={() => setStudyPane((v) => !v)}
+          >
+            <PanelRight />
+          </Icon>
+        )}
+        <Icon
+          title="Course settings"
+          onClick={() => open("course", { course: c })}
+        >
+          <Settings />
+        </Icon>
+      </header>
+
+      <div className={gridClass}>
+        {outline && !focus && (
+          <>
+            <button
+              className="shade"
+              aria-label="Close outline"
+              onClick={() => setOutline(false)}
+            />
+            <aside className="outline stack">
+              <div className="row">
+                <h3 className="grow">Curriculum</h3>
+                <Icon title="Hide outline" onClick={() => setOutline(false)}>
+                  <PanelLeft />
+                </Icon>
+              </div>
+              <input
+                placeholder="Search lessons"
+                aria-label="Search lessons"
+                onChange={(e) => search(e.target.value)}
+              />
+              {c.modules.map((m) => (
+                <details open={!!q || current.id === m.id} key={m.id}>
+                  <summary className="tabular">
+                    {m.title} · {progress(m.lessons).percent}%
+                  </summary>
+                  {m.lessons
+                    .filter((x) =>
+                      x.title.toLowerCase().includes(q.toLowerCase()),
+                    )
+                    .map((x) => (
+                      <Link
+                        key={x.id}
+                        className={
+                          "row line interactive " +
+                          (x.id === l.id ? "active-lesson" : "")
+                        }
+                        to={url(x)}
+                      >
+                        {x.progress?.completed ? (
+                          <CheckCircle2 className="green shrink-0" />
+                        ) : (
+                          <Circle className="shrink-0" />
+                        )}
+                        <span className="grow truncate">{x.title}</span>
+                        {!!x.duration && (
+                          <small className="tabular">{time(x.duration)}</small>
+                        )}
+                      </Link>
+                    ))}
+                </details>
+              ))}
+            </aside>
+          </>
+        )}
+
+        <main
+          className={
+            "lesson stack " +
+            (focus ? "focus " : "") +
+            (theater ? "theater" : "")
+          }
+        >
+          <div className="stack" key={l.id}>
+            {l.kind === "YouTube" ? (
+              <YouTube
+                key={params.get("t")}
+                lesson={l}
+                player={player}
+                checkpoint={checkpoint}
+                seek={params.has("t") ? Number(params.get("t")) : undefined}
+              />
+            ) : (
+              <article className="card stack">
+                <small>{l.kind}</small>
+                {l.description ? (
+                  <Render body={l.description} />
+                ) : (
+                  <p>No lesson content yet. Edit this lesson to add Markdown notes or instructions.</p>
+                )}
+                {safeUrl && (
+                  <a
+                    className="link"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    href={safeUrl}
+                  >
+                    Open resource ↗
+                  </a>
+                )}
+              </article>
+            )}
+
+            <div className="row">
+              <h1 className="grow">{l.title}</h1>
+              <Icon
+                title={bookmark ? "Remove bookmark" : "Bookmark lesson"}
+                onClick={() =>
+                  bookmark
+                    ? save("bookmarks/" + bookmark.id, undefined, "DELETE")
+                    : save("bookmarks", { lesson_id: l.id, title: l.title })
+                }
+              >
+                <Bookmark fill={bookmark ? "currentColor" : "none"} />
+              </Icon>
+            </div>
+            {(l.creator || l.kind) && (
+              <small>
+                {[
+                  l.kind,
+                  l.creator,
+                  l.original && l.title !== l.original
+                    ? "Original · " + l.original
+                    : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </small>
+            )}
+            <div className="row wrap">
+              <Icon
+                title="Previous lesson (K)"
+                disabled={!index}
+                onClick={() => nav(url(lessons[index - 1]))}
+              >
+                <ChevronLeft />
+              </Icon>
+              <span className="tabular text-sm">
+                {index + 1} / {lessons.length}
+              </span>
+              <Icon
+                title="Next lesson (J)"
+                disabled={index === lessons.length - 1}
+                onClick={() => nav(url(lessons[index + 1]))}
+              >
+                <ChevronRight />
+              </Icon>
+              <span className="grow" />
+              <Button
+                variant={done ? "secondary" : "default"}
+                onClick={() => save(base + (done ? "/reset" : "/complete"))}
+              >
+                <Check />
+                {done ? "Completed" : "Mark complete"}
+              </Button>
+            </div>
+
+            {!focus && (
+              <div className="stack">
+                {l.kind === "YouTube" && l.description && (
+                  <Render body={l.description} />
+                )}
+                {(l.objectives || c.objectives) && (
+                  <p className="text-sm">
+                    <strong>Objectives:</strong> {l.objectives || c.objectives}
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="row wrap" hidden={focus}>
+              <Timer lesson={l.id} />
+              <small>
+                Stop timer to save your session. Shortcuts: J/K next/prev · F focus · T theater.
+              </small>
+            </div>
+
+            {!focus && !showStudyPane && studyContent}
+          </div>
+        </main>
+
+        {showStudyPane && (
+          <aside className="study-pane">{studyContent}</aside>
+        )}
+      </div>
+    </div>
+  );
+}

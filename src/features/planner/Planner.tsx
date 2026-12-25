@@ -1,0 +1,544 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  Pencil,
+  Trash2,
+  Plus,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  RotateCcw,
+  AlertTriangle,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "../../components/ui/button";
+import { Icon, Loading, Modal, values } from "../../components/ui/common";
+import { save, useData, remove, download } from "../../services/api";
+import { LessonSelect } from "../resources/Resources";
+import type { Item, Path, PlannedItem, PlannerPreview, Summary } from "../../types";
+
+export type Task = Item & {
+  date: string | null;
+  lesson_id: string | null;
+  course_id?: string | null;
+  done: boolean;
+  minutes: number;
+  kind: string;
+};
+
+export type Prefs = {
+  daily: number;
+  days: number[];
+  auto_complete: boolean;
+  auto_next: boolean;
+  theme: string;
+};
+
+export function day(d = new Date()) {
+  return new Date(+d - d.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10);
+}
+
+export function dates(n: number, start = new Date()) {
+  return Array.from({ length: n }, (_, i) =>
+    day(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)),
+  );
+}
+
+function buildIcs(tasks: Task[]): string {
+  const esc = (s: string) => s.replace(/[\\,;]/g, "\\$&").replace(/\n/g, " ");
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//StudyOS//Study Planner//EN",
+  ];
+  for (const t of tasks) {
+    if (!t.date) continue;
+    const d = t.date.replace(/-/g, "");
+    lines.push(
+      "BEGIN:VEVENT",
+      `UID:${t.id}@studyos`,
+      `DTSTART;VALUE=DATE:${d}`,
+      `SUMMARY:${esc(t.title)}`,
+      `DESCRIPTION:${esc(`${t.kind} · ${t.minutes} min`)}`,
+      "END:VEVENT",
+    );
+  }
+  lines.push("END:VCALENDAR");
+  return lines.join("\r\n");
+}
+
+export function Tasks({
+  items,
+  edit,
+}: {
+  items: Task[];
+  edit?: (t: Task) => void;
+}) {
+  return (
+    <div>
+      {!items.length ? (
+        <p className="text-sm">No tasks scheduled.</p>
+      ) : (
+        items.map((t) => (
+          <div className="line row" key={t.id}>
+            <input
+              type="checkbox"
+              aria-label={"Complete " + t.title}
+              checked={t.done}
+              onChange={() => save("tasks/" + t.id, { done: !t.done }, "PATCH")}
+            />
+            <div className="grow min-w-0">
+              <div className={"truncate text-sm " + (t.done ? "line-through" : "")}>
+                {t.lesson_id && t.course_id ? (
+                  <Link
+                    to={"/courses/" + t.course_id + "/learn/" + t.lesson_id}
+                  >
+                    {t.title}
+                  </Link>
+                ) : (
+                  t.title
+                )}
+              </div>
+              <small className="tabular">
+                {t.kind} · {t.minutes} min{t.date ? " · " + t.date : " · Backlog"}
+              </small>
+            </div>
+            {edit && (
+              <div className="row !gap-0">
+                <Icon title="Edit task" onClick={() => edit(t)}>
+                  <Pencil />
+                </Icon>
+                <Icon
+                  title="Delete task"
+                  onClick={() => remove("tasks/" + t.id, t.title)}
+                >
+                  <Trash2 />
+                </Icon>
+              </div>
+            )}
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+function Generate({ close }: { close: () => void }) {
+  const paths = useData<Path[]>("paths"),
+    courses = useData<Summary[]>("courses?limit=200&sort=name");
+  const [previewData, setPreview] = useState<PlannerPreview>();
+  const [items, setItems] = useState<PlannedItem[]>([]);
+  const [busy, wait] = useState(false);
+
+  const defaultEnd = day(new Date(Date.now() + 28 * 86400000));
+
+  return (
+    <Modal title="Generate deterministic study schedule" close={close} wide>
+      {!previewData ? (
+        <form
+          className="stack"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const f = new FormData(e.currentTarget);
+            const source = String(f.get("source") || "");
+            const [k, id] = source.split("/");
+            wait(true);
+            const res = await save<PlannerPreview>(
+              "planner/preview",
+              {
+                [k]: id,
+                start: String(f.get("start")),
+                end: String(f.get("end")),
+                fallback: Number(f.get("fallback") || 20),
+                include_revision: f.has("include_revision"),
+                respect_prerequisites: f.has("respect_prerequisites"),
+              },
+              "POST",
+              false,
+            );
+            wait(false);
+            if (res) {
+              setPreview(res);
+              setItems(res.items);
+            }
+          }}
+        >
+          <label>
+            Course or learning path
+            <select required name="source">
+              {paths.data?.map((p) => (
+                <option value={"path_id/" + p.id} key={p.id}>
+                  Path · {p.title}
+                </option>
+              ))}
+              {courses.data?.map((c) => (
+                <option value={"course_id/" + c.id} key={c.id}>
+                  {c.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="pair">
+            <label>
+              Start date
+              <input name="start" type="date" required defaultValue={day()} />
+            </label>
+            <label>
+              Target end date
+              <input name="end" type="date" required defaultValue={defaultEnd} />
+            </label>
+          </div>
+          <label>
+            Fallback minutes for lessons without duration
+            <input
+              type="number"
+              min="1"
+              max="480"
+              required
+              name="fallback"
+              defaultValue={20}
+            />
+          </label>
+          <label className="row text-sm">
+            <input type="checkbox" name="respect_prerequisites" defaultChecked />
+            Respect learning path prerequisites (topological sort)
+          </label>
+          <label className="row text-sm">
+            <input type="checkbox" name="include_revision" />
+            Include a daily revision block when flashcards are due
+          </label>
+          <small>
+            Uses your daily study limit and active weekdays from Settings. Long
+            lessons are split into manageable chunks, completed lessons are
+            skipped, and open scheduled lessons are deduplicated.
+          </small>
+          <Button disabled={busy}>{busy ? "Computing…" : "Preview schedule"}</Button>
+        </form>
+      ) : (
+        <div className="stack">
+          {previewData.unrealistic && (
+            <div className="card row" role="alert">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <div className="text-sm tabular">
+                Deadline warning: requires {previewData.required_minutes} min,
+                only {previewData.available_minutes} min available in range.
+              </div>
+            </div>
+          )}
+          {previewData.warnings.map((w, i) => (
+            <small key={i} className="block">
+              • {w}
+            </small>
+          ))}
+          <small className="tabular">
+            {items.length} proposed blocks · Skipped {previewData.skipped_completed} completed &{" "}
+            {previewData.skipped_scheduled} already scheduled
+          </small>
+
+          {!items.length && (
+            <p className="text-sm">No remaining lessons need scheduling.</p>
+          )}
+
+          <div className="max-h-72 overflow-y-auto">
+            {items.map((t, i) => (
+              <div className="stack line" key={i}>
+                <div className="row wrap">
+                  <strong className="text-sm grow">{t.title}</strong>
+                  <small>{t.kind}</small>
+                </div>
+                {t.reason && <small>{t.reason}</small>}
+                <div className="row">
+                  <input
+                    aria-label="Date"
+                    type="date"
+                    value={t.date || ""}
+                    onChange={(e) =>
+                      setItems(
+                        items.map((x, j) =>
+                          i === j ? { ...x, date: e.target.value } : x,
+                        ),
+                      )
+                    }
+                  />
+                  <input
+                    aria-label="Minutes"
+                    type="number"
+                    min="1"
+                    value={t.minutes}
+                    onChange={(e) =>
+                      setItems(
+                        items.map((x, j) =>
+                          i === j
+                            ? { ...x, minutes: Number(e.target.value) }
+                            : x,
+                        ),
+                      )
+                    }
+                  />
+                  <Icon
+                    title="Exclude"
+                    onClick={() => setItems(items.filter((_, j) => j !== i))}
+                  >
+                    <Trash2 />
+                  </Icon>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="row wrap">
+            <Button variant="secondary" onClick={() => setPreview(undefined)}>
+              Back
+            </Button>
+            <Button
+              disabled={!items.length || busy}
+              onClick={async () => {
+                wait(true);
+                if (await save("planner/apply", items)) {
+                  toast.success(`Scheduled ${items.length} study blocks`);
+                  close();
+                }
+                wait(false);
+              }}
+            >
+              Save schedule
+            </Button>
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+export default function Planner() {
+  const [tab, view] = useState("Today"),
+    [edit, set] = useState<Task | null>(),
+    [generate, plan] = useState(false),
+    [offset, shift] = useState(0),
+    [dragId, setDragId] = useState<string | null>(null),
+    [dragDay, setDragDay] = useState<string | null>(null);
+  const { data, error } = useData<Task[]>("tasks?limit=500"),
+    today = day(),
+    prefs = useData<Prefs>("preferences");
+
+  const start = new Date(),
+    month = tab === "Month";
+  if (month)
+    start.setFullYear(start.getFullYear(), start.getMonth() + offset, 1);
+  else start.setDate(start.getDate() - start.getDay() + offset * 7);
+  const range = dates(
+    month
+      ? new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate()
+      : 7,
+    start,
+  );
+  const items =
+    data
+      ?.filter((t) =>
+        tab === "Today"
+          ? t.date === today
+          : tab === "Upcoming"
+            ? t.date && t.date > today
+            : tab === "Backlog"
+              ? (!t.date || t.date < today) && !t.done
+              : t.date && range.includes(t.date),
+      )
+      .sort((a, b) => (a.date || "").localeCompare(b.date || "")) || [];
+  const overdueCount =
+    data?.filter((t) => t.date && t.date < today && !t.done).length || 0;
+
+  return (
+    <>
+      <div className="row wrap">
+        <div className="grow">
+          <h1>Study Planner</h1>
+          <p className="tabular text-sm">
+            Daily target · {prefs.data?.daily || 60} min ·{" "}
+            <Link className="link" to="/settings">
+              Edit preferences
+            </Link>
+          </p>
+        </div>
+        {overdueCount > 0 && (
+          <Button
+            variant="secondary"
+            onClick={async () => {
+              const res = await save<{ moved: number }>(
+                "planner/recover",
+                { start: today },
+                "POST",
+              );
+              if (res)
+                toast.success(`Rescheduled ${res.moved} overdue task(s)`);
+            }}
+          >
+            <RotateCcw />
+            Recover {overdueCount} missed
+          </Button>
+        )}
+        <Button
+          variant="secondary"
+          disabled={!data?.some((t) => t.date)}
+          onClick={() => download("studyos-schedule.ics", buildIcs(data || []))}
+        >
+          <Download />
+          Export .ics
+        </Button>
+        <Button variant="secondary" onClick={() => plan(true)}>
+          Generate schedule
+        </Button>
+        <Button onClick={() => set(null)}>
+          <Plus />
+          New task
+        </Button>
+      </div>
+
+      <div className="tabs row wrap">
+        {["Today", "Week", "Month", "Upcoming", "Backlog"].map((t) => (
+          <button
+            key={t}
+            aria-pressed={tab === t}
+            onClick={() => {
+              view(t);
+              shift(0);
+            }}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+
+      {(tab === "Week" || month) && (
+        <>
+          <div className="row">
+            <Icon title="Earlier" onClick={() => shift(offset - 1)}>
+              <ChevronLeft />
+            </Icon>
+            <span className="tabular text-sm">
+              {range[0]} – {range.at(-1)}
+            </span>
+            <Icon title="Later" onClick={() => shift(offset + 1)}>
+              <ChevronRight />
+            </Icon>
+            <small className="ml-2">Drag tasks between days to reschedule</small>
+          </div>
+          <div className="calendar">
+            {range.map((d, i) => (
+              <div
+                key={d}
+                className={dragDay === d ? "drag-over" : ""}
+                style={{
+                  gridColumnStart: i === 0 ? start.getDay() + 1 : undefined,
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragDay(d);
+                }}
+                onDragLeave={() => setDragDay(null)}
+                onDrop={async (e) => {
+                  e.preventDefault();
+                  const id = e.dataTransfer.getData("text/plain") || dragId;
+                  setDragDay(null);
+                  setDragId(null);
+                  if (!id) return;
+                  await save("tasks/" + id, { date: d }, "PATCH");
+                }}
+              >
+                <small>
+                  {new Date(d + "T12:00").toLocaleDateString("en", {
+                    weekday: "short",
+                  })}{" "}
+                  <strong className="tabular">{Number(d.slice(-2))}</strong>
+                </small>
+                <div className="mt-1 stack">
+                  {items
+                    .filter((t) => t.date === d)
+                    .map((t) => (
+                      <button
+                        key={t.id}
+                        draggable
+                        onDragStart={(e) => {
+                          setDragId(t.id);
+                          e.dataTransfer.setData("text/plain", t.id);
+                        }}
+                        className="link block text-left text-xs truncate"
+                        onClick={() => set(t)}
+                      >
+                        {t.done ? "✓ " : ""}
+                        {t.title}
+                      </button>
+                    ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {data ? <Tasks items={items} edit={set} /> : <Loading error={error} />}
+      {generate && <Generate close={() => plan(false)} />}
+
+      {edit !== undefined && (
+        <Modal
+          title={edit ? "Edit task" : "New task"}
+          close={() => set(undefined)}
+        >
+          <form
+            className="stack"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const d = values(e.currentTarget);
+              if (
+                await save(
+                  edit ? "tasks/" + edit.id : "tasks",
+                  {
+                    ...d,
+                    minutes: Number(d.minutes || 0),
+                    date: d.date || null,
+                    lesson_id: d.lesson_id || null,
+                  },
+                  edit ? "PATCH" : "POST",
+                )
+              )
+                set(undefined);
+            }}
+          >
+            <label>
+              Task title
+              <input name="title" required defaultValue={edit?.title} />
+            </label>
+            <label>
+              Type
+              <select name="kind" defaultValue={edit?.kind || "Study"}>
+                {["Study", "Lesson", "Revision", "Practice"].map((k) => (
+                  <option key={k}>{k}</option>
+                ))}
+              </select>
+            </label>
+            <LessonSelect initial={edit?.lesson_id || undefined} />
+            <label>
+              Date (blank for backlog)
+              <input
+                type="date"
+                name="date"
+                defaultValue={edit ? edit.date || "" : today}
+              />
+            </label>
+            <label>
+              Planned minutes
+              <input
+                name="minutes"
+                type="number"
+                min="0"
+                defaultValue={edit?.minutes ?? 25}
+              />
+            </label>
+            <Button>Save task</Button>
+          </form>
+        </Modal>
+      )}
+    </>
+  );
+}

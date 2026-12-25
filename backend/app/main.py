@@ -1,88 +1,65 @@
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
-from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from slowapi import _rate_limit_exceeded_handler
-from slowapi.errors import RateLimitExceeded
-from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from app.api.v1.routers import auth, courses, productivity, study, youtube
-from app.core.config import settings
-from app.core.security import limiter
-from app.db.session import DB
-from app.services.maintenance import lifespan
+from app.api.v1.routers.core import router as v1_router
+from app.core.config import get_settings
+from app.db.session import check_database_ready, dispose_engine
 
-app = FastAPI(lifespan=lifespan, title="StudyOS", version="1.0")
-app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+settings = get_settings()
+logging.basicConfig(level=settings.log_level.upper())
 
 
-@app.middleware("http")
-async def protect(request: Request, call_next):
-    if request.method not in ("GET", "HEAD", "OPTIONS"):
-        if (
-            request.headers.get("x-studyos") != "1"
-            or request.headers.get("origin", settings.frontend_url)
-            not in settings.origins
-        ):
-            return JSONResponse({"detail": "Request origin rejected."}, 403)
-        length = request.headers.get("content-length", "0")
-        if not length.isdigit() or len(length) > 12 or int(length) > 2_000_000:
-            return JSONResponse({"detail": "Maximum request size is 2 MB."}, 413)
-        if "content-length" not in request.headers:
-            size = 0
-            chunks = []
-            async for chunk in request.stream():
-                size += len(chunk)
-                if size > 2_000_000:
-                    return JSONResponse(
-                        {"detail": "Maximum request size is 2 MB."}, 413
-                    )
-                chunks.append(chunk)
-            request._body = b"".join(chunks)
-    response = await call_next(request)
-    response.headers["Cache-Control"] = "no-store"
-    return response
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    yield
+    await dispose_engine()
 
+
+app = FastAPI(title="StudyOS API", version="0.2.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.origins,
+    allow_origins=settings.cors_origin_list,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
-    allow_headers=["Authorization", "Content-Type", "X-StudyOS"],
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
-@app.exception_handler(IntegrityError)
-async def conflict(request, exc):
-    return JSONResponse(
-        {"detail": "Duplicate entry or conflicting edit. Refresh and try again."}, 409
-    )
-
-
-@app.exception_handler(SQLAlchemyError)
-async def failure(request, exc):
-    return JSONResponse({"detail": "Database unavailable. Try again shortly."}, 503)
-
-
-@app.exception_handler(RequestValidationError)
-async def invalid(request, exc):
-    e = exc.errors()[0]
-    return JSONResponse({"detail": f"{e['loc'][-1]} – {e['msg']}"}, 422)
+@app.middleware("http")
+async def csrf_header_guard(request: Request, call_next):
+    if (
+        request.url.path.startswith("/api/v1/")
+        and request.method in {"POST", "PUT", "PATCH", "DELETE"}
+        and request.headers.get("x-studyos") != "1"
+    ):
+        return JSONResponse(status_code=403, content={"detail": "Missing X-StudyOS header."})
+    return await call_next(request)
 
 
 @app.get("/health/live")
-async def live():
-    return {"ok": True}
+async def health_live():
+    return {"status": "ok"}
 
 
 @app.get("/health/ready")
-async def ready(db: DB):
-    await db.execute(text("SELECT 1 FROM users LIMIT 1"))
-    return {"ok": True}
+async def health_ready():
+    try:
+        await check_database_ready()
+    except Exception as exc:
+        logging.getLogger("studyos.health").warning("Readiness DB check failed: %s", type(exc).__name__)
+        return JSONResponse(status_code=503, content={"status": "unavailable", "database": "error"})
+    return {
+        "status": "ready",
+        "database": "ok",
+        "youtube_configured": settings.youtube_configured,
+    }
 
 
-for module in [auth, courses, youtube, productivity, study]:
-    app.include_router(module.router, prefix="/api/v1")
+app.include_router(v1_router)

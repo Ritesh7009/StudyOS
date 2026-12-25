@@ -1,97 +1,66 @@
+from __future__ import annotations
+
 import hashlib
 import secrets
-from datetime import timedelta
-from typing import Annotated
-from uuid import UUID
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import jwt
 from argon2 import PasswordHasher
-from argon2.exceptions import VerificationError
-from fastapi import Depends, HTTPException, Response
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from slowapi import Limiter
-from slowapi.util import get_remote_address
-from sqlalchemy import select
+from argon2.exceptions import VerifyMismatchError
 
-from app.core.config import settings as cfg
-from app.db.session import DB
-from app.models import SessionToken, User, now
+from app.core.config import get_settings
 
-hasher = PasswordHasher()
-limiter = Limiter(key_func=get_remote_address)
+_hasher = PasswordHasher()
+_ALGORITHM = "HS256"
 
 
-def verify(user, password):
+def hash_password(password: str) -> str:
+    return _hasher.hash(password)
+
+
+def verify_password(password: str, hashed: str) -> bool:
     try:
-        return bool(
-            user and not user.demo and hasher.verify(user.password_hash, password)
-        )
-    except VerificationError:
+        return _hasher.verify(hashed, password)
+    except VerifyMismatchError:
         return False
 
 
-def digest(raw):
-    return hashlib.sha256(raw.encode()).hexdigest()
+def create_access_token(user_id: str, session_id: str) -> str:
+    settings = get_settings()
+    now = datetime.now(UTC)
+    payload: dict[str, Any] = {
+        "sub": user_id,
+        "sid": session_id,
+        "typ": "access",
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(minutes=settings.access_token_expire_minutes)).timestamp()),
+    }
+    return jwt.encode(payload, settings.jwt_secret_key, algorithm=_ALGORITHM)
 
 
-def profile(u):
-    return dict(
-        id=u.id,
-        name=u.name,
-        email=u.email,
-        demo=u.demo,
-        youtube=bool(cfg.youtube_api_key),
-    )
+def decode_access_token(token: str) -> dict[str, Any]:
+    settings = get_settings()
+    payload = jwt.decode(token, settings.jwt_secret_key, algorithms=[_ALGORITHM])
+    if payload.get("typ") != "access" or not payload.get("sub"):
+        raise jwt.InvalidTokenError("Invalid token type")
+    return payload
 
 
-async def issue(db, u, response: Response):
-    raw = secrets.token_urlsafe(48)
-    life = timedelta(days=1 if u.demo else cfg.refresh_token_expire_days)
-    session = SessionToken(user_id=u.id, digest=digest(raw), expires=now() + life)
-    db.add(session)
-    await db.flush()
-    response.set_cookie(
-        "refresh",
-        raw,
-        max_age=int(life.total_seconds()),
-        httponly=True,
-        secure=cfg.app_env == "production",
-        samesite="lax",
-        path="/api/v1/auth",
-    )
-    return dict(
-        user=profile(u),
-        access_token=jwt.encode(
-            dict(
-                sub=str(u.id),
-                sid=str(session.id),
-                exp=now() + timedelta(minutes=cfg.access_token_expire_minutes),
-            ),
-            cfg.jwt_secret_key,
-            algorithm="HS256",
-        ),
-    )
+def generate_refresh_token() -> str:
+    return secrets.token_urlsafe(48)
 
 
-async def current(
-    db: DB, token: Annotated[HTTPAuthorizationCredentials, Depends(HTTPBearer())]
-):
-    try:
-        data = jwt.decode(token.credentials, cfg.jwt_secret_key, algorithms=["HS256"])
-        user = await db.scalar(
-            select(User)
-            .join(SessionToken)
-            .where(
-                User.id == UUID(data["sub"]),
-                SessionToken.id == UUID(data["sid"]),
-                SessionToken.expires > now(),
-            )
-        )
-        if user:
-            return user
-    except (jwt.InvalidTokenError, KeyError, ValueError):
-        pass
-    raise HTTPException(401, "Sign in again to continue.")
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-Me = Annotated[User, Depends(current)]
+def cookie_options(max_age: int) -> dict[str, Any]:
+    settings = get_settings()
+    return {
+        "httponly": True,
+        "secure": settings.is_production,
+        "samesite": "none" if settings.is_production else "lax",
+        "path": "/api/v1/auth",
+        "max_age": max_age,
+    }

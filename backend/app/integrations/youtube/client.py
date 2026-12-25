@@ -1,144 +1,189 @@
-import asyncio
+from __future__ import annotations
+
 import re
+from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
-import isodate
-from fastapi import HTTPException
-from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert
 
-from app.core.config import settings
-from app.models import Video, now
+from app.core.config import get_settings
+
+_YT_API = "https://www.googleapis.com/youtube/v3"
+_DURATION_RE = re.compile(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?")
+_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+_PLAYLIST_ID_RE = re.compile(r"^[A-Za-z0-9_-]{10,64}$")
 
 
-def parse(url, playlist=False):
+def parse_iso_duration(value: str | None) -> int:
+    if not value:
+        return 0
+    m = _DURATION_RE.match(value)
+    if not m:
+        return 0
+    h, mins, sec = (int(g or 0) for g in m.groups())
+    return h * 3600 + mins * 60 + sec
+
+
+def extract_video_id(raw_url: str) -> str | None:
     try:
-        parts = urlsplit(url.strip())
-        host = parts.hostname
-        params = parse_qs(parts.query)
-        path = parts.path.strip("/").split("/")
-        if parts.scheme in ("http", "https") and host in (
-            "youtu.be",
-            "youtube.com",
-            "www.youtube.com",
-            "m.youtube.com",
-            "music.youtube.com",
-        ):
-            key = params.get("list" if playlist else "v", [""])[0]
-            if not playlist:
-                if host == "youtu.be":
-                    key = path[0]
-                elif path[0] in ("embed", "shorts", "live") and len(path) == 2:
-                    key = path[1]
-                elif path != ["watch"]:
-                    key = ""
-            if re.fullmatch(
-                r"[\w-]{10,120}" if playlist else r"[\w-]{11}", key, re.ASCII
-            ):
-                return key
+        parsed = urlsplit(raw_url.strip())
     except ValueError:
-        pass
-    raise ValueError(
-        "Enter a valid YouTube " + ("playlist" if playlist else "video") + " URL."
-    )
-
-
-async def video_ref(db, vid, metadata=None):
-    stmt = insert(Video).values(video_id=vid, **(metadata or {}))
-    if metadata:
-        stmt = stmt.on_conflict_do_update(index_elements=["video_id"], set_=metadata)
-    else:
-        stmt = stmt.on_conflict_do_nothing()
-    await db.execute(stmt)
-    return await db.scalar(
-        select(Video).filter_by(video_id=vid).execution_options(populate_existing=True)
-    )
-
-
-async def request(client, endpoint, **params):
-    for attempt in range(3):
-        try:
-            res = await client.get(
-                "https://www.googleapis.com/youtube/v3/" + endpoint,
-                params=params,
-                headers={"X-Goog-Api-Key": settings.youtube_api_key},
-            )
-            if res.status_code == 200:
-                return res.json()
-            if res.status_code < 500:
-                if res.status_code == 403 or res.status_code == 429:
-                    raise HTTPException(
-                        503,
-                        "YouTube denied access. Check quota, API key or playlist privacy. Manual video entry is available.",
-                    )
-                raise HTTPException(422, "YouTube could not find this public resource.")
-        except (httpx.TransportError, ValueError):
-            pass
-        if attempt < 2:
-            await asyncio.sleep(0.25 * 2**attempt)
-    raise HTTPException(
-        502, "YouTube is unavailable. Try again later or use manual mode."
-    )
-
-
-async def fetch(urls, playlist):
-    if not settings.youtube_api_key:
-        raise HTTPException(503, "YouTube API key missing. Use manual video entry.")
-    title = ""
-    ids = []
-    async with httpx.AsyncClient(timeout=10) as client:
-        if playlist:
-            key = parse(urls[0], True)
-            meta = await request(client, "playlists", part="snippet", id=key)
-            if not meta.get("items"):
-                raise HTTPException(404, "Playlist is private or unavailable.")
-            title = meta["items"][0]["snippet"]["title"]
-            tokens = set()
-            params = dict(part="contentDetails", playlistId=key, maxResults=50)
-            while True:
-                page = await request(client, "playlistItems", **params)
-                ids.extend(
-                    x.get("contentDetails", {}).get("videoId", "")
-                    for x in page.get("items", [])
-                )
-                token = page.get("nextPageToken")
-                if not token:
-                    break
-                if token in tokens or len(tokens) >= 99:
-                    raise HTTPException(
-                        422, "Pagination error or playlist exceeds 5,000 videos."
-                    )
-                tokens.add(token)
-                params["pageToken"] = token
+        return None
+    if parsed.scheme not in {"http", "https"}:
+        return None
+    host = (parsed.hostname or "").lower()
+    path = parsed.path or ""
+    candidate: str | None = None
+    if host in {"youtu.be", "www.youtu.be"}:
+        candidate = path.strip("/").split("/")[0]
+    elif host in {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}:
+        if path == "/watch":
+            candidate = parse_qs(parsed.query).get("v", [None])[0]
         else:
-            ids = [parse(url) for url in urls]
-        videos = {}
-        unique = list(dict.fromkeys(filter(None, ids)))
-        for i in range(0, len(unique), 50):
-            page = await request(
-                client,
-                "videos",
-                part="snippet,status,contentDetails",
-                id=",".join(unique[i : i + 50]),
+            for prefix in ("/shorts/", "/embed/", "/live/"):
+                if path.startswith(prefix):
+                    candidate = path[len(prefix) :].split("/")[0]
+                    break
+    if candidate and _VIDEO_ID_RE.match(candidate):
+        return candidate
+    return None
+
+
+def extract_playlist_id(raw_url: str) -> str | None:
+    try:
+        parsed = urlsplit(raw_url.strip())
+    except ValueError:
+        return None
+    if parsed.scheme not in {"http", "https"}:
+        return None
+    host = (parsed.hostname or "").lower()
+    if "youtube.com" not in host:
+        return None
+    list_id = parse_qs(parsed.query).get("list", [None])[0]
+    if list_id and _PLAYLIST_ID_RE.match(list_id):
+        return list_id
+    return None
+
+
+class YouTubeError(RuntimeError):
+    def __init__(self, message: str, status_code: int = 502) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class YouTubeClient:
+    def __init__(self, api_key: str | None = None, timeout: float = 10.0) -> None:
+        self._api_key = (api_key if api_key is not None else get_settings().youtube_api_key).strip()
+        self._timeout = timeout
+
+    def _require_key(self) -> str:
+        if not self._api_key:
+            raise YouTubeError(
+                "YOUTUBE_API_KEY is not configured on the server. Use manual mode instead.",
+                status_code=503,
             )
-            for item in page.get("items", []):
-                s = item["snippet"]
-                if item["status"].get("privacyStatus") == "private":
-                    continue
-                thumbs = s.get("thumbnails", {})
-                videos[item["id"]] = dict(
-                    title=s["title"],
-                    creator=s["channelTitle"],
-                    duration=int(
-                        isodate.parse_duration(
-                            item["contentDetails"]["duration"]
-                        ).total_seconds()
-                    ),
-                    embeddable=item["status"].get("embeddable", True),
-                    thumbnail=thumbs.get("medium", thumbs.get("default", {})).get(
-                        "url", ""
-                    ),
-                    fetched=now(),
+        return self._api_key
+
+    async def _get(self, client: httpx.AsyncClient, endpoint: str, params: dict[str, Any]) -> dict[str, Any]:
+        key = self._require_key()
+        last_exc: Exception | None = None
+        for attempt in range(2):
+            try:
+                resp = await client.get(
+                    f"{_YT_API}/{endpoint}",
+                    params={**params, "key": key},
+                    timeout=self._timeout,
                 )
-        return title, ids, videos
+                if resp.status_code == 403:
+                    raise YouTubeError("YouTube API key rejected or quota exceeded.", status_code=429)
+                if resp.status_code == 400:
+                    raise YouTubeError("YouTube rejected the request or API key is invalid.", status_code=400)
+                resp.raise_for_status()
+                return resp.json()
+            except YouTubeError:
+                raise
+            except (httpx.TimeoutException, httpx.TransportError) as exc:
+                last_exc = exc
+                if attempt == 1:
+                    break
+        raise YouTubeError(f"YouTube request failed: {last_exc}", status_code=502)
+
+    async def fetch_videos(self, video_ids: list[str], existing_ids: set[str] | None = None) -> list[dict[str, Any]]:
+        seen = existing_ids or set()
+        unique = list(dict.fromkeys([vid for vid in video_ids if _VIDEO_ID_RE.match(vid)]))
+        results: dict[str, dict[str, Any]] = {}
+        async with httpx.AsyncClient() as client:
+            for i in range(0, len(unique), 50):
+                batch = unique[i : i + 50]
+                data = await self._get(
+                    client,
+                    "videos",
+                    {"part": "snippet,contentDetails,status", "id": ",".join(batch)},
+                )
+                for item in data.get("items", []):
+                    vid = item.get("id", "")
+                    snippet = item.get("snippet", {})
+                    details = item.get("contentDetails", {})
+                    status = item.get("status", {})
+                    thumbs = snippet.get("thumbnails", {})
+                    thumb = (
+                        thumbs.get("medium", {}).get("url")
+                        or thumbs.get("default", {}).get("url")
+                        or ""
+                    )
+                    results[vid] = {
+                        "video_id": vid,
+                        "title": snippet.get("title", ""),
+                        "creator": snippet.get("channelTitle", ""),
+                        "thumbnail": thumb,
+                        "duration": parse_iso_duration(details.get("duration")),
+                        "available": True,
+                        "duplicate": vid in seen,
+                        "embeddable": bool(status.get("embeddable", True)),
+                    }
+        return [
+            results.get(
+                vid,
+                {
+                    "video_id": vid,
+                    "title": "",
+                    "creator": "",
+                    "thumbnail": "",
+                    "duration": 0,
+                    "available": False,
+                    "duplicate": vid in seen,
+                    "embeddable": False,
+                },
+            )
+            for vid in unique
+        ]
+
+    async def fetch_playlist(self, playlist_id: str, existing_ids: set[str] | None = None) -> dict[str, Any]:
+        async with httpx.AsyncClient() as client:
+            meta = await self._get(client, "playlists", {"part": "snippet", "id": playlist_id})
+            items_meta = meta.get("items", [])
+            if not items_meta:
+                raise YouTubeError("Playlist not found or is private.", status_code=404)
+            title = items_meta[0].get("snippet", {}).get("title", "YouTube Playlist")
+
+            video_ids: list[str] = []
+            page_token: str | None = None
+            for _ in range(10):  # Guard against runaway pagination (up to 500 items)
+                params: dict[str, Any] = {
+                    "part": "contentDetails",
+                    "playlistId": playlist_id,
+                    "maxResults": 50,
+                }
+                if page_token:
+                    params["pageToken"] = page_token
+                page = await self._get(client, "playlistItems", params)
+                for row in page.get("items", []):
+                    vid = row.get("contentDetails", {}).get("videoId")
+                    if vid:
+                        video_ids.append(vid)
+                page_token = page.get("nextPageToken")
+                if not page_token:
+                    break
+
+        items = await self.fetch_videos(video_ids, existing_ids=existing_ids) if video_ids else []
+        return {"title": title, "items": items}

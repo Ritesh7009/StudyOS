@@ -1,0 +1,593 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptNumber(data, key, minVal, maxVal) {
+      return !(key in data) || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isBoundedList(data, key, maxLen) {
+      return !(key in data) || (data[key] is list && data[key].size() <= maxLen);
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 255
+        && (!( 'demo' in data ) || data.demo is bool)
+        && data.daily is number && data.daily >= 1 && data.daily <= 1440
+        && data.days is list && data.days.size() <= 7
+        && (data.days.size() == 0 || data.days[0] is number)
+        && data.auto_complete is bool
+        && data.auto_next is bool
+        && data.theme is string && data.theme in ['dark', 'light']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCourse(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.description is string && data.description.size() <= 5000
+        && data.category is string && data.category.size() <= 80
+        && data.cover is string && data.cover in ['Alpine', 'Forest', 'Dusk', 'Slate']
+        && data.difficulty is string && data.difficulty in ['Beginner', 'Intermediate', 'Advanced', 'Mixed']
+        && isOptString(data, 'tags', 255)
+        && isOptString(data, 'objectives', 2000)
+        && isOptString(data, 'prerequisites', 2000)
+        && isOptString(data, 'deadline', 10)
+        && data.archived is bool
+        && data.version is number && data.version >= 1 && data.version <= 1000000
+        && isOptString(data, 'accessed', 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidModule(data, userId, courseId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.courseId is string && data.courseId == courseId && isValidId(data.courseId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.position is number && data.position >= 0 && data.position <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLesson(data, userId, courseId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.courseId is string && data.courseId == courseId && isValidId(data.courseId)
+        && data.moduleId is string && isValidId(data.moduleId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && isOptString(data, 'original', 240)
+        && data.kind is string && data.kind.size() >= 1 && data.kind.size() <= 40
+        && isOptString(data, 'url', 2000)
+        && isOptString(data, 'description', 40000)
+        && data.duration is number && data.duration >= 0 && data.duration <= 604800
+        && isOptString(data, 'difficulty', 32)
+        && isOptString(data, 'objectives', 2000)
+        && data.required is bool
+        && isOptNumber(data, 'start', 0, 604800)
+        && isOptNumber(data, 'end', 0, 604800)
+        && isOptString(data, 'creator', 120)
+        && isOptString(data, 'video_id', 32)
+        && isOptString(data, 'thumbnail', 1000)
+        && (!( 'embeddable' in data ) || data.embeddable is bool)
+        && data.position is number && data.position >= 0 && data.position <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProgress(data, userId, lessonId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.courseId is string && isValidId(data.courseId)
+        && data.lessonId is string && data.lessonId == lessonId && isValidId(data.lessonId)
+        && data.seconds is number && data.seconds >= 0 && data.seconds <= 604800
+        && data.ended is bool
+        && isOptString(data, 'completed', 40)
+        && data.accessed is string && data.accessed.size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPath(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && isOptString(data, 'description', 4000)
+        && data.courses is list && data.courses.size() <= 50
+        && (data.courses.size() == 0 || data.courses[0] is string)
+        && isBoundedList(data, 'entries', 50)
+        && isOptString(data, 'prerequisites', 1000)
+        && isOptString(data, 'milestones', 1000)
+        && isBoundedList(data, 'milestones_list', 50)
+        && isOptString(data, 'deadline', 10)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNote(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isOptString(data, 'courseId', 128)
+        && isOptString(data, 'lessonId', 128)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.body is string && data.body.size() <= 60000
+        && isOptString(data, 'tags', 255)
+        && data.pinned is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookmark(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.courseId is string && isValidId(data.courseId)
+        && data.lessonId is string && isValidId(data.lessonId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidResource(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.url is string && data.url.size() >= 1 && data.url.size() <= 2000 && data.url.matches('^https?://.+')
+        && data.kind is string && data.kind.size() >= 1 && data.kind.size() <= 40
+        && isOptString(data, 'collection', 80)
+        && isOptString(data, 'tags', 255)
+        && isOptString(data, 'description', 2000)
+        && data.favorite is bool
+        && isOptString(data, 'accessed', 40)
+        && isBoundedList(data, 'lessons', 50)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTask(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isOptString(data, 'courseId', 128)
+        && isOptString(data, 'lessonId', 128)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && data.kind is string && data.kind.size() >= 1 && data.kind.size() <= 32
+        && isOptString(data, 'date', 10)
+        && data.minutes is number && data.minutes >= 0 && data.minutes <= 1440
+        && data.done is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSession(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isOptString(data, 'lessonId', 128)
+        && data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.seconds is number && data.seconds >= 1 && data.seconds <= 86400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPractice(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isOptString(data, 'courseId', 128)
+        && isOptString(data, 'moduleId', 128)
+        && isOptString(data, 'lessonId', 128)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 2000
+        && data.kind is string && data.kind.size() >= 1 && data.kind.size() <= 40
+        && isOptString(data, 'topic', 80)
+        && isOptString(data, 'explanation', 5000)
+        && isBoundedList(data, 'options', 10)
+        && isOptString(data, 'correct_answer', 500)
+        && isOptString(data, 'language', 40)
+        && isOptString(data, 'starter_code', 20000)
+        && isOptString(data, 'examples', 5000)
+        && isOptString(data, 'constraints', 1000)
+        && isOptString(data, 'draft_code', 20000)
+        && isBoundedList(data, 'checklist', 50)
+        && data.done is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAttempt(data, userId, practiceId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.practiceId is string && data.practiceId == practiceId && isValidId(data.practiceId)
+        && data.answer is string && data.answer.size() <= 20000
+        && (!( 'correct' in data ) || data.correct == null || data.correct is bool)
+        && isOptString(data, 'feedback', 255)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDeck(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isOptString(data, 'courseId', 128)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && isOptString(data, 'description', 2000)
+        && isOptString(data, 'tags', 255)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCard(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.deckId is string && isValidId(data.deckId)
+        && isOptString(data, 'lessonId', 128)
+        && isOptString(data, 'noteId', 128)
+        && data.kind is string && data.kind in ['qa', 'code', 'concept']
+        && data.front is string && data.front.size() >= 1 && data.front.size() <= 5000
+        && data.back is string && data.back.size() >= 1 && data.back.size() <= 10000
+        && isOptString(data, 'code_language', 40)
+        && data.ease_factor is number && data.ease_factor >= 1.3 && data.ease_factor <= 5.0
+        && data.interval is number && data.interval >= 0 && data.interval <= 36500
+        && data.repetitions is number && data.repetitions >= 0 && data.repetitions <= 100000
+        && data.lapses is number && data.lapses >= 0 && data.lapses <= 100000
+        && data.due_date is string && data.due_date.size() == 10 && data.due_date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.suspended is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCardReview(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.cardId is string && isValidId(data.cardId)
+        && data.deckId is string && isValidId(data.deckId)
+        && data.rating is string && data.rating in ['again', 'hard', 'good', 'easy']
+        && data.previous_interval is number && data.previous_interval >= 0 && data.previous_interval <= 36500
+        && data.new_interval is number && data.new_interval >= 0 && data.new_interval <= 36500
+        && data.ease_factor is number && data.ease_factor >= 1.3 && data.ease_factor <= 5.0
+        && data.reviewedAt is timestamp;
+    }
+
+    // Owner-only user profile and study settings (PII isolated to owner)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().keys().hasAll(['ownerId', 'name', 'email', 'daily', 'days', 'auto_complete', 'auto_next', 'theme', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'name', 'email', 'demo', 'daily', 'days', 'auto_complete', 'auto_next', 'theme', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'daily', 'days', 'auto_complete', 'auto_next', 'theme', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // Courses
+      match /courses/{courseId} {
+        allow get: if isValidId(userId) && isValidId(courseId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(courseId) && isVerifiedOwner(userId)
+          && isValidCourse(incoming(), userId)
+          && incoming().keys().hasAll(['ownerId', 'title', 'description', 'category', 'cover', 'difficulty', 'archived', 'version', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'title', 'description', 'category', 'cover', 'difficulty', 'tags', 'objectives', 'prerequisites', 'deadline', 'archived', 'version', 'accessed', 'createdAt', 'updatedAt'])
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(courseId) && isVerifiedOwner(userId)
+          && isValidCourse(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'cover', 'difficulty', 'tags', 'objectives', 'prerequisites', 'deadline', 'archived', 'version', 'accessed', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(courseId) && isVerifiedOwner(userId);
+
+        // Modules inside a course
+        match /modules/{moduleId} {
+          allow get: if isValidId(userId) && isValidId(courseId) && isValidId(moduleId) && isOwner(userId);
+          allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+          allow create: if isValidId(userId) && isValidId(courseId) && isValidId(moduleId) && isVerifiedOwner(userId)
+            && isValidModule(incoming(), userId, courseId)
+            && incoming().keys().hasAll(['ownerId', 'courseId', 'title', 'position', 'createdAt', 'updatedAt'])
+            && incoming().keys().hasOnly(['ownerId', 'courseId', 'title', 'position', 'createdAt', 'updatedAt'])
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && exists(/databases/$(database)/documents/users/$(userId)/courses/$(courseId));
+          allow update: if isValidId(userId) && isValidId(courseId) && isValidId(moduleId) && isVerifiedOwner(userId)
+            && isValidModule(incoming(), userId, courseId)
+            && incoming().ownerId == existing().ownerId
+            && incoming().courseId == existing().courseId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'position', 'updatedAt']);
+          allow delete: if isValidId(userId) && isValidId(courseId) && isValidId(moduleId) && isVerifiedOwner(userId);
+        }
+
+        // Lessons inside a course
+        match /lessons/{lessonId} {
+          allow get: if isValidId(userId) && isValidId(courseId) && isValidId(lessonId) && isOwner(userId);
+          allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+          allow create: if isValidId(userId) && isValidId(courseId) && isValidId(lessonId) && isVerifiedOwner(userId)
+            && isValidLesson(incoming(), userId, courseId)
+            && incoming().keys().hasAll(['ownerId', 'courseId', 'moduleId', 'title', 'kind', 'duration', 'required', 'position', 'createdAt', 'updatedAt'])
+            && incoming().keys().hasOnly(['ownerId', 'courseId', 'moduleId', 'title', 'original', 'kind', 'url', 'description', 'duration', 'difficulty', 'objectives', 'required', 'start', 'end', 'creator', 'video_id', 'thumbnail', 'embeddable', 'position', 'createdAt', 'updatedAt'])
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && exists(/databases/$(database)/documents/users/$(userId)/courses/$(courseId));
+          allow update: if isValidId(userId) && isValidId(courseId) && isValidId(lessonId) && isVerifiedOwner(userId)
+            && isValidLesson(incoming(), userId, courseId)
+            && incoming().ownerId == existing().ownerId
+            && incoming().courseId == existing().courseId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['moduleId', 'title', 'original', 'kind', 'url', 'description', 'duration', 'difficulty', 'objectives', 'required', 'start', 'end', 'creator', 'video_id', 'thumbnail', 'embeddable', 'position', 'updatedAt']);
+          allow delete: if isValidId(userId) && isValidId(courseId) && isValidId(lessonId) && isVerifiedOwner(userId);
+        }
+      }
+
+      // Lesson playback progress
+      match /progress/{lessonId} {
+        allow get: if isValidId(userId) && isValidId(lessonId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(lessonId) && isVerifiedOwner(userId)
+          && isValidProgress(incoming(), userId, lessonId)
+          && incoming().keys().hasAll(['ownerId', 'courseId', 'lessonId', 'seconds', 'ended', 'accessed', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'courseId', 'lessonId', 'seconds', 'ended', 'completed', 'accessed', 'updatedAt'])
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(lessonId) && isVerifiedOwner(userId)
+          && isValidProgress(incoming(), userId, lessonId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().courseId == existing().courseId
+          && incoming().lessonId == existing().lessonId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['seconds', 'ended', 'completed', 'accessed', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(lessonId) && isVerifiedOwner(userId);
+      }
+
+      // Learning paths
+      match /paths/{pathId} {
+        allow get: if isValidId(userId) && isValidId(pathId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(pathId) && isVerifiedOwner(userId)
+          && isValidPath(incoming(), userId)
+          && incoming().keys().hasAll(['ownerId', 'title', 'courses', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'title', 'description', 'courses', 'entries', 'prerequisites', 'milestones', 'milestones_list', 'deadline', 'createdAt', 'updatedAt'])
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(pathId) && isVerifiedOwner(userId)
+          && isValidPath(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'courses', 'entries', 'prerequisites', 'milestones', 'milestones_list', 'deadline', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(pathId) && isVerifiedOwner(userId);
+      }
+
+      // Notes
+      match /notes/{noteId} {
+        allow get: if isValidId(userId) && isValidId(noteId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(noteId) && isVerifiedOwner(userId)
+          && isValidNote(incoming(), userId)
+          && incoming().keys().hasAll(['ownerId', 'title', 'body', 'pinned', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'courseId', 'lessonId', 'title', 'body', 'tags', 'pinned', 'createdAt', 'updatedAt'])
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(noteId) && isVerifiedOwner(userId)
+          && isValidNote(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['courseId', 'lessonId', 'title', 'body', 'tags', 'pinned', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(noteId) && isVerifiedOwner(userId);
+      }
+
+      // Bookmarks
+      match /bookmarks/{bookmarkId} {
+        allow get: if isValidId(userId) && isValidId(bookmarkId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(bookmarkId) && isVerifiedOwner(userId)
+          && isValidBookmark(incoming(), userId)
+          && incoming().keys().hasAll(['ownerId', 'courseId', 'lessonId', 'title', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'courseId', 'lessonId', 'title', 'createdAt', 'updatedAt'])
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(bookmarkId) && isVerifiedOwner(userId);
+      }
+
+      // Resources
+      match /resources/{resourceId} {
+        allow get: if isValidId(userId) && isValidId(resourceId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(resourceId) && isVerifiedOwner(userId)
+          && isValidResource(incoming(), userId)
+          && incoming().keys().hasAll(['ownerId', 'title', 'url', 'kind', 'favorite', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'title', 'url', 'kind', 'collection', 'tags', 'description', 'favorite', 'accessed', 'lessons', 'createdAt', 'updatedAt'])
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(resourceId) && isVerifiedOwner(userId)
+          && isValidResource(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'url', 'kind', 'collection', 'tags', 'description', 'favorite', 'accessed', 'lessons', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(resourceId) && isVerifiedOwner(userId);
+      }
+
+      // Planner tasks
+      match /tasks/{taskId} {
+        allow get: if isValidId(userId) && isValidId(taskId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(taskId) && isVerifiedOwner(userId)
+          && isValidTask(incoming(), userId)
+          && incoming().keys().hasAll(['ownerId', 'title', 'kind', 'minutes', 'done', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'courseId', 'lessonId', 'title', 'kind', 'date', 'minutes', 'done', 'createdAt', 'updatedAt'])
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(taskId) && isVerifiedOwner(userId)
+          && isValidTask(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['courseId', 'lessonId', 'title', 'kind', 'date', 'minutes', 'done', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(taskId) && isVerifiedOwner(userId);
+      }
+
+      // Study sessions
+      match /sessions/{sessionId} {
+        allow get: if isValidId(userId) && isValidId(sessionId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(sessionId) && isVerifiedOwner(userId)
+          && isValidSession(incoming(), userId)
+          && incoming().keys().hasAll(['ownerId', 'date', 'seconds', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'lessonId', 'date', 'seconds', 'createdAt', 'updatedAt'])
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(sessionId) && isVerifiedOwner(userId);
+      }
+
+      // Practice items & immutable attempts subcollection
+      match /practice/{practiceId} {
+        allow get: if isValidId(userId) && isValidId(practiceId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(practiceId) && isVerifiedOwner(userId)
+          && isValidPractice(incoming(), userId)
+          && incoming().keys().hasAll(['ownerId', 'title', 'kind', 'done', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'courseId', 'moduleId', 'lessonId', 'title', 'kind', 'topic', 'explanation', 'options', 'correct_answer', 'language', 'starter_code', 'examples', 'constraints', 'draft_code', 'checklist', 'done', 'createdAt', 'updatedAt'])
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(practiceId) && isVerifiedOwner(userId)
+          && isValidPractice(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['courseId', 'moduleId', 'lessonId', 'title', 'kind', 'topic', 'explanation', 'options', 'correct_answer', 'language', 'starter_code', 'examples', 'constraints', 'draft_code', 'checklist', 'done', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(practiceId) && isVerifiedOwner(userId);
+
+        match /attempts/{attemptId} {
+          allow get: if isValidId(userId) && isValidId(practiceId) && isValidId(attemptId) && isOwner(userId);
+          allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+          allow create: if isValidId(userId) && isValidId(practiceId) && isValidId(attemptId) && isVerifiedOwner(userId)
+            && isValidAttempt(incoming(), userId, practiceId)
+            && incoming().keys().hasAll(['ownerId', 'practiceId', 'answer', 'createdAt'])
+            && incoming().keys().hasOnly(['ownerId', 'practiceId', 'answer', 'correct', 'feedback', 'createdAt'])
+            && incoming().createdAt == request.time
+            && exists(/databases/$(database)/documents/users/$(userId)/practice/$(practiceId));
+          allow update: if false;
+          allow delete: if false;
+        }
+      }
+
+      // Decks
+      match /decks/{deckId} {
+        allow get: if isValidId(userId) && isValidId(deckId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(deckId) && isVerifiedOwner(userId)
+          && isValidDeck(incoming(), userId)
+          && incoming().keys().hasAll(['ownerId', 'title', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'courseId', 'title', 'description', 'tags', 'createdAt', 'updatedAt'])
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(deckId) && isVerifiedOwner(userId)
+          && isValidDeck(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['courseId', 'title', 'description', 'tags', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(deckId) && isVerifiedOwner(userId);
+      }
+
+      // Flashcards
+      match /cards/{cardId} {
+        allow get: if isValidId(userId) && isValidId(cardId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(cardId) && isVerifiedOwner(userId)
+          && isValidCard(incoming(), userId)
+          && incoming().keys().hasAll(['ownerId', 'deckId', 'kind', 'front', 'back', 'ease_factor', 'interval', 'repetitions', 'lapses', 'due_date', 'suspended', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'deckId', 'lessonId', 'noteId', 'kind', 'front', 'back', 'code_language', 'ease_factor', 'interval', 'repetitions', 'lapses', 'due_date', 'suspended', 'createdAt', 'updatedAt'])
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId)/decks/$(incoming().deckId));
+        allow update: if isValidId(userId) && isValidId(cardId) && isVerifiedOwner(userId)
+          && isValidCard(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['deckId', 'lessonId', 'noteId', 'kind', 'front', 'back', 'code_language', 'ease_factor', 'interval', 'repetitions', 'lapses', 'due_date', 'suspended', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(cardId) && isVerifiedOwner(userId);
+      }
+
+      // Append-only SM-2 review history
+      match /card_reviews/{reviewId} {
+        allow get: if isValidId(userId) && isValidId(reviewId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(reviewId) && isVerifiedOwner(userId)
+          && isValidCardReview(incoming(), userId)
+          && incoming().keys().hasAll(['ownerId', 'cardId', 'deckId', 'rating', 'previous_interval', 'new_interval', 'ease_factor', 'reviewedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'cardId', 'deckId', 'rating', 'previous_interval', 'new_interval', 'ease_factor', 'reviewedAt'])
+          && incoming().reviewedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId)/cards/$(incoming().cardId));
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

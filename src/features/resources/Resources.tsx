@@ -1,0 +1,424 @@
+import { useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  Trash2,
+  Plus,
+  Pencil,
+  ExternalLink,
+  Star,
+  Download,
+  Upload,
+} from "lucide-react";
+import { toast } from "sonner";
+import { useData, save, remove, qc, download } from "../../services/api";
+import { Button } from "../../components/ui/button";
+import { Icon, Loading, Modal, values } from "../../components/ui/common";
+import {
+  safeHref,
+  type Full,
+  type Item,
+  type Resource,
+  type Summary,
+} from "../../types";
+import useDebounce from "../../hooks/useDebounce";
+
+export function LessonSelect({
+  initial,
+  required = false,
+}: {
+  initial?: string;
+  required?: boolean;
+}) {
+  const [id, set] = useState(""),
+    courses = useData<Summary[]>("courses?limit=200&sort=name"),
+    c = useData<Full>("courses/" + id, !!id);
+  return (
+    <div className="pair">
+      <label>
+        Course
+        <select onChange={(e) => set(e.target.value)}>
+          <option value="">Choose a course</option>
+          {courses.data?.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.title}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Lesson
+        <select name="lesson_id" required={required}>
+          <option value={initial || ""}>
+            {initial ? "Keep current lesson" : "Select lesson"}
+          </option>
+          {c.data?.modules.map((m) => (
+            <optgroup key={m.id} label={m.title}>
+              {m.lessons.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.title}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </label>
+    </div>
+  );
+}
+
+const RESOURCE_KINDS = [
+  "Personal link",
+  "YouTube video",
+  "YouTube playlist",
+  "Documentation",
+  "Article",
+  "GitHub",
+  "PDF",
+  "External course",
+];
+
+function safeHost(raw: string): string {
+  try {
+    return new URL(raw).hostname;
+  } catch {
+    return "link";
+  }
+}
+
+export default function Resources({ lesson }: { lesson?: string }) {
+  const [q, search] = useState(""),
+    [filter, by] = useState(""),
+    [kindFilter, byKind] = useState(""),
+    [onlyFav, setOnlyFav] = useState(false),
+    [sort, order] = useState("updated"),
+    [edit, set] = useState<Resource | null>(),
+    [checked, select] = useState<string[]>([]),
+    [attach, move] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const { data, error } = useData<Resource[]>(
+    "resources?limit=500&q=" +
+      encodeURIComponent(useDebounce(q)) +
+      "&sort=" +
+      sort,
+  );
+  const items = data?.filter(
+    (r) =>
+      (!lesson || r.lessons.includes(lesson)) &&
+      (!filter || r.collection === filter) &&
+      (!kindFilter || r.kind === kindFilter) &&
+      (!onlyFav || r.favorite),
+  );
+
+  async function bulk(id?: string) {
+    if (!id && !confirm("Delete selected resources?")) return;
+    for (const r of data || [])
+      if (checked.includes(r.id))
+        await save(
+          "resources/" + r.id,
+          id ? { lessons: [...new Set([...r.lessons, id])] } : undefined,
+          id ? "PATCH" : "DELETE",
+          false,
+        );
+    await qc.invalidateQueries();
+    select([]);
+    move(false);
+  }
+
+  async function importJson(file: File) {
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (!Array.isArray(parsed)) throw new Error("Expected a JSON array of resources");
+      let created = 0,
+        skipped = 0;
+      for (const r of parsed) {
+        if (!r?.title || !r?.url) {
+          skipped++;
+          continue;
+        }
+        const ok = await save(
+          "resources",
+          {
+            title: String(r.title),
+            url: String(r.url),
+            kind: String(r.kind || "Personal link"),
+            collection: String(r.collection || ""),
+            tags: String(r.tags || ""),
+            description: String(r.description || ""),
+            favorite: !!r.favorite,
+            lessons: [],
+          },
+          "POST",
+          false,
+        );
+        if (ok) created++;
+        else skipped++;
+      }
+      toast.success(`Imported ${created} resource(s)` + (skipped ? `, skipped ${skipped}` : ""));
+      await qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("resources") });
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  }
+
+  return (
+    <div className="stack">
+      <div className="row wrap">
+        <h2 className="grow">Resource Library</h2>
+        {!lesson && (
+          <>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="application/json,.json"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void importJson(f);
+                e.target.value = "";
+              }}
+            />
+            <Button variant="secondary" onClick={() => fileRef.current?.click()}>
+              <Upload />
+              Import JSON
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={!data?.length}
+              onClick={() => download("studyos-resources.json", data || [])}
+            >
+              <Download />
+              Export JSON
+            </Button>
+          </>
+        )}
+        <Button onClick={() => set(null)}>
+          <Plus />
+          Add resource
+        </Button>
+      </div>
+      <div className="filters">
+        <input
+          placeholder="Search resources"
+          aria-label="Search resources"
+          onChange={(e) => search(e.target.value)}
+        />
+        <select aria-label="Collection" onChange={(e) => by(e.target.value)}>
+          <option value="">All collections</option>
+          {[...new Set(data?.map((r) => r.collection).filter(Boolean))].map(
+            (t) => (
+              <option key={t}>{t}</option>
+            ),
+          )}
+        </select>
+        <select aria-label="Type" onChange={(e) => byKind(e.target.value)}>
+          <option value="">All types</option>
+          {RESOURCE_KINDS.map((k) => (
+            <option key={k}>{k}</option>
+          ))}
+        </select>
+        <select
+          aria-label="Sort resources"
+          onChange={(e) => order(e.target.value)}
+        >
+          <option value="updated">Recently updated</option>
+          <option value="name">Name</option>
+        </select>
+      </div>
+      <div className="row wrap">
+        <button
+          className="link text-xs"
+          aria-pressed={onlyFav}
+          onClick={() => setOnlyFav((v) => !v)}
+        >
+          {onlyFav ? "Showing favorites only" : "Filter favorites"}
+        </button>
+        {!lesson && (
+          <small>
+            PDFs are stored as external URLs rather than uploaded files.
+          </small>
+        )}
+      </div>
+
+      {!!checked.length && (
+        <div className="row wrap">
+          <Button onClick={() => move(true)}>Attach to lesson</Button>
+          <Button variant="destructive" onClick={() => bulk()}>
+            Delete selected
+          </Button>
+        </div>
+      )}
+
+      {!items ? (
+        <Loading error={error} />
+      ) : !items.length ? (
+        <p>No matching resources. Save a link to keep it close at hand.</p>
+      ) : (
+        items.map((r) => {
+          const href = safeHref(r.url);
+          return (
+            <div key={r.id} className="line row wrap">
+              <input
+                type="checkbox"
+                aria-label={"Select " + r.title}
+                checked={checked.includes(r.id)}
+                onChange={(e) =>
+                  select(
+                    e.target.checked
+                      ? [...checked, r.id]
+                      : checked.filter((id) => id !== r.id),
+                  )
+                }
+              />
+              <div className="grow basis-40 min-w-0">
+                {href ? (
+                  <a
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="row"
+                    onClick={() => {
+                      void save("resources/" + r.id + "/access", {}, "POST", false);
+                    }}
+                  >
+                    <h3 className="truncate">{r.title}</h3>
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  </a>
+                ) : (
+                  <h3>{r.title}</h3>
+                )}
+                <small>
+                  {[safeHost(r.url), r.kind, r.collection, r.tags]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </small>
+                {r.description && <p className="text-sm">{r.description}</p>}
+              </div>
+              <Icon
+                title={r.favorite ? "Remove favorite" : "Favorite resource"}
+                onClick={() =>
+                  save("resources/" + r.id, { favorite: !r.favorite }, "PATCH")
+                }
+              >
+                <Star fill={r.favorite ? "currentColor" : "none"} />
+              </Icon>
+              <Icon title="Edit resource" onClick={() => set(r)}>
+                <Pencil />
+              </Icon>
+              <Icon
+                title="Delete resource"
+                onClick={() => remove("resources/" + r.id, r.title)}
+              >
+                <Trash2 />
+              </Icon>
+            </div>
+          );
+        })
+      )}
+
+      {attach && (
+        <Modal title="Attach selected resources" close={() => move(false)}>
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void bulk(values(e.currentTarget).lesson_id);
+            }}
+          >
+            <LessonSelect required />
+            <Button>Attach</Button>
+          </form>
+        </Modal>
+      )}
+      {edit !== undefined && (
+        <Modal
+          title={edit ? "Edit resource" : "Add resource"}
+          close={() => set(undefined)}
+        >
+          <form
+            className="stack"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const d = values(e.currentTarget);
+              if (
+                await save(
+                  edit ? "resources/" + edit.id : "resources",
+                  {
+                    ...d,
+                    favorite: d.favorite === "on",
+                    lessons: edit?.lessons || (lesson ? [lesson] : []),
+                  },
+                  edit ? "PATCH" : "POST",
+                )
+              )
+                set(undefined);
+            }}
+          >
+            {(
+              ["title", "url", "description", "collection", "tags"] as const
+            ).map((k) => (
+              <label className="capitalize" key={k}>
+                {k}
+                <input
+                  name={k}
+                  type={k === "url" ? "url" : "text"}
+                  required={["title", "url"].includes(k)}
+                  defaultValue={edit?.[k]}
+                />
+              </label>
+            ))}
+            <label>
+              Type
+              <select name="kind" defaultValue={edit?.kind}>
+                {RESOURCE_KINDS.map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </select>
+            </label>
+            <label className="row">
+              <input
+                type="checkbox"
+                name="favorite"
+                defaultChecked={edit?.favorite}
+              />
+              Mark as favorite
+            </label>
+            <Button>Save resource</Button>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+export function Bookmarks() {
+  const { data, error } =
+    useData<(Item & { course_id: string; lesson_id: string })[]>("bookmarks");
+  return (
+    <>
+      <h1>Bookmarks</h1>
+      {!data ? (
+        <Loading error={error} />
+      ) : !data.length ? (
+        <p>Bookmark a lesson from the learning workspace to revisit it here.</p>
+      ) : (
+        data.map((b) => (
+          <div key={b.id} className="line row">
+            <Link
+              className="grow"
+              to={"/courses/" + b.course_id + "/learn/" + b.lesson_id}
+            >
+              {b.title}
+            </Link>
+            <Icon
+              title="Remove bookmark"
+              onClick={() => remove("bookmarks/" + b.id, b.title)}
+            >
+              <Trash2 />
+            </Icon>
+          </div>
+        ))
+      )}
+    </>
+  );
+}

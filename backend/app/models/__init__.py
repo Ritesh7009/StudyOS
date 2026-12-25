@@ -1,275 +1,280 @@
-import uuid
-from datetime import datetime, timezone
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+from uuid import uuid4
 
 from sqlalchemy import (
-    JSON,
     Boolean,
-    Date,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
+    JSON,
     String,
     Text,
     UniqueConstraint,
-    Uuid,
 )
-from sqlalchemy.orm import DeclarativeBase, relationship
-from sqlalchemy.orm import mapped_column as col
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
-def now():
-    return datetime.now(timezone.utc)
+def _now() -> datetime:
+    return datetime.now(UTC)
 
 
-def fk(table, optional=False, delete="CASCADE"):
-    return col(
-        Uuid, ForeignKey(table + ".id", ondelete=delete), index=True, nullable=optional
-    )
-
-
-def string(default=""):
-    return col(Text, nullable=False, default=default)
-
-
-def flag(default=False):
-    return col(Boolean, nullable=False, default=default)
-
-
-def number(default=0):
-    return col(Integer, nullable=False, default=default)
+def _uid() -> str:
+    return str(uuid4())
 
 
 class Base(DeclarativeBase):
-    id = col(Uuid, primary_key=True, default=uuid.uuid4)
-    created_at = col(DateTime(timezone=True), default=now, nullable=False)
-    updated_at = col(DateTime(timezone=True), default=now, onupdate=now, nullable=False)
+    pass
 
 
-class User(Base):
+class TimestampMixin:
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uid)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now, nullable=False
+    )
+
+
+class User(Base, TimestampMixin):
     __tablename__ = "users"
-    email = col(String(320), unique=True, nullable=False)
-    name = string()
-    password_hash = string()
-    demo = flag()
+
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    daily_minutes: Mapped[int] = mapped_column(Integer, default=60, nullable=False)
+    study_days: Mapped[list[int]] = mapped_column(JSON, default=lambda: [1, 2, 3, 4, 5], nullable=False)
+    auto_complete: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    auto_next: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    theme: Mapped[str] = mapped_column(String(16), default="dark", nullable=False)
 
 
-class Owned(Base):
-    __abstract__ = True
-    user_id = fk("users")
-
-
-class SessionToken(Owned):
+class RefreshSession(Base):
     __tablename__ = "refresh_sessions"
-    digest = col(String(64), unique=True, nullable=False)
-    expires = col(DateTime(timezone=True), nullable=False, index=True)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
-class Preferences(Owned):
-    __tablename__ = "user_preferences"
-    __table_args__ = (UniqueConstraint("user_id"),)
-    daily = number(45)
-    days = col(JSON, default=lambda: [1, 2, 3, 4, 5])
-    auto_complete = flag()
-    auto_next = flag()
-    theme = string("dark")
-
-
-class Category(Owned):
-    __tablename__ = "course_categories"
-    __table_args__ = (UniqueConstraint("user_id", "title"),)
-    title = string()
-
-
-class Course(Owned):
+class Course(Base, TimestampMixin):
     __tablename__ = "courses"
-    title = string()
-    description = string()
-    objectives = string()
-    prerequisites = string()
-    difficulty = string("Beginner")
-    tags = string()
-    cover = string("Alpine")
-    category_id = fk("course_categories", True, "SET NULL")
-    category = relationship(Category, lazy="joined")
-    archived = flag()
-    deadline = col(Date)
-    version = number(1)
-    accessed = col(DateTime(timezone=True), index=True)
-    modules = relationship("Module", order_by="Module.position", passive_deletes="all")
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    category: Mapped[str] = mapped_column(String(80), default="General", nullable=False)
+    cover: Mapped[str] = mapped_column(String(32), default="Alpine", nullable=False)
+    difficulty: Mapped[str] = mapped_column(String(32), default="Beginner", nullable=False)
+    tags: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    objectives: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    prerequisites: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    deadline: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    accessed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
-class Module(Owned):
-    __tablename__ = "course_modules"
-    course_id = fk("courses")
-    title = string()
-    position = number()
-    lessons = relationship("Lesson", order_by="Lesson.position", passive_deletes="all")
-    __table_args__ = (
-        UniqueConstraint(
-            "course_id", "position", deferrable=True, initially="DEFERRED"
-        ),
-    )
+class Module(Base, TimestampMixin):
+    __tablename__ = "modules"
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    course_id: Mapped[str] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
 
-class Video(Base):
-    __tablename__ = "youtube_videos"
-    video_id = col(String(11), unique=True, nullable=False)
-    title = string()
-    creator = string()
-    thumbnail = string()
-    duration = number()
-    embeddable = flag(True)
-    fetched = col(DateTime(timezone=True), index=True)
-
-
-class Lesson(Owned):
+class Lesson(Base, TimestampMixin):
     __tablename__ = "lessons"
-    module_id = fk("course_modules")
-    position = number()
-    title = string()
-    description = string()
-    objectives = string()
-    difficulty = string()
-    kind = string()
-    url = string()
-    video_ref = fk("youtube_videos", True, "SET NULL")
-    video = relationship(Video, lazy="joined")
-    duration = number()
-    creator = string()
-    start = number()
-    end = number()
-    required = flag(True)
-    progress = relationship(
-        "Progress", uselist=False, lazy="joined", passive_deletes="all"
-    )
-    __table_args__ = (
-        UniqueConstraint(
-            "module_id", "position", deferrable=True, initially="DEFERRED"
-        ),
-    )
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    course_id: Mapped[str] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True, nullable=False)
+    module_id: Mapped[str] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(240), nullable=False)
+    original_title: Mapped[str] = mapped_column(String(240), default="", nullable=False)
+    kind: Mapped[str] = mapped_column(String(40), default="Text", nullable=False)
+    url: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    duration: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    difficulty: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    objectives: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    required: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    start_seconds: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    end_seconds: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    creator: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    video_id: Mapped[str] = mapped_column(String(32), default="", index=True, nullable=False)
+    thumbnail: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    embeddable: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    position: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
 
-class Progress(Owned):
+class LessonProgress(Base):
     __tablename__ = "lesson_progress"
-    __table_args__ = (UniqueConstraint("lesson_id"),)
-    lesson_id = fk("lessons")
-    seconds = number()
-    completed = col(DateTime(timezone=True))
-    ended = flag()
-    accessed = col(DateTime(timezone=True), default=now)
+    __table_args__ = (UniqueConstraint("user_id", "lesson_id", name="uq_user_lesson_progress"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    lesson_id: Mapped[str] = mapped_column(ForeignKey("lessons.id", ondelete="CASCADE"), index=True, nullable=False)
+    seconds: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    ended: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    accessed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 
 
-class Path(Owned):
+class LearningPath(Base, TimestampMixin):
     __tablename__ = "learning_paths"
-    title = string()
-    prerequisites = string()
-    milestones = string()
-    deadline = col(Date)
-    entries = relationship(
-        "PathEntry",
-        order_by="PathEntry.position",
-        lazy="selectin",
-        passive_deletes="all",
-    )
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    courses: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    entries: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    prerequisites: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    milestones: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    milestones_list: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    deadline: Mapped[str | None] = mapped_column(String(10), nullable=True)
 
 
-class PathEntry(Base):
-    __tablename__ = "learning_path_courses"
-    __table_args__ = (
-        UniqueConstraint("path_id", "course_id"),
-        UniqueConstraint("path_id", "position"),
-    )
-    path_id = fk("learning_paths")
-    course_id = fk("courses")
-    position = number()
-
-
-class Note(Owned):
+class Note(Base, TimestampMixin):
     __tablename__ = "notes"
-    lesson_id = fk("lessons", True)
-    title = string()
-    body = string()
-    tags = string()
-    pinned = flag()
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    course_id: Mapped[str | None] = mapped_column(ForeignKey("courses.id", ondelete="SET NULL"), nullable=True)
+    lesson_id: Mapped[str | None] = mapped_column(ForeignKey("lessons.id", ondelete="SET NULL"), index=True, nullable=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    body: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    tags: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    pinned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
 
-class Bookmark(Owned):
+class Bookmark(Base, TimestampMixin):
     __tablename__ = "bookmarks"
-    __table_args__ = (UniqueConstraint("user_id", "lesson_id"),)
-    lesson_id = fk("lessons")
-    title = string()
+    __table_args__ = (UniqueConstraint("user_id", "lesson_id", name="uq_user_lesson_bookmark"),)
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    course_id: Mapped[str] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), nullable=False)
+    lesson_id: Mapped[str] = mapped_column(ForeignKey("lessons.id", ondelete="CASCADE"), nullable=False)
+    title: Mapped[str] = mapped_column(String(240), nullable=False)
 
 
-class Collection(Owned):
-    __tablename__ = "resource_collections"
-    __table_args__ = (UniqueConstraint("user_id", "title"),)
-    title = string()
-
-
-class Resource(Owned):
+class Resource(Base, TimestampMixin):
     __tablename__ = "resources"
-    __table_args__ = (UniqueConstraint("user_id", "url"),)
-    title = string()
-    url = string()
-    description = string()
-    tags = string()
-    kind = string()
-    collection_id = fk("resource_collections", True, "SET NULL")
-    collection = relationship(Collection, lazy="joined")
-    links = relationship("Link", lazy="selectin", passive_deletes="all")
+    __table_args__ = (UniqueConstraint("user_id", "url", name="uq_user_resource_url"),)
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    url: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(String(40), default="Personal link", nullable=False)
+    collection: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    tags: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    favorite: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    accessed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    lessons: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
 
 
-class Link(Base):
-    __tablename__ = "lesson_resources"
-    __table_args__ = (UniqueConstraint("lesson_id", "resource_id"),)
-    lesson_id = fk("lessons")
-    resource_id = fk("resources")
-
-
-class Plan(Owned):
-    __tablename__ = "study_plans"
-    title = string()
-    course_id = fk("courses", True)
-    deadline = col(Date)
-
-
-class Task(Owned):
+class StudyTask(Base, TimestampMixin):
     __tablename__ = "study_tasks"
-    title = string()
-    plan_id = fk("study_plans", True)
-    lesson_id = fk("lessons", True)
-    date = col(Date, index=True)
-    minutes = number()
-    done = flag()
-    kind = string()
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    course_id: Mapped[str | None] = mapped_column(ForeignKey("courses.id", ondelete="SET NULL"), nullable=True)
+    lesson_id: Mapped[str | None] = mapped_column(ForeignKey("lessons.id", ondelete="SET NULL"), index=True, nullable=True)
+    title: Mapped[str] = mapped_column(String(240), nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), default="Study", nullable=False)
+    date: Mapped[str | None] = mapped_column(String(10), index=True, nullable=True)
+    minutes: Mapped[int] = mapped_column(Integer, default=25, nullable=False)
+    done: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
 
-class Study(Owned):
+class StudySession(Base, TimestampMixin):
     __tablename__ = "study_sessions"
-    lesson_id = fk("lessons", True, "SET NULL")
-    seconds = number()
-    date = col(Date, index=True, nullable=False)
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    lesson_id: Mapped[str | None] = mapped_column(ForeignKey("lessons.id", ondelete="SET NULL"), nullable=True)
+    date: Mapped[str] = mapped_column(String(10), index=True, nullable=False)
+    seconds: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
-class Practice(Owned):
-    __tablename__ = "practice_tasks"
-    module_id = fk("course_modules", True)
-    lesson_id = fk("lessons", True)
-    title = string()
-    kind = string()
-    explanation = string()
-    done = flag()
+class PracticeItem(Base, TimestampMixin):
+    __tablename__ = "practice_items"
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    course_id: Mapped[str | None] = mapped_column(ForeignKey("courses.id", ondelete="SET NULL"), nullable=True)
+    module_id: Mapped[str | None] = mapped_column(ForeignKey("modules.id", ondelete="SET NULL"), nullable=True)
+    lesson_id: Mapped[str | None] = mapped_column(ForeignKey("lessons.id", ondelete="SET NULL"), index=True, nullable=True)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(String(40), default="Coding exercise", nullable=False)
+    topic: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    explanation: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    options: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    correct_answer: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    language: Mapped[str] = mapped_column(String(40), default="", nullable=False)
+    starter_code: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    examples: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    constraints: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    draft_code: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    checklist: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    done: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
 
-class Attempt(Owned):
+class PracticeAttempt(Base):
     __tablename__ = "practice_attempts"
-    practice_id = fk("practice_tasks")
-    answer = string()
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    practice_id: Mapped[str] = mapped_column(
+        ForeignKey("practice_items.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    answer: Mapped[str] = mapped_column(Text, nullable=False)
+    correct: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    feedback: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 
 
-class Receipt(Owned):
-    __tablename__ = "import_receipts"
-    __table_args__ = (UniqueConstraint("user_id", "key"),)
-    key = col(Uuid, nullable=False)
-    course_id = fk("courses")
-    count = number()
+class Deck(Base, TimestampMixin):
+    __tablename__ = "decks"
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    course_id: Mapped[str | None] = mapped_column(ForeignKey("courses.id", ondelete="SET NULL"), nullable=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    tags: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+
+
+class Flashcard(Base, TimestampMixin):
+    __tablename__ = "flashcards"
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    deck_id: Mapped[str] = mapped_column(ForeignKey("decks.id", ondelete="CASCADE"), index=True, nullable=False)
+    lesson_id: Mapped[str | None] = mapped_column(ForeignKey("lessons.id", ondelete="SET NULL"), nullable=True)
+    note_id: Mapped[str | None] = mapped_column(ForeignKey("notes.id", ondelete="SET NULL"), nullable=True)
+    kind: Mapped[str] = mapped_column(String(16), default="qa", nullable=False)
+    front: Mapped[str] = mapped_column(Text, nullable=False)
+    back: Mapped[str] = mapped_column(Text, nullable=False)
+    code_language: Mapped[str] = mapped_column(String(40), default="", nullable=False)
+    ease_factor: Mapped[float] = mapped_column(Float, default=2.5, nullable=False)
+    interval: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    repetitions: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    lapses: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    due_date: Mapped[str] = mapped_column(String(10), index=True, nullable=False)
+    suspended: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+
+class CardReview(Base):
+    __tablename__ = "card_reviews"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    card_id: Mapped[str] = mapped_column(ForeignKey("flashcards.id", ondelete="CASCADE"), index=True, nullable=False)
+    deck_id: Mapped[str] = mapped_column(ForeignKey("decks.id", ondelete="CASCADE"), index=True, nullable=False)
+    rating: Mapped[str] = mapped_column(String(10), nullable=False)
+    previous_interval: Mapped[int] = mapped_column(Integer, nullable=False)
+    new_interval: Mapped[int] = mapped_column(Integer, nullable=False)
+    ease_factor: Mapped[float] = mapped_column(Float, nullable=False)
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)

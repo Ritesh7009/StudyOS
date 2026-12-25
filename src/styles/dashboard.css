@@ -1,0 +1,176 @@
+.home {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 31%);
+  gap: 28px;
+  align-items: start;
+}
+
+.banner {
+  padding: 24px 26px;
+  align-items: flex-start;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background:
+    linear-gradient(90deg, rgba(10, 14, 30, 0.92), rgba(10, 16, 38, 0.56)),
+    url(/alpine.webp) center 44% / cover;
+  color: #f8fafc;
+  justify-content: center;
+  min-height: 176px;
+}
+
+.banner p,
+.banner small {
+  color: #e2e8f0;
+}
+
+.banner h2 {
+  font-size: 22px;
+}
+
+.banner > .row {
+  width: 100%;
+}
+
+.banner progress {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.kpi-cell {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.kpi-cell + .kpi-cell {
+  border-left: 1px solid var(--line);
+}
+
+.kpi-cell strong {
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.roadmap-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.roadmap-node {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 140ms ease;
+}
+
+.roadmap-node:hover {
+  border-color: var(--accent);
+}
+
+.roadmap-node.current {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.roadmap-node.done {
+  border-color: color-mix(in srgb, var(--green) 55%, var(--line));
+}
+
+.calendar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.calendar > div {
+  border: 1px solid var(--line);
+  padding: 8px;
+  min-height: 78px;
+  border-radius: 6px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.calendar > div.drag-over {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.heat-wrap {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 4px;
+  max-width: 560px;
+}
+
+.heat-col {
+  display: grid;
+  grid-template-rows: repeat(7, 1fr);
+  gap: 4px;
+}
+
+.heat-cell {
+  aspect-ratio: 1;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.flashcard-stage {
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 32px 26px;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+}
+
+@media (max-width: 1060px) {
+  .home {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .kpi-cell:nth-child(3) {
+    border-left: none;
+    border-top: 1px solid var(--line);
+  }
+  .kpi-cell:nth-child(4) {
+    border-top: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 540px) {
+  .banner {
+    padding: 18px;
+  }
+  .kpi-strip {
+    grid-template-columns: 1fr 1fr;
+  }
+  .calendar > div {
+    font-size: 11px;
+    padding: 4px;
+    min-height: 54px;
+  }
+  .calendar button {
+    font-size: 10px;
+  }
+}

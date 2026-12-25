@@ -1,0 +1,463 @@
+import { useState } from "react";
+import { Plus, Pencil, Trash2, Layers, RotateCcw, Pause, Play } from "lucide-react";
+import { toast } from "sonner";
+import { useData, save, remove } from "../../services/api";
+import { Button } from "../../components/ui/button";
+import { Icon, Loading, Modal, values } from "../../components/ui/common";
+import { Render } from "../notes/Notes";
+import type { CardReview, Deck, Flashcard, Summary } from "../../types";
+
+export default function Revision() {
+  const [tab, setTab] = useState<"queue" | "decks" | "cards" | "history">("queue");
+  const [deckFilter, setDeckFilter] = useState("");
+  const [deckEdit, setDeckEdit] = useState<Deck | null>();
+  const [cardEdit, setCardEdit] = useState<Flashcard | null>();
+  const [revealed, setRevealed] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const decks = useData<Deck[]>("decks");
+  const due = useData<Flashcard[]>(
+    "cards/due" + (deckFilter ? "?deck_id=" + deckFilter : ""),
+  );
+  const allCards = useData<Flashcard[]>(
+    "cards" + (deckFilter ? "?deck_id=" + deckFilter : ""),
+  );
+  const reviews = useData<CardReview[]>("cards/reviews?limit=100");
+  const courses = useData<Summary[]>("courses?limit=200&sort=name");
+
+  const current = due.data?.[0];
+
+  async function rate(rating: "again" | "hard" | "good" | "easy") {
+    if (!current || busy) return;
+    setBusy(true);
+    const out = await save<{ card: Flashcard; review: CardReview }>(
+      "cards/" + current.id + "/review",
+      { rating },
+    );
+    setBusy(false);
+    if (out) {
+      setRevealed(false);
+      toast.success(
+        `Scheduled next review in ${out.card.interval} day${out.card.interval === 1 ? "" : "s"}`,
+      );
+    }
+  }
+
+  return (
+    <>
+      <div className="row wrap">
+        <div className="grow">
+          <h1>Revision Center</h1>
+          <p className="text-sm tabular">
+            SM-2 spaced repetition · {due.data?.length || 0} due today ·{" "}
+            {allCards.data?.length || 0} cards · {decks.data?.length || 0} decks
+          </p>
+        </div>
+        <Button variant="secondary" onClick={() => setDeckEdit(null)}>
+          <Plus />
+          New deck
+        </Button>
+        <Button
+          onClick={() => setCardEdit(null)}
+          disabled={!decks.data?.length}
+        >
+          <Plus />
+          New flashcard
+        </Button>
+      </div>
+
+      <div className="row wrap">
+        <div className="tabs row wrap grow">
+          {(
+            [
+              ["queue", "Due Today"],
+              ["decks", "Decks"],
+              ["cards", "All Cards"],
+              ["history", "Review History"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              aria-pressed={tab === id}
+              onClick={() => setTab(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <select
+          className="!w-auto"
+          aria-label="Filter by deck"
+          value={deckFilter}
+          onChange={(e) => {
+            setDeckFilter(e.target.value);
+            setRevealed(false);
+          }}
+        >
+          <option value="">All decks</option>
+          {decks.data?.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.title}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {tab === "queue" && (
+        <>
+          {!due.data ? (
+            <Loading error={due.error} />
+          ) : !current ? (
+            <div className="card stack">
+              <div className="row">
+                <Layers className="w-5 h-5" />
+                <h2>All caught up</h2>
+              </div>
+              <p>
+                {allCards.data?.length
+                  ? "No cards are due right now. Come back tomorrow or add new flashcards."
+                  : "Create a deck and add Q&A, concept, or code flashcards — or generate cards directly from your notes."}
+              </p>
+              <div className="row wrap">
+                <Button onClick={() => setDeckEdit(null)}>Create deck</Button>
+                {!!decks.data?.length && (
+                  <Button variant="secondary" onClick={() => setCardEdit(null)}>
+                    Add flashcard
+                  </Button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="flashcard-stage stack">
+              <div className="row">
+                <small className="uppercase tracking-wider">
+                  {current.kind} ·{" "}
+                  {decks.data?.find((d) => d.id === current.deck_id)?.title ||
+                    "Deck"}
+                </small>
+                <span className="grow" />
+                <small className="tabular">
+                  {due.data.length} left · Ease {current.ease_factor.toFixed(2)} ·
+                  Interval {current.interval}d
+                </small>
+              </div>
+              <div className="card stack min-h-[14rem] justify-between">
+                <div className="stack">
+                  <small>Prompt</small>
+                  {current.kind === "code" ? (
+                    <pre className="text-sm font-mono overflow-x-auto p-3 border rounded">
+                      <code>{current.front}</code>
+                    </pre>
+                  ) : (
+                    <Render body={current.front} />
+                  )}
+                </div>
+
+                {revealed && (
+                  <div className="stack pt-4 border-t">
+                    <small>Answer</small>
+                    <Render body={current.back} />
+                  </div>
+                )}
+              </div>
+
+              {!revealed ? (
+                <Button onClick={() => setRevealed(true)}>Show answer</Button>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <Button
+                    variant="destructive"
+                    disabled={busy}
+                    onClick={() => void rate("again")}
+                  >
+                    <RotateCcw />
+                    Again (1d)
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => void rate("hard")}
+                  >
+                    Hard
+                  </Button>
+                  <Button disabled={busy} onClick={() => void rate("good")}>
+                    Good
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => void rate("easy")}
+                  >
+                    Easy
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      )}
+
+      {tab === "decks" && (
+        <>
+          {!decks.data ? (
+            <Loading error={decks.error} />
+          ) : !decks.data.length ? (
+            <p>No decks created yet.</p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {decks.data.map((d) => {
+                const count =
+                  allCards.data?.filter((c) => c.deck_id === d.id).length || 0;
+                const dueCount =
+                  due.data?.filter((c) => c.deck_id === d.id).length || 0;
+                return (
+                  <div className="card stack" key={d.id}>
+                    <div className="row">
+                      <h3 className="grow truncate">{d.title}</h3>
+                      <Icon title="Edit deck" onClick={() => setDeckEdit(d)}>
+                        <Pencil />
+                      </Icon>
+                      <Icon
+                        title="Delete deck"
+                        onClick={() => remove("decks/" + d.id, d.title)}
+                      >
+                        <Trash2 />
+                      </Icon>
+                    </div>
+                    {d.description && <p className="text-sm">{d.description}</p>}
+                    <small className="tabular">
+                      {dueCount} due · {count} total
+                    </small>
+                    {d.tags && <small>{d.tags}</small>}
+                    <Button
+                      variant="secondary"
+                      onClick={() => {
+                        setDeckFilter(d.id);
+                        setTab("queue");
+                        setRevealed(false);
+                      }}
+                    >
+                      Review deck
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+
+      {tab === "cards" && (
+        <>
+          {!allCards.data ? (
+            <Loading error={allCards.error} />
+          ) : !allCards.data.length ? (
+            <p>No flashcards in this view.</p>
+          ) : (
+            <div>
+              {allCards.data.map((c) => (
+                <div className="line row wrap" key={c.id}>
+                  <div className="grow min-w-0">
+                    <div className="text-sm font-medium truncate">
+                      {c.suspended ? "[Suspended] " : ""}
+                      {c.front}
+                    </div>
+                    <small className="tabular">
+                      {c.kind} · Due {c.due_date} · Interval {c.interval}d ·
+                      Ease {c.ease_factor.toFixed(2)} · Reps {c.repetitions}
+                    </small>
+                  </div>
+                  <Icon
+                    title={c.suspended ? "Resume card" : "Suspend card"}
+                    onClick={() =>
+                      save("cards/" + c.id, { suspended: !c.suspended }, "PATCH")
+                    }
+                  >
+                    {c.suspended ? <Play /> : <Pause />}
+                  </Icon>
+                  <Icon title="Edit card" onClick={() => setCardEdit(c)}>
+                    <Pencil />
+                  </Icon>
+                  <Icon
+                    title="Delete card"
+                    onClick={() => remove("cards/" + c.id, "flashcard")}
+                  >
+                    <Trash2 />
+                  </Icon>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {tab === "history" && (
+        <>
+          {!reviews.data ? (
+            <Loading error={reviews.error} />
+          ) : !reviews.data.length ? (
+            <p>No card reviews recorded yet.</p>
+          ) : (
+            <div>
+              {reviews.data.map((r) => (
+                <div className="line row wrap" key={r.id}>
+                  <span className="grow text-sm">
+                    Rating: <strong className="capitalize">{r.rating}</strong>
+                  </span>
+                  <small className="tabular">
+                    {r.previous_interval}d → {r.new_interval}d · Ease{" "}
+                    {r.ease_factor.toFixed(2)} ·{" "}
+                    {new Date(r.reviewed_at).toLocaleString()}
+                  </small>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {deckEdit !== undefined && (
+        <Modal
+          title={deckEdit ? "Edit deck" : "New deck"}
+          close={() => setDeckEdit(undefined)}
+        >
+          <form
+            className="stack"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const d = values(e.currentTarget);
+              if (
+                await save(
+                  deckEdit ? "decks/" + deckEdit.id : "decks",
+                  { ...d, course_id: d.course_id || null },
+                  deckEdit ? "PATCH" : "POST",
+                )
+              )
+                setDeckEdit(undefined);
+            }}
+          >
+            <label>
+              Deck title
+              <input name="title" required defaultValue={deckEdit?.title} />
+            </label>
+            <label>
+              Description
+              <textarea
+                name="description"
+                rows={2}
+                defaultValue={deckEdit?.description}
+              />
+            </label>
+            <label>
+              Course (optional)
+              <select name="course_id" defaultValue={deckEdit?.course_id || ""}>
+                <option value="">No linked course</option>
+                {courses.data?.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Tags
+              <input
+                name="tags"
+                defaultValue={deckEdit?.tags}
+                placeholder="sql, http, async"
+              />
+            </label>
+            <Button>Save deck</Button>
+          </form>
+        </Modal>
+      )}
+
+      {cardEdit !== undefined && (
+        <Modal
+          title={cardEdit ? "Edit flashcard" : "New flashcard"}
+          close={() => setCardEdit(undefined)}
+        >
+          <form
+            className="stack"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const d = values(e.currentTarget);
+              if (
+                await save(
+                  cardEdit ? "cards/" + cardEdit.id : "cards",
+                  {
+                    ...d,
+                    deck_id: d.deck_id,
+                    suspended: d.suspended === "on",
+                  },
+                  cardEdit ? "PATCH" : "POST",
+                )
+              )
+                setCardEdit(undefined);
+            }}
+          >
+            <label>
+              Deck
+              <select
+                name="deck_id"
+                required
+                defaultValue={
+                  cardEdit?.deck_id || deckFilter || decks.data?.[0]?.id
+                }
+              >
+                {decks.data?.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Card type
+              <select name="kind" defaultValue={cardEdit?.kind || "qa"}>
+                <option value="qa">Q&amp;A</option>
+                <option value="concept">Concept</option>
+                <option value="code">Code</option>
+              </select>
+            </label>
+            <label>
+              Front (question or code prompt)
+              <textarea
+                name="front"
+                rows={3}
+                required
+                defaultValue={cardEdit?.front}
+              />
+            </label>
+            <label>
+              Back (answer or explanation)
+              <textarea
+                name="back"
+                rows={4}
+                required
+                defaultValue={cardEdit?.back}
+              />
+            </label>
+            <label>
+              Code language (optional)
+              <input
+                name="code_language"
+                defaultValue={cardEdit?.code_language}
+                placeholder="python"
+              />
+            </label>
+            <label className="row">
+              <input
+                type="checkbox"
+                name="suspended"
+                defaultChecked={cardEdit?.suspended}
+              />
+              Suspended (exclude from due queue)
+            </label>
+            <Button>Save flashcard</Button>
+          </form>
+        </Modal>
+      )}
+    </>
+  );
+}

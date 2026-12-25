@@ -1,0 +1,369 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private owner-only user profile and study preferences.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 255 },
+        "demo": { "type": "boolean" },
+        "daily": { "type": "number" },
+        "days": { "type": "array" },
+        "auto_complete": { "type": "boolean" },
+        "auto_next": { "type": "boolean" },
+        "theme": { "type": "string", "enum": ["dark", "light"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "email", "daily", "days", "auto_complete", "auto_next", "theme", "createdAt", "updatedAt"]
+    },
+    "Course": {
+      "title": "Course",
+      "description": "Structured self-paced course with cached summary counters.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 5000 },
+        "category": { "type": "string", "maxLength": 80 },
+        "cover": { "type": "string", "enum": ["Alpine", "Forest", "Dusk", "Slate"] },
+        "difficulty": { "type": "string", "enum": ["Beginner", "Intermediate", "Advanced", "Mixed"] },
+        "tags": { "type": "string", "maxLength": 255 },
+        "objectives": { "type": "string", "maxLength": 2000 },
+        "prerequisites": { "type": "string", "maxLength": 2000 },
+        "deadline": { "type": "string", "maxLength": 10 },
+        "archived": { "type": "boolean" },
+        "version": { "type": "number" },
+        "accessed": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "description", "category", "cover", "difficulty", "archived", "version", "createdAt", "updatedAt"]
+    },
+    "Module": {
+      "title": "Module",
+      "description": "Ordered module inside a course.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "position": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "courseId", "title", "position", "createdAt", "updatedAt"]
+    },
+    "Lesson": {
+      "title": "Lesson",
+      "description": "Ordered lesson inside a course referencing moduleId.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "moduleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "original": { "type": "string", "maxLength": 240 },
+        "kind": { "type": "string", "maxLength": 40 },
+        "url": { "type": "string", "maxLength": 2000 },
+        "description": { "type": "string", "maxLength": 40000 },
+        "duration": { "type": "number" },
+        "difficulty": { "type": "string", "maxLength": 32 },
+        "objectives": { "type": "string", "maxLength": 2000 },
+        "required": { "type": "boolean" },
+        "start": { "type": "number" },
+        "end": { "type": "number" },
+        "creator": { "type": "string", "maxLength": 120 },
+        "video_id": { "type": "string", "maxLength": 32 },
+        "thumbnail": { "type": "string", "maxLength": 1000 },
+        "embeddable": { "type": "boolean" },
+        "position": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "courseId", "moduleId", "title", "kind", "duration", "required", "position", "createdAt", "updatedAt"]
+    },
+    "Progress": {
+      "title": "Progress",
+      "description": "Throttled playback checkpoint and completion state per lesson.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lessonId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "seconds": { "type": "number" },
+        "ended": { "type": "boolean" },
+        "completed": { "type": "string", "maxLength": 40 },
+        "accessed": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "courseId", "lessonId", "seconds", "ended", "accessed", "updatedAt"]
+    },
+    "LearningPath": {
+      "title": "LearningPath",
+      "description": "Sequenced roadmap of courses with bounded prerequisites and milestones.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "courses": { "type": "array" },
+        "entries": { "type": "array" },
+        "prerequisites": { "type": "string", "maxLength": 1000 },
+        "milestones": { "type": "string", "maxLength": 1000 },
+        "milestones_list": { "type": "array" },
+        "deadline": { "type": "string", "maxLength": 10 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "courses", "createdAt", "updatedAt"]
+    },
+    "Note": {
+      "title": "Note",
+      "description": "Markdown study note optionally linked to a lesson.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "maxLength": 128 },
+        "lessonId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "body": { "type": "string", "maxLength": 60000 },
+        "tags": { "type": "string", "maxLength": 255 },
+        "pinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "body", "pinned", "createdAt", "updatedAt"]
+    },
+    "Bookmark": {
+      "title": "Bookmark",
+      "description": "Quick bookmark referencing a lesson.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lessonId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "courseId", "lessonId", "title", "createdAt", "updatedAt"]
+    },
+    "Resource": {
+      "title": "Resource",
+      "description": "Saved external learning resource link.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "url": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "kind": { "type": "string", "maxLength": 40 },
+        "collection": { "type": "string", "maxLength": 80 },
+        "tags": { "type": "string", "maxLength": 255 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "favorite": { "type": "boolean" },
+        "accessed": { "type": "string", "maxLength": 40 },
+        "lessons": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "url", "kind", "favorite", "createdAt", "updatedAt"]
+    },
+    "StudyTask": {
+      "title": "StudyTask",
+      "description": "Scheduled study task or backlog item.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "maxLength": 128 },
+        "lessonId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "kind": { "type": "string", "maxLength": 32 },
+        "date": { "type": "string", "maxLength": 10 },
+        "minutes": { "type": "number" },
+        "done": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "kind", "minutes", "done", "createdAt", "updatedAt"]
+    },
+    "StudySession": {
+      "title": "StudySession",
+      "description": "Recorded study duration entry for analytics.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lessonId": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "seconds": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "date", "seconds", "createdAt", "updatedAt"]
+    },
+    "PracticeItem": {
+      "title": "PracticeItem",
+      "description": "Quiz, short answer, coding draft exercise, or project checklist.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "maxLength": 128 },
+        "moduleId": { "type": "string", "maxLength": 128 },
+        "lessonId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "kind": { "type": "string", "maxLength": 40 },
+        "topic": { "type": "string", "maxLength": 80 },
+        "explanation": { "type": "string", "maxLength": 5000 },
+        "options": { "type": "array" },
+        "correct_answer": { "type": "string", "maxLength": 500 },
+        "language": { "type": "string", "maxLength": 40 },
+        "starter_code": { "type": "string", "maxLength": 20000 },
+        "examples": { "type": "string", "maxLength": 5000 },
+        "constraints": { "type": "string", "maxLength": 1000 },
+        "draft_code": { "type": "string", "maxLength": 20000 },
+        "checklist": { "type": "array" },
+        "done": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "kind", "done", "createdAt", "updatedAt"]
+    },
+    "PracticeAttempt": {
+      "title": "PracticeAttempt",
+      "description": "Immutable submitted attempt stored in a subcollection.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "practiceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "answer": { "type": "string", "maxLength": 20000 },
+        "correct": { "type": "boolean" },
+        "feedback": { "type": "string", "maxLength": 255 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "practiceId", "answer", "createdAt"]
+    },
+    "Deck": {
+      "title": "Deck",
+      "description": "Flashcard deck for spaced repetition.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "tags": { "type": "string", "maxLength": 255 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "createdAt", "updatedAt"]
+    },
+    "Flashcard": {
+      "title": "Flashcard",
+      "description": "SM-2 flashcard supporting qa, concept, and code prompts.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deckId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lessonId": { "type": "string", "maxLength": 128 },
+        "noteId": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["qa", "code", "concept"] },
+        "front": { "type": "string", "minLength": 1, "maxLength": 5000 },
+        "back": { "type": "string", "minLength": 1, "maxLength": 10000 },
+        "code_language": { "type": "string", "maxLength": 40 },
+        "ease_factor": { "type": "number" },
+        "interval": { "type": "number" },
+        "repetitions": { "type": "number" },
+        "lapses": { "type": "number" },
+        "due_date": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "suspended": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "deckId", "kind", "front", "back", "ease_factor", "interval", "repetitions", "lapses", "due_date", "suspended", "createdAt", "updatedAt"]
+    },
+    "CardReview": {
+      "title": "CardReview",
+      "description": "Immutable SM-2 review log entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cardId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deckId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rating": { "type": "string", "enum": ["again", "hard", "good", "easy"] },
+        "previous_interval": { "type": "number" },
+        "new_interval": { "type": "number" },
+        "ease_factor": { "type": "number" },
+        "reviewedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "cardId", "deckId", "rating", "previous_interval", "new_interval", "ease_factor", "reviewedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile and study settings."
+    },
+    "/users/{userId}/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/Course" },
+      "description": "User courses."
+    },
+    "/users/{userId}/courses/{courseId}/modules/{moduleId}": {
+      "schema": { "$ref": "#/entities/Module" },
+      "description": "Modules within a course."
+    },
+    "/users/{userId}/courses/{courseId}/lessons/{lessonId}": {
+      "schema": { "$ref": "#/entities/Lesson" },
+      "description": "Lessons within a course referencing moduleId."
+    },
+    "/users/{userId}/progress/{lessonId}": {
+      "schema": { "$ref": "#/entities/Progress" },
+      "description": "Playback checkpoints and completion state keyed by lessonId."
+    },
+    "/users/{userId}/paths/{pathId}": {
+      "schema": { "$ref": "#/entities/LearningPath" },
+      "description": "User learning paths."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/Note" },
+      "description": "Markdown study notes."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/Bookmark" },
+      "description": "Lesson bookmarks."
+    },
+    "/users/{userId}/resources/{resourceId}": {
+      "schema": { "$ref": "#/entities/Resource" },
+      "description": "External study resources."
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/StudyTask" },
+      "description": "Planner study tasks."
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/StudySession" },
+      "description": "Recorded study time sessions."
+    },
+    "/users/{userId}/practice/{practiceId}": {
+      "schema": { "$ref": "#/entities/PracticeItem" },
+      "description": "Practice drills, quizzes, coding drafts, and project checklists."
+    },
+    "/users/{userId}/practice/{practiceId}/attempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/PracticeAttempt" },
+      "description": "Append-only practice attempt history."
+    },
+    "/users/{userId}/decks/{deckId}": {
+      "schema": { "$ref": "#/entities/Deck" },
+      "description": "Flashcard decks."
+    },
+    "/users/{userId}/cards/{cardId}": {
+      "schema": { "$ref": "#/entities/Flashcard" },
+      "description": "SM-2 flashcards."
+    },
+    "/users/{userId}/card_reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/CardReview" },
+      "description": "Append-only SM-2 review history."
+    }
+  }
+}
