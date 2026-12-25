@@ -43,6 +43,19 @@ import Notes, { Render, Summary } from "../../features/notes/Notes";
 export default function Learn() {
   const { id, lid } = useParams(),
     { data, error } = useData<Full>("courses/" + id);
+  if (error && /not found/i.test(error.message)) {
+    return (
+      <div className="page">
+        <div className="card stack" role="alert">
+          <h2>Course not found or removed</h2>
+          <p className="text-sm">This course or lesson may have been deleted.</p>
+          <Button asChild>
+            <Link to="/courses">Back to courses</Link>
+          </Button>
+        </div>
+      </div>
+    );
+  }
   if (!data) return <Loading error={error} />;
   const l =
     data.modules.flatMap((m) => m.lessons).find((l) => l.id === lid) ||
@@ -82,6 +95,17 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
   const url = (lesson: Lesson) => path + "/learn/" + lesson.id;
 
   useEffect(() => {
+    try {
+      const uid = useAuth.getState().user?.id;
+      if (uid) {
+        localStorage.setItem(
+          `studyos:lastLesson:${uid}`,
+          JSON.stringify({ courseId: c.id, lessonId: l.id }),
+        );
+      }
+    } catch {
+      // ignore storage quota errors
+    }
     void save(base + "/progress", { active: true }, "PUT", false).then(() =>
       qc.invalidateQueries({
         predicate: (q) => String(q.queryKey[0]).startsWith("courses"),

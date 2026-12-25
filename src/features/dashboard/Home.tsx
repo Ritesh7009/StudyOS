@@ -32,8 +32,9 @@ const Activity = lazy(() =>
 
 export default function Home() {
   const user = useAuth((s) => s.user)!;
-  const { data, error } = useData<Summary[]>("courses?limit=6");
   const allCourses = useData<Summary[]>("courses?limit=200");
+  const { error } = allCourses;
+  const data = allCourses.data?.slice(0, 6);
   const c = data?.[0];
   const full = useData<Full>("courses/" + c?.id, !!c?.accessed);
   const l = full.data && latest(full.data);
@@ -48,7 +49,7 @@ export default function Home() {
 
   if (!data) return <Loading error={error} />;
 
-  const activePath = paths.data?.[0];
+  const activePath = paths.data?.find((p) => !p.archived);
   const pathCourses = activePath
     ? activePath.courses.flatMap(
         (id) => allCourses.data?.filter((x) => x.id === id) || [],
@@ -144,33 +145,25 @@ export default function Home() {
             ) : (
               <>
                 <h2>
-                  {user.demo
-                    ? "Explore your Python Backend Engineer roadmap"
-                    : c
-                      ? "Add your next lesson"
-                      : "Build your first structured course"}
+                  {c
+                    ? "Add your next lesson"
+                    : "Build your first structured course"}
                 </h2>
                 <p>
-                  {user.demo
-                    ? "13 structured courses with zero fake progress, ready for your own links and notes."
-                    : "Import a YouTube playlist or organize videos, documentation, coding exercises, and notes."}
+                  Import a YouTube playlist or organize videos, documentation,
+                  coding exercises, and notes.
                 </p>
                 <div className="row wrap">
-                  {user.demo ? (
-                    <Button asChild>
-                      <Link to="/paths">
-                        View learning path <ArrowRight />
-                      </Link>
-                    </Button>
-                  ) : (
-                    <Button onClick={() => open("playlist")}>
-                      <ListVideo />
-                      Import playlist
-                    </Button>
-                  )}
+                  <Button onClick={() => open("playlist")}>
+                    <ListVideo />
+                    Import playlist
+                  </Button>
                   <Button variant="secondary" onClick={() => open("course")}>
                     <Plus />
                     Create course
+                  </Button>
+                  <Button variant="ghost" asChild>
+                    <Link to="/paths">Browse learning paths</Link>
                   </Button>
                 </div>
               </>

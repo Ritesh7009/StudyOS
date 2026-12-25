@@ -536,6 +536,11 @@ nav a.active,
   width: min(760px, 95vw);
 }
 
+.modal.xl {
+  width: min(980px, 96vw);
+  max-height: 92dvh;
+}
+
 .skeleton {
   height: 120px;
   border-radius: 8px;

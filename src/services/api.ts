@@ -24,14 +24,50 @@ export const qc = new QueryClient({
   defaultOptions: { queries: { retry: false, staleTime: 30000 } },
 });
 
-const base = import.meta.env.VITE_API_BASE_URL || "/api/v1";
+function isLocalHost(host: string): boolean {
+  return host === "localhost" || host === "127.0.0.1" || host === "0.0.0.0" || host === "::1";
+}
+
+function resolveApiBase(raw?: string): string {
+  const value = (raw || "").trim().replace(/\/+$/, "");
+  if (!value) return "/api/v1";
+  if (value.startsWith("/")) return value;
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "/api/v1";
+    if (typeof window !== "undefined") {
+      // Never make mixed-content HTTP requests from an HTTPS page.
+      if (window.location.protocol === "https:" && parsed.protocol === "http:") {
+        return "/api/v1";
+      }
+      // Never send remote browser clients to a stale localhost FastAPI env override.
+      if (isLocalHost(parsed.hostname) && !isLocalHost(window.location.hostname)) {
+        return "/api/v1";
+      }
+    }
+    return value;
+  } catch {
+    return "/api/v1";
+  }
+}
+
+let apiBase = resolveApiBase(import.meta.env.VITE_API_BASE_URL);
+let integratedProxyConfirmed = false;
 let authSubscribed = false;
 let youtubeEnabled = false;
 
 async function checkServerHealth() {
   try {
-    const r = await fetch("/health/ready");
-    const d = (await r.json().catch(() => null)) as { youtube_configured?: boolean } | null;
+    const r = await fetch("/health/ready", { signal: AbortSignal.timeout(8_000) });
+    const d = (await r.json().catch(() => null)) as {
+      mode?: string;
+      youtube_configured?: boolean;
+    } | null;
+    if (r.ok && d?.mode === "firebase-client-sdk") {
+      // Always route YouTube preview requests to the active same-origin TypeScript proxy.
+      integratedProxyConfirmed = true;
+      apiBase = "/api/v1";
+    }
     youtubeEnabled = Boolean(d?.youtube_configured);
     useAuth.setState((s) =>
       s.user && s.user.youtube !== youtubeEnabled
@@ -55,6 +91,98 @@ export function accept(s?: Session) {
   useAuth.setState({ user: s?.user, ready: true });
 }
 
+async function fetchYouTubeProxy<T>(
+  clean: string,
+  method: string,
+  body?: unknown,
+  externalSignal?: AbortSignal,
+): Promise<T> {
+  const fbUser = auth.currentUser;
+  if (!fbUser) {
+    throw new Error("Sign in to preview YouTube playlists and videos.");
+  }
+
+  // Ensure we know whether the integrated same-origin proxy is active before using any env override.
+  if (!integratedProxyConfirmed) {
+    await checkServerHealth();
+  }
+  const targetUrl = `${integratedProxyConfirmed ? "/api/v1" : apiBase}/${clean}`;
+
+  const runOnce = async (forceRefresh: boolean) => {
+    const idToken = await fbUser.getIdToken(forceRefresh);
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 30_000);
+    const onAbort = () => controller.abort();
+    externalSignal?.addEventListener("abort", onAbort, { once: true });
+
+    try {
+      const res = await fetch(targetUrl, {
+        signal: controller.signal,
+        method,
+        headers: {
+          "X-StudyOS": "1",
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + idToken,
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+      const text = await res.text();
+      let data: Record<string, unknown> | null = null;
+      if (text) {
+        try {
+          data = JSON.parse(text) as Record<string, unknown>;
+        } catch {
+          data = null;
+        }
+      }
+      return { res, data };
+    } catch (err) {
+      if (timedOut) {
+        throw new Error("Network request timed out while contacting the YouTube preview server. Please retry.");
+      }
+      if (err instanceof DOMException && err.name === "AbortError") {
+        throw err;
+      }
+      throw new Error(
+        "Server unavailable. Could not reach the StudyOS YouTube preview endpoint. Check your connection and retry.",
+      );
+    } finally {
+      clearTimeout(timer);
+      externalSignal?.removeEventListener("abort", onAbort);
+    }
+  };
+
+  let { res, data } = await runOnce(false);
+  if (res.status === 401) {
+    // Retry once with a freshly minted Firebase ID token.
+    ({ res, data } = await runOnce(true));
+  }
+
+  if (!res.ok || data === null) {
+    if (res.status === 401) {
+      throw new Error(
+        String(data?.detail || "Firebase authentication expired. Please sign in again."),
+      );
+    }
+    if (res.status === 502 || res.status === 503 || res.status === 504) {
+      throw new Error(
+        String(
+          data?.detail ||
+            "YouTube preview server is unavailable. Please retry in a moment.",
+        ),
+      );
+    }
+    throw new Error(
+      String(data?.detail || data?.error || "YouTube preview request failed."),
+    );
+  }
+  return data as T;
+}
+
 export async function api<T = unknown>(
   path: string,
   method = "GET",
@@ -73,25 +201,11 @@ export async function api<T = unknown>(
   // Keep YouTube API metadata fetches strictly server-side using verified Firebase ID token.
   // Imports (youtube/import) are saved directly to Cloud Firestore below.
   if (
+    clean === "youtube/preview" ||
     clean === "youtube/playlists/preview" ||
     clean === "youtube/videos/preview"
   ) {
-    const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : "";
-    const res = await fetch(base + "/" + clean, {
-      signal,
-      method,
-      headers: {
-        "X-StudyOS": "1",
-        "Content-Type": "application/json",
-        ...(idToken ? { Authorization: "Bearer " + idToken } : {}),
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-    const data = await res.json().catch(() => null);
-    if (!res.ok || data === null) {
-      throw new Error(data?.detail || data?.error || "YouTube request failed.");
-    }
-    return data as T;
+    return fetchYouTubeProxy<T>(clean, method, body, signal);
   }
 
   return firestoreRequest<T>(clean, method, body);
@@ -161,9 +275,34 @@ export async function save<T = unknown>(
   }
 }
 
-export async function remove(path: string, label = "this item") {
-  if (confirm("Delete " + label + "? This cannot be undone."))
-    return save(path, undefined, "DELETE");
+export async function remove(
+  path: string,
+  label = "this item",
+  options?: {
+    title?: string;
+    description?: string;
+    consequences?: string[];
+    confirmLabel?: string;
+  },
+) {
+  const { confirmDialog } = await import("../stores/confirm");
+  let succeeded = false;
+  await confirmDialog({
+    title: options?.title || "Delete item",
+    itemName: label,
+    description:
+      options?.description ||
+      "This permanently removes this item. This action cannot be undone.",
+    consequences: options?.consequences,
+    confirmLabel: options?.confirmLabel || "Delete",
+    destructive: true,
+    onConfirm: async () => {
+      const res = await api(path, "DELETE");
+      await qc.invalidateQueries();
+      succeeded = res !== undefined;
+    },
+  });
+  return succeeded ? true : undefined;
 }
 
 export function download(name: string, data: unknown) {

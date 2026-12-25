@@ -60,11 +60,15 @@ export function Modal({
   close,
   children,
   wide = false,
+  xl = false,
+  lockClose = false,
 }: {
   title: string;
   close: () => void;
   children: ReactNode;
   wide?: boolean;
+  xl?: boolean;
+  lockClose?: boolean;
 }) {
   const dirty = useRef(false);
   const check = [
@@ -74,16 +78,32 @@ export function Modal({
     "Create course",
     "New module",
     "Rename module",
+    "Edit module",
+    "Create learning path",
+    "Edit learning path",
   ].includes(title);
   useEffect(() => {
     function warn(e: BeforeUnloadEvent) {
-      if (dirty.current) e.preventDefault();
+      if (dirty.current || lockClose) e.preventDefault();
     }
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, []);
-  function dismiss() {
-    if (!dirty.current || confirm("Discard your unsaved changes?")) close();
+  }, [lockClose]);
+  async function dismiss() {
+    if (lockClose) return;
+    if (!dirty.current) {
+      close();
+      return;
+    }
+    const { confirmDialog } = await import("../../stores/confirm");
+    const ok = await confirmDialog({
+      title: "Discard unsaved changes?",
+      description: "You have unsaved edits in this dialog. Closing now will discard them.",
+      confirmLabel: "Discard changes",
+      cancelLabel: "Keep editing",
+      destructive: true,
+    });
+    if (ok) close();
   }
   return (
     <Dialog.Root open onOpenChange={(v) => !v && dismiss()}>
@@ -93,13 +113,13 @@ export function Modal({
           onChangeCapture={() => {
             if (check) dirty.current = true;
           }}
-          className={"modal stack" + (wide ? " wide" : "")}
+          className={"modal stack" + (xl ? " xl" : wide ? " wide" : "")}
           aria-describedby={undefined}
         >
           <div className="row">
             <Dialog.Title>{title}</Dialog.Title>
             <span className="grow" />
-            <Icon title="Close" onClick={dismiss}>
+            <Icon title="Close" disabled={lockClose} onClick={dismiss}>
               <X />
             </Icon>
           </div>

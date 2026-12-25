@@ -8,11 +8,15 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   Timestamp,
   updateDoc,
   where,
   writeBatch,
   type DocumentData,
+  type Query,
+  type QueryDocumentSnapshot,
+  type QuerySnapshot,
 } from "firebase/firestore";
 import { auth, db, handleFirestoreError, OperationType } from "../lib/firebase";
 
@@ -179,6 +183,443 @@ async function listSubCol(
   }
 }
 
+async function listAllCol(
+  userId: string,
+  name: string,
+  pageSize = 500,
+  maxPages = 60,
+): Promise<Record<string, unknown>[]> {
+  const path = `users/${userId}/${name}`;
+  const out: Record<string, unknown>[] = [];
+  let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+  try {
+    for (let page = 0; page < maxPages; page++) {
+      const q: Query<DocumentData> = cursor
+        ? query(
+            userCol(userId, name),
+            where("ownerId", "==", userId),
+            startAfter(cursor),
+            limit(pageSize),
+          )
+        : query(
+            userCol(userId, name),
+            where("ownerId", "==", userId),
+            limit(pageSize),
+          );
+      const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+      if (snap.empty) break;
+      for (const d of snap.docs) out.push(mapDoc(d.id, d.data()));
+      if (snap.docs.length < pageSize) break;
+      cursor = snap.docs[snap.docs.length - 1];
+    }
+    return out;
+  } catch (e) {
+    handleFirestoreError(e, OperationType.LIST, path);
+  }
+}
+
+async function listAllSubCol(
+  userId: string,
+  parentCol: string,
+  parentId: string,
+  subName: string,
+  pageSize = 500,
+  maxPages = 60,
+): Promise<Record<string, unknown>[]> {
+  const path = `users/${userId}/${parentCol}/${parentId}/${subName}`;
+  const out: Record<string, unknown>[] = [];
+  let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+  try {
+    for (let page = 0; page < maxPages; page++) {
+      const colRef = collection(db, "users", userId, parentCol, parentId, subName);
+      const q: Query<DocumentData> = cursor
+        ? query(colRef, where("ownerId", "==", userId), startAfter(cursor), limit(pageSize))
+        : query(colRef, where("ownerId", "==", userId), limit(pageSize));
+      const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+      if (snap.empty) break;
+      for (const d of snap.docs) out.push(mapDoc(d.id, d.data()));
+      if (snap.docs.length < pageSize) break;
+      cursor = snap.docs[snap.docs.length - 1];
+    }
+    return out;
+  } catch (e) {
+    handleFirestoreError(e, OperationType.LIST, path);
+  }
+}
+
+const processedImportKeys = new Map<
+  string,
+  { course_id: string; module_id: string; count: number; skipped?: number; first_lesson_id?: string | null }
+>();
+
+type BatchOp =
+  | { type: "set"; ref: ReturnType<typeof doc>; data: Record<string, unknown> }
+  | { type: "update"; ref: ReturnType<typeof doc>; data: Record<string, unknown> }
+  | { type: "delete"; ref: ReturnType<typeof doc> };
+
+async function commitOps(ops: BatchOp[], chunkSize = 400): Promise<void> {
+  for (let i = 0; i < ops.length; i += chunkSize) {
+    const batch = writeBatch(db);
+    for (const op of ops.slice(i, i + chunkSize)) {
+      if (op.type === "set") batch.set(op.ref, op.data);
+      else if (op.type === "update") batch.update(op.ref, op.data);
+      else batch.delete(op.ref);
+    }
+    await batch.commit();
+  }
+}
+
+const VALID_COVERS = new Set(["Alpine", "Forest", "Dusk", "Slate"]);
+const VALID_DIFFICULTIES = new Set(["Beginner", "Intermediate", "Advanced", "Mixed"]);
+
+function validCover(v: unknown): string {
+  const s = typeof v === "string" ? v : "";
+  return VALID_COVERS.has(s) ? s : "Alpine";
+}
+
+function validDifficulty(v: unknown): string {
+  const s = typeof v === "string" ? v : "";
+  return VALID_DIFFICULTIES.has(s) ? s : "Beginner";
+}
+
+function copyTitle(base: unknown, max: number): string {
+  const raw = clampStr(base, max, "Untitled").trim() || "Untitled";
+  const suffix = " (Copy)";
+  return raw.length + suffix.length <= max
+    ? raw + suffix
+    : raw.slice(0, max - suffix.length).trimEnd() + suffix;
+}
+
+async function commitOpsWithProgress(
+  ops: BatchOp[],
+  onProgress?: (label: string, percent: number) => void,
+  label = "Updating records…",
+  chunkSize = 400,
+) {
+  if (!ops.length) return;
+  const total = ops.length;
+  for (let i = 0; i < total; i += chunkSize) {
+    const slice = ops.slice(i, i + chunkSize);
+    const batch = writeBatch(db);
+    for (const op of slice) {
+      if (op.type === "set") batch.set(op.ref, op.data);
+      else if (op.type === "update") batch.update(op.ref, op.data);
+      else batch.delete(op.ref);
+    }
+    await batch.commit();
+    onProgress?.(label, Math.min(100, Math.round(((i + slice.length) / total) * 100)));
+  }
+}
+
+function buildLessonRefCleanupOps(
+  userId: string,
+  removedLessonIds: Set<string>,
+  opts: {
+    tasks: Record<string, unknown>[];
+    resources: Record<string, unknown>[];
+    notes: Record<string, unknown>[];
+    bookmarks: Record<string, unknown>[];
+    progress: Record<string, unknown>[];
+    clearCourseId?: string;
+  },
+): BatchOp[] {
+  const ops: BatchOp[] = [];
+  for (const t of opts.tasks) {
+    const tid = String(t.id);
+    const matchLesson = t.lessonId && removedLessonIds.has(String(t.lessonId));
+    const matchCourse = opts.clearCourseId && t.courseId === opts.clearCourseId;
+    if (matchLesson || matchCourse) {
+      ops.push({ type: "delete", ref: userDoc(userId, "tasks", tid) });
+    }
+  }
+  for (const r of opts.resources) {
+    const list = Array.isArray(r.lessons) ? r.lessons.map(String) : [];
+    const filtered = list.filter((id) => !removedLessonIds.has(id));
+    if (filtered.length !== list.length) {
+      ops.push({
+        type: "update",
+        ref: userDoc(userId, "resources", String(r.id)),
+        data: { lessons: filtered.slice(0, 50), updatedAt: serverTimestamp() },
+      });
+    }
+  }
+  for (const n of opts.notes) {
+    const matchLesson = Boolean(n.lessonId && removedLessonIds.has(String(n.lessonId)));
+    const matchCourse = Boolean(opts.clearCourseId && n.courseId === opts.clearCourseId);
+    if (matchLesson || matchCourse) {
+      ops.push({
+        type: "update",
+        ref: userDoc(userId, "notes", String(n.id)),
+        data: {
+          lessonId: matchLesson ? null : (n.lessonId ?? null),
+          ...(matchCourse ? { courseId: null } : {}),
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
+  }
+  for (const b of opts.bookmarks) {
+    const bid = String(b.id);
+    const matchLesson = removedLessonIds.has(bid) || (b.lessonId && removedLessonIds.has(String(b.lessonId)));
+    const matchCourse = opts.clearCourseId && b.courseId === opts.clearCourseId;
+    if (matchLesson || matchCourse) {
+      ops.push({ type: "delete", ref: userDoc(userId, "bookmarks", bid) });
+    }
+  }
+  for (const p of opts.progress) {
+    const pid = String(p.id);
+    const matchLesson = removedLessonIds.has(pid) || (p.lessonId && removedLessonIds.has(String(p.lessonId)));
+    const matchCourse = opts.clearCourseId && p.courseId === opts.clearCourseId;
+    if (matchLesson || matchCourse) {
+      ops.push({ type: "delete", ref: userDoc(userId, "progress", pid) });
+    }
+  }
+  return ops;
+}
+
+export async function deleteCourseCascade(
+  courseId: string,
+  onProgress?: (label: string, percent?: number) => void,
+): Promise<{
+  deleted_lessons: number;
+  deleted_modules: number;
+  cleaned_paths: number;
+  deleted_tasks: number;
+  unlinked_resources: number;
+  detached_notes: number;
+}> {
+  const userId = uid();
+  onProgress?.("Inspecting course dependencies…", 8);
+  const [mods, lessons, paths, tasks, resources, notes, bookmarks, progressList] =
+    await Promise.all([
+      listAllSubCol(userId, "courses", courseId, "modules"),
+      listAllSubCol(userId, "courses", courseId, "lessons"),
+      listAllCol(userId, "paths"),
+      listAllCol(userId, "tasks"),
+      listAllCol(userId, "resources"),
+      listAllCol(userId, "notes"),
+      listAllCol(userId, "bookmarks"),
+      listAllCol(userId, "progress"),
+    ]);
+
+  const removedLessonIds = new Set(lessons.map((l) => String(l.id)));
+
+  // Step 1: Clean up references in paths, tasks, resources, notes, bookmarks, progress BEFORE deleting course doc
+  const refOps: BatchOp[] = [];
+  let cleanedPaths = 0;
+  for (const p of paths) {
+    const coursesArr = Array.isArray(p.courses) ? p.courses.map(String) : [];
+    const entriesArr = Array.isArray(p.entries)
+      ? (p.entries as { course_id: string; required: boolean; prerequisites?: string[] }[])
+      : [];
+    const hadCourse = coursesArr.includes(courseId);
+    const hadEntry = entriesArr.some(
+      (e) => e.course_id === courseId || (e.prerequisites || []).includes(courseId),
+    );
+    if (hadCourse || hadEntry) {
+      cleanedPaths++;
+      refOps.push({
+        type: "update",
+        ref: userDoc(userId, "paths", String(p.id)),
+        data: {
+          courses: coursesArr.filter((id) => id !== courseId).slice(0, 50),
+          entries: entriesArr
+            .filter((e) => e.course_id !== courseId)
+            .map((e) => ({
+              ...e,
+              prerequisites: (e.prerequisites || []).filter((id) => id !== courseId),
+            }))
+            .slice(0, 50),
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
+  }
+
+  const lessonRefOps = buildLessonRefCleanupOps(userId, removedLessonIds, {
+    tasks,
+    resources,
+    notes,
+    bookmarks,
+    progress: progressList,
+    clearCourseId: courseId,
+  });
+
+  const deletedTasks = tasks.filter(
+    (t) => t.courseId === courseId || (t.lessonId && removedLessonIds.has(String(t.lessonId))),
+  ).length;
+  const unlinkedResources = resources.filter((r) => {
+    const list = Array.isArray(r.lessons) ? r.lessons.map(String) : [];
+    return list.some((id) => removedLessonIds.has(id));
+  }).length;
+  const detachedNotes = notes.filter(
+    (n) => n.courseId === courseId || (n.lessonId && removedLessonIds.has(String(n.lessonId))),
+  ).length;
+
+  await commitOpsWithProgress(
+    [...refOps, ...lessonRefOps],
+    (label, pct) => onProgress?.(label, 10 + Math.round(pct * 0.4)),
+    "Cleaning up linked references…",
+  );
+
+  // Step 2: Delete lessons and modules
+  const contentOps: BatchOp[] = [];
+  for (const l of lessons) {
+    contentOps.push({
+      type: "delete",
+      ref: doc(db, "users", userId, "courses", courseId, "lessons", String(l.id)),
+    });
+  }
+  for (const m of mods) {
+    contentOps.push({
+      type: "delete",
+      ref: doc(db, "users", userId, "courses", courseId, "modules", String(m.id)),
+    });
+  }
+  await commitOpsWithProgress(
+    contentOps,
+    (label, pct) => onProgress?.(label, 52 + Math.round(pct * 0.4)),
+    "Removing modules and lessons…",
+  );
+
+  // Step 3: Delete course document LAST so retries can safely finish partial cleanup
+  onProgress?.("Finalizing course removal…", 95);
+  await deleteDoc(userDoc(userId, "courses", courseId));
+  onProgress?.("Course deleted", 100);
+
+  return {
+    deleted_lessons: lessons.length,
+    deleted_modules: mods.length,
+    cleaned_paths: cleanedPaths,
+    deleted_tasks: deletedTasks,
+    unlinked_resources: unlinkedResources,
+    detached_notes: detachedNotes,
+  };
+}
+
+export async function deleteModuleCascade(
+  courseId: string,
+  moduleId: string,
+  targetModuleId?: string | null,
+  onProgress?: (label: string, percent?: number) => void,
+): Promise<{ moved_lessons: number; deleted_lessons: number }> {
+  const userId = uid();
+  onProgress?.("Reading module structure…", 10);
+  const [mods, lessons] = await Promise.all([
+    listAllSubCol(userId, "courses", courseId, "modules"),
+    listAllSubCol(userId, "courses", courseId, "lessons"),
+  ]);
+  const sortedMods = [...mods].sort(
+    (a, b) => Number(a.position || 0) - Number(b.position || 0),
+  );
+  const modLessons = lessons
+    .filter((l) => l.moduleId === moduleId)
+    .sort((a, b) => Number(a.position || 0) - Number(b.position || 0));
+
+  let movedLessons = 0;
+  let deletedLessons = 0;
+  const ops: BatchOp[] = [];
+
+  if (targetModuleId) {
+    if (targetModuleId === moduleId) {
+      throw new Error("Choose a different destination module.");
+    }
+    if (!sortedMods.some((m) => String(m.id) === targetModuleId)) {
+      throw new Error("Destination module was not found in this course.");
+    }
+    const existingTargetCount = lessons.filter((l) => l.moduleId === targetModuleId).length;
+    modLessons.forEach((l, idx) => {
+      ops.push({
+        type: "update",
+        ref: doc(db, "users", userId, "courses", courseId, "lessons", String(l.id)),
+        data: {
+          moduleId: targetModuleId,
+          position: existingTargetCount + idx,
+          updatedAt: serverTimestamp(),
+        },
+      });
+    });
+    movedLessons = modLessons.length;
+  } else if (modLessons.length > 0) {
+    onProgress?.("Cleaning up lesson references…", 28);
+    const [tasks, resources, notes, bookmarks, progressList] = await Promise.all([
+      listAllCol(userId, "tasks"),
+      listAllCol(userId, "resources"),
+      listAllCol(userId, "notes"),
+      listAllCol(userId, "bookmarks"),
+      listAllCol(userId, "progress"),
+    ]);
+    const removedIds = new Set(modLessons.map((l) => String(l.id)));
+    ops.push(
+      ...buildLessonRefCleanupOps(userId, removedIds, {
+        tasks,
+        resources,
+        notes,
+        bookmarks,
+        progress: progressList,
+      }),
+    );
+    for (const l of modLessons) {
+      ops.push({
+        type: "delete",
+        ref: doc(db, "users", userId, "courses", courseId, "lessons", String(l.id)),
+      });
+    }
+    deletedLessons = modLessons.length;
+  }
+
+  // Recalculate remaining module positions before deleting the module doc
+  const remaining = sortedMods.filter((m) => String(m.id) !== moduleId);
+  remaining.forEach((m, idx) => {
+    if (Number(m.position) !== idx) {
+      ops.push({
+        type: "update",
+        ref: doc(db, "users", userId, "courses", courseId, "modules", String(m.id)),
+        data: { position: idx, updatedAt: serverTimestamp() },
+      });
+    }
+  });
+
+  await commitOpsWithProgress(
+    ops,
+    (label, pct) => onProgress?.(label, 35 + Math.round(pct * 0.55)),
+    targetModuleId ? "Moving lessons…" : "Removing lessons…",
+  );
+
+  onProgress?.("Deleting module…", 95);
+  await deleteDoc(doc(db, "users", userId, "courses", courseId, "modules", moduleId));
+  onProgress?.("Done", 100);
+  return { moved_lessons: movedLessons, deleted_lessons: deletedLessons };
+}
+
+export async function clearGeneratedTasks(): Promise<{ deleted: number }> {
+  const userId = uid();
+  const tasks = await listAllCol(userId, "tasks");
+  const ops: BatchOp[] = tasks
+    .filter((t) => !t.done && Boolean(t.lessonId))
+    .map((t) => ({ type: "delete", ref: userDoc(userId, "tasks", String(t.id)) }));
+  await commitOps(ops);
+  return { deleted: ops.length };
+}
+
+export async function manageResourceCollection(
+  oldName: string,
+  newName: string | null,
+): Promise<{ updated: number }> {
+  const userId = uid();
+  const resources = await listAllCol(userId, "resources");
+  const nextVal = newName ? clampStr(newName.trim(), 80) : "";
+  const ops: BatchOp[] = resources
+    .filter((r) => String(r.collection || "") === oldName)
+    .map((r) => ({
+      type: "update",
+      ref: userDoc(userId, "resources", String(r.id)),
+      data: { collection: nextVal, updatedAt: serverTimestamp() },
+    }));
+  await commitOps(ops);
+  return { updated: ops.length };
+}
+
 function computeSm2(
   rating: string,
   easeFactor: number,
@@ -270,9 +711,14 @@ export async function ensureUserProfile(
   email: string,
 ): Promise<void> {
   const ref = doc(db, "users", userId);
+  let snap;
   try {
-    const snap = await getDoc(ref);
-    if (!snap.exists()) {
+    snap = await getDoc(ref);
+  } catch (e) {
+    handleFirestoreError(e, OperationType.GET, `users/${userId}`);
+  }
+  if (!snap.exists()) {
+    try {
       await setDoc(ref, {
         ownerId: userId,
         name: clampStr(name || email.split("@")[0] || "Learner", 120),
@@ -286,9 +732,9 @@ export async function ensureUserProfile(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+    } catch (e) {
+      handleFirestoreError(e, OperationType.WRITE, `users/${userId}`);
     }
-  } catch (e) {
-    handleFirestoreError(e, OperationType.WRITE, `users/${userId}`);
   }
 }
 
@@ -305,9 +751,9 @@ async function buildCourseFull(
   }
   if (!snap.exists()) throw new Error("Course not found.");
   const [mods, lessons, progressList] = await Promise.all([
-    listSubCol(userId, "courses", courseId, "modules", 200),
-    listSubCol(userId, "courses", courseId, "lessons", 500),
-    listCol(userId, "progress", 500),
+    listAllSubCol(userId, "courses", courseId, "modules"),
+    listAllSubCol(userId, "courses", courseId, "lessons"),
+    listAllCol(userId, "progress"),
   ]);
   const progMap = new Map(progressList.map((p: Record<string, unknown>) => [String(p.id), p]));
   const sortedMods = mods.sort((a: Record<string, unknown>, b: Record<string, unknown>) => Number(a.position || 0) - Number(b.position || 0));
@@ -329,20 +775,20 @@ async function buildCourseFull(
             : undefined,
         };
       });
-    return { ...m, lessons: modLessons };
+    return { ...m, description: typeof m.description === "string" ? m.description : "", lessons: modLessons };
   });
   return { ...mapDoc(snap.id, snap.data()), modules: fullModules };
 }
 
-async function listCoursesSummary(userId: string, maxItems = 200) {
+async function listCoursesSummary(userId: string) {
   const [courses, progressList] = await Promise.all([
-    listCol(userId, "courses", maxItems),
-    listCol(userId, "progress", 500),
+    listAllCol(userId, "courses"),
+    listAllCol(userId, "progress"),
   ]);
   const progMap = new Map(progressList.map((p: Record<string, unknown>) => [String(p.id), p]));
   const summaries = await Promise.all(
     courses.map(async (c: Record<string, unknown>) => {
-      const lessons = await listSubCol(userId, "courses", String(c.id), "lessons", 500);
+      const lessons = await listAllSubCol(userId, "courses", String(c.id), "lessons");
       const required = lessons.filter((l: Record<string, unknown>) => l.required !== false);
       const done = required.filter((l: Record<string, unknown>) => {
         const p = progMap.get(String(l.id)) as Record<string, unknown> | undefined;
@@ -367,7 +813,7 @@ async function listCoursesSummary(userId: string, maxItems = 200) {
 }
 
 async function findCourseForLesson(userId: string, lessonId: string): Promise<{ courseId: string; moduleId: string; lesson: Record<string, unknown> } | null> {
-  const courses = await listCol(userId, "courses", 100);
+  const courses = await listAllCol(userId, "courses");
   for (const c of courses) {
     const ref = doc(db, "users", userId, "courses", String(c.id), "lessons", lessonId);
     const snap = await getDoc(ref);
@@ -438,21 +884,40 @@ export async function firestoreRequest<T = unknown>(
       return { revoked: 0, ok: true } as T;
     }
     if (seg[2] === "export" && method === "GET") {
-      const [courses, progress, paths, notes, bookmarks, resources, tasks, sessions, decks, cards, card_reviews, practice] =
+      const [rawCourses, progress, paths, notes, bookmarks, resources, tasks, sessions, decks, cards, card_reviews, practice] =
         await Promise.all([
-          listCol(userId, "courses", 200),
-          listCol(userId, "progress", 500),
-          listCol(userId, "paths", 100),
-          listCol(userId, "notes", 500),
-          listCol(userId, "bookmarks", 200),
-          listCol(userId, "resources", 500),
-          listCol(userId, "tasks", 500),
-          listCol(userId, "sessions", 500),
-          listCol(userId, "decks", 100),
-          listCol(userId, "cards", 500),
-          listCol(userId, "card_reviews", 500),
-          listCol(userId, "practice", 500),
+          listAllCol(userId, "courses"),
+          listAllCol(userId, "progress"),
+          listAllCol(userId, "paths"),
+          listAllCol(userId, "notes"),
+          listAllCol(userId, "bookmarks"),
+          listAllCol(userId, "resources"),
+          listAllCol(userId, "tasks"),
+          listAllCol(userId, "sessions"),
+          listAllCol(userId, "decks"),
+          listAllCol(userId, "cards"),
+          listAllCol(userId, "card_reviews"),
+          listAllCol(userId, "practice"),
         ]);
+      const courses = await Promise.all(
+        rawCourses.map(async (c) => {
+          const cid = String(c.id);
+          const [mods, lessons] = await Promise.all([
+            listAllSubCol(userId, "courses", cid, "modules"),
+            listAllSubCol(userId, "courses", cid, "lessons"),
+          ]);
+          const sortedMods = mods
+            .sort((a, b) => Number(a.position || 0) - Number(b.position || 0))
+            .map((m) => ({
+              ...m,
+              description: typeof m.description === "string" ? m.description : "",
+              lessons: lessons
+                .filter((l) => l.moduleId === m.id)
+                .sort((a, b) => Number(a.position || 0) - Number(b.position || 0)),
+            }));
+          return { ...c, modules: sortedMods };
+        }),
+      );
       return { exported_at: nowIso, courses, progress, paths, notes, bookmarks, resources, tasks, sessions, decks, cards, card_reviews, practice } as T;
     }
     if (method === "PATCH") {
@@ -481,12 +946,12 @@ export async function firestoreRequest<T = unknown>(
       // Only run when emailVerified is true because firestore.rules requires isVerifiedOwner for content deletes.
       // Append-only audit collections (card_reviews, practice/*/attempts) remain protected by firestore.rules.
       if (auth.currentUser?.emailVerified) {
-        const courses = await listCol(userId, "courses", 200);
+        const courses = await listAllCol(userId, "courses");
         for (const c of courses) {
           const cid = String(c.id);
           const [mods, lessons] = await Promise.all([
-            listSubCol(userId, "courses", cid, "modules", 200),
-            listSubCol(userId, "courses", cid, "lessons", 500),
+            listAllSubCol(userId, "courses", cid, "modules"),
+            listAllSubCol(userId, "courses", cid, "lessons"),
           ]);
           const refs = [
             ...lessons.map((l) => doc(db, "users", userId, "courses", cid, "lessons", String(l.id))),
@@ -500,7 +965,7 @@ export async function firestoreRequest<T = unknown>(
           }
         }
         for (const colName of ["progress", "paths", "notes", "bookmarks", "resources", "tasks", "sessions", "decks", "cards", "practice"]) {
-          const items = await listCol(userId, colName, 500);
+          const items = await listAllCol(userId, colName);
           for (let i = 0; i < items.length; i += 400) {
             const batch = writeBatch(db);
             items.slice(i, i + 400).forEach((it) => batch.delete(userDoc(userId, colName, String(it.id))));
@@ -516,7 +981,6 @@ export async function firestoreRequest<T = unknown>(
   // Courses
   if (seg[0] === "courses") {
     if (seg.length === 1 && method === "GET") {
-      let rows = await listCoursesSummary(userId, 200);
       const q = (params.get("q") || "").toLowerCase();
       const category = (params.get("category") || "").toLowerCase();
       const difficulty = params.get("difficulty") || "";
@@ -524,6 +988,29 @@ export async function firestoreRequest<T = unknown>(
       const archived = params.get("archived") === "true";
       const offset = Math.max(0, Number(params.get("offset") || 0));
       const lim = Math.min(200, Math.max(1, Number(params.get("limit") || 200)));
+      const sort = params.get("sort");
+
+      // Fast path for Shell/Command Palette "most recent course" lookup (avoids N+1 lesson scans)
+      if (
+        lim === 1 &&
+        offset === 0 &&
+        !q &&
+        !category &&
+        !difficulty &&
+        !status &&
+        !archived &&
+        (!sort || sort === "recent")
+      ) {
+        const raw = (await listAllCol(userId, "courses")).filter((c) => !c.archived);
+        raw.sort((a, b) =>
+          String(b.accessed || b.updated_at).localeCompare(String(a.accessed || a.updated_at)),
+        );
+        return raw
+          .slice(0, 1)
+          .map((c) => ({ ...c, total: 0, done: 0, duration: 0, remaining: 0, count: 0 })) as T;
+      }
+
+      let rows = await listCoursesSummary(userId);
 
       rows = rows.filter((c: Record<string, unknown>) => Boolean(c.archived) === archived);
       if (q) rows = rows.filter((c: Record<string, unknown>) => `${c.title} ${c.tags || ""}`.toLowerCase().includes(q));
@@ -533,7 +1020,6 @@ export async function firestoreRequest<T = unknown>(
       if (status === "started") rows = rows.filter((c: Record<string, unknown>) => c.accessed && Number(c.done) < Number(c.total));
       if (status === "new") rows = rows.filter((c: Record<string, unknown>) => !c.accessed);
 
-      const sort = params.get("sort");
       if (sort === "name") rows.sort((a: Record<string, unknown>, b: Record<string, unknown>) => String(a.title).localeCompare(String(b.title)));
       else if (sort === "date") rows.sort((a: Record<string, unknown>, b: Record<string, unknown>) => String(b.created_at).localeCompare(String(a.created_at)));
       else if (sort === "progress") {
@@ -594,50 +1080,59 @@ export async function firestoreRequest<T = unknown>(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      const batch = writeBatch(db);
+      const ops: BatchOp[] = [];
       rawMods.forEach((m, mi) => {
         const mTitle = clampStr(m.title, 200).trim();
         if (!mTitle) return;
         const newMid = makeId();
-        batch.set(doc(db, "users", userId, "courses", newCourseId, "modules", newMid), {
-          ownerId: userId,
-          courseId: newCourseId,
-          title: mTitle,
-          position: mi,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
+        ops.push({
+          type: "set",
+          ref: doc(db, "users", userId, "courses", newCourseId, "modules", newMid),
+          data: {
+            ownerId: userId,
+            courseId: newCourseId,
+            title: mTitle,
+            ...(m.description ? { description: clampStr(m.description, 2000) } : {}),
+            position: mi,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
         });
         const modLessons = Array.isArray(m.lessons) ? (m.lessons as Record<string, unknown>[]) : [];
         modLessons.forEach((l, li) => {
           const rawUrl = clampStr(l.url, 2000).trim();
           const safeUrl = rawUrl ? safeHttpUrl(rawUrl) : "";
           const vid = String(l.kind) === "YouTube" && safeUrl ? extractVideoId(safeUrl) : "";
-          batch.set(doc(db, "users", userId, "courses", newCourseId, "lessons", makeId()), {
-            ownerId: userId,
-            courseId: newCourseId,
-            moduleId: newMid,
-            title: clampStr(l.title, 240, "Untitled lesson"),
-            original: clampStr(l.original, 240),
-            kind: clampStr(l.kind, 40, "Text"),
-            url: safeUrl,
-            description: clampStr(l.description, 40000),
-            duration: Math.max(0, Math.min(604800, Number(l.duration || 0))),
-            difficulty: clampStr(l.difficulty, 32),
-            objectives: clampStr(l.objectives, 2000),
-            required: l.required !== false,
-            start: Math.max(0, Number(l.start || 0)),
-            end: Math.max(0, Number(l.end || 0)),
-            creator: clampStr(l.creator, 120),
-            video_id: vid,
-            thumbnail: clampStr(l.thumbnail, 1000),
-            embeddable: l.embeddable !== false,
-            position: li,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
+          ops.push({
+            type: "set",
+            ref: doc(db, "users", userId, "courses", newCourseId, "lessons", makeId()),
+            data: {
+              ownerId: userId,
+              courseId: newCourseId,
+              moduleId: newMid,
+              title: clampStr(l.title, 240, "Untitled lesson"),
+              original: clampStr(l.original, 240),
+              kind: clampStr(l.kind, 40, "Text"),
+              url: safeUrl,
+              description: clampStr(l.description, 40000),
+              duration: Math.max(0, Math.min(604800, Number(l.duration || 0))),
+              difficulty: clampStr(l.difficulty, 32),
+              objectives: clampStr(l.objectives, 2000),
+              required: l.required !== false,
+              start: Math.max(0, Number(l.start || 0)),
+              end: Math.max(0, Number(l.end || 0)),
+              creator: clampStr(l.creator, 120),
+              video_id: vid,
+              thumbnail: clampStr(l.thumbnail, 1000),
+              embeddable: l.embeddable !== false,
+              position: li,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            },
           });
         });
       });
-      await batch.commit();
+      await commitOps(ops);
       return (await buildCourseFull(userId, newCourseId)) as T;
     }
     const courseId = seg[1];
@@ -646,40 +1141,94 @@ export async function firestoreRequest<T = unknown>(
     }
     if (seg.length === 2 && method === "PATCH") {
       const updates: Record<string, unknown> = { updatedAt: serverTimestamp() };
+      const fieldLimits: Record<string, number> = {
+        description: 5000,
+        category: 80,
+        tags: 255,
+        objectives: 2000,
+        prerequisites: 2000,
+      };
       for (const k of ["title", "description", "category", "cover", "difficulty", "tags", "objectives", "prerequisites", "deadline", "archived"]) {
         if (!(k in data)) continue;
         if (k === "archived") updates[k] = Boolean(data[k]);
         else if (k === "deadline") updates[k] = data[k] ? clampStr(data[k], 10) : null;
         else if (k === "title") updates[k] = nonEmptyStr(data[k], 200, "Course title", false);
-        else updates[k] = data[k] === null ? null : clampStr(data[k], 5000);
+        else if (k === "cover") updates[k] = validCover(data[k]);
+        else if (k === "difficulty") updates[k] = validDifficulty(data[k]);
+        else updates[k] = data[k] === null ? null : clampStr(data[k], fieldLimits[k] ?? 2000);
       }
       await updateDoc(userDoc(userId, "courses", courseId), updates);
       return (await buildCourseFull(userId, courseId)) as T;
     }
     if (seg.length === 2 && method === "DELETE") {
-      const [mods, lessons] = await Promise.all([
-        listSubCol(userId, "courses", courseId, "modules", 200),
-        listSubCol(userId, "courses", courseId, "lessons", 500),
-      ]);
-      const batch = writeBatch(db);
-      for (const l of lessons) batch.delete(doc(db, "users", userId, "courses", courseId, "lessons", String(l.id)));
-      for (const m of mods) batch.delete(doc(db, "users", userId, "courses", courseId, "modules", String(m.id)));
-      batch.delete(userDoc(userId, "courses", courseId));
-      await batch.commit();
+      const summary = await deleteCourseCascade(courseId);
+      return { ok: true, ...summary } as T;
+    }
+    if (seg[2] === "lessons" && seg[3] === "bulk" && method === "POST") {
+      const action = String(data.action || "");
+      const ids = Array.isArray(data.ids) ? data.ids.map(String).filter(Boolean) : [];
+      if (!ids.length) return { ok: true, count: 0 } as T;
+      const ops: BatchOp[] = [];
+      if (action === "complete" || action === "reset") {
+        const existingProg = await listAllCol(userId, "progress");
+        const progMap = new Map(existingProg.map((p) => [String(p.id), p]));
+        for (const lid of ids) {
+          const cur = progMap.get(lid) || {};
+          ops.push({
+            type: "set",
+            ref: userDoc(userId, "progress", lid),
+            data: {
+              ownerId: userId,
+              courseId,
+              lessonId: lid,
+              seconds: Number(cur.seconds || 0),
+              ended: action === "complete" ? Boolean(cur.ended) : false,
+              completed: action === "complete" ? nowIso : null,
+              accessed: nowIso,
+              updatedAt: serverTimestamp(),
+            },
+          });
+        }
+      } else if (action === "unbookmark") {
+        for (const lid of ids) {
+          ops.push({ type: "delete", ref: userDoc(userId, "bookmarks", lid) });
+        }
+      } else {
+        throw new Error("Unsupported bulk lesson action.");
+      }
+      await commitOps(ops);
+      return { ok: true, count: ids.length } as T;
+    }
+    if (seg[2] === "modules" && seg.length === 4 && method === "PATCH") {
+      const modId = seg[3];
+      const modRef = doc(db, "users", userId, "courses", courseId, "modules", modId);
+      const updates: Record<string, unknown> = { updatedAt: serverTimestamp() };
+      if ("title" in data) updates.title = nonEmptyStr(data.title, 200, "Module title", false);
+      if ("description" in data) updates.description = clampStr(data.description, 2000);
+      await updateDoc(modRef, updates);
       return { ok: true } as T;
     }
+    if (seg[2] === "modules" && seg.length === 4 && method === "DELETE") {
+      const modId = seg[3];
+      const targetModId = params.get("move_to") || (typeof data.target_module_id === "string" ? data.target_module_id : null);
+      const result = await deleteModuleCascade(courseId, modId, targetModId || null);
+      return { ok: true, ...result } as T;
+    }
     if (seg[2] === "modules" && method === "POST") {
-      const existingMods = await listSubCol(userId, "courses", courseId, "modules", 200);
+      const existingMods = await listAllSubCol(userId, "courses", courseId, "modules");
       const id = makeId();
+      const title = nonEmptyStr(data.title, 200, "New module");
+      const description = clampStr(data.description, 2000);
       await setDoc(doc(db, "users", userId, "courses", courseId, "modules", id), {
         ownerId: userId,
         courseId,
-        title: clampStr(data.title, 200, "New module"),
+        title,
+        ...(description ? { description } : {}),
         position: existingMods.length,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      return { id, course_id: courseId, title: clampStr(data.title, 200, "New module"), position: existingMods.length } as T;
+      return { id, course_id: courseId, title, description, position: existingMods.length } as T;
     }
     if (seg[2] === "outline" && method === "PUT") {
       const modOrder = (data.modules || {}) as Record<string, string[]>;
@@ -689,29 +1238,50 @@ export async function firestoreRequest<T = unknown>(
       if (data.version !== undefined && Number(data.version) !== curVersion) {
         throw new Error("Outline changed elsewhere. Reload before editing.");
       }
-      const batch = writeBatch(db);
+      const ops: BatchOp[] = [];
       Object.keys(modOrder).forEach((mid, mIdx) => {
-        batch.update(doc(db, "users", userId, "courses", courseId, "modules", mid), {
-          position: mIdx,
-          updatedAt: serverTimestamp(),
+        ops.push({
+          type: "update",
+          ref: doc(db, "users", userId, "courses", courseId, "modules", mid),
+          data: { position: mIdx, updatedAt: serverTimestamp() },
         });
         modOrder[mid].forEach((lid, lIdx) => {
           if (toRemove.includes(lid)) return;
-          batch.update(doc(db, "users", userId, "courses", courseId, "lessons", lid), {
-            moduleId: mid,
-            position: lIdx,
-            updatedAt: serverTimestamp(),
+          ops.push({
+            type: "update",
+            ref: doc(db, "users", userId, "courses", courseId, "lessons", lid),
+            data: { moduleId: mid, position: lIdx, updatedAt: serverTimestamp() },
           });
         });
       });
-      for (const lid of toRemove) {
-        batch.delete(doc(db, "users", userId, "courses", courseId, "lessons", lid));
+      if (toRemove.length > 0) {
+        const [tasks, resources, notes, bookmarks, progressList] = await Promise.all([
+          listAllCol(userId, "tasks"),
+          listAllCol(userId, "resources"),
+          listAllCol(userId, "notes"),
+          listAllCol(userId, "bookmarks"),
+          listAllCol(userId, "progress"),
+        ]);
+        const removedIds = new Set(toRemove);
+        ops.push(
+          ...buildLessonRefCleanupOps(userId, removedIds, {
+            tasks,
+            resources,
+            notes,
+            bookmarks,
+            progress: progressList,
+          }),
+        );
+        for (const lid of toRemove) {
+          ops.push({ type: "delete", ref: doc(db, "users", userId, "courses", courseId, "lessons", lid) });
+        }
       }
-      batch.update(userDoc(userId, "courses", courseId), {
-        version: curVersion + 1,
-        updatedAt: serverTimestamp(),
+      ops.push({
+        type: "update",
+        ref: userDoc(userId, "courses", courseId),
+        data: { version: curVersion + 1, updatedAt: serverTimestamp() },
       });
-      await batch.commit();
+      await commitOps(ops);
       return { version: curVersion + 1 } as T;
     }
     if (seg[2] === "duplicate" && method === "POST") {
@@ -719,11 +1289,11 @@ export async function firestoreRequest<T = unknown>(
       const newCourseId = makeId();
       await setDoc(userDoc(userId, "courses", newCourseId), {
         ownerId: userId,
-        title: clampStr(`${full.title} (Copy)`, 200),
+        title: copyTitle(full.title, 200),
         description: clampStr(full.description, 5000),
         category: clampStr(full.category, 80, "General"),
-        cover: full.cover || "Alpine",
-        difficulty: full.difficulty || "Beginner",
+        cover: validCover(full.cover),
+        difficulty: validDifficulty(full.difficulty),
         tags: clampStr(full.tags, 255),
         objectives: clampStr(full.objectives, 2000),
         prerequisites: clampStr(full.prerequisites, 2000),
@@ -734,57 +1304,66 @@ export async function firestoreRequest<T = unknown>(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      const batch = writeBatch(db);
+      const ops: BatchOp[] = [];
       full.modules.forEach((m: Record<string, unknown>, mi: number) => {
         const newMid = makeId();
-        batch.set(doc(db, "users", userId, "courses", newCourseId, "modules", newMid), {
-          ownerId: userId,
-          courseId: newCourseId,
-          title: clampStr(m.title, 200),
-          position: mi,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
+        const modDesc = clampStr(m.description, 2000);
+        ops.push({
+          type: "set",
+          ref: doc(db, "users", userId, "courses", newCourseId, "modules", newMid),
+          data: {
+            ownerId: userId,
+            courseId: newCourseId,
+            title: clampStr(m.title, 200),
+            ...(modDesc ? { description: modDesc } : {}),
+            position: mi,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
         });
         ((m.lessons as Record<string, unknown>[]) || []).forEach((l, li) => {
           const newLid = makeId();
-          batch.set(doc(db, "users", userId, "courses", newCourseId, "lessons", newLid), {
-            ownerId: userId,
-            courseId: newCourseId,
-            moduleId: newMid,
-            title: clampStr(l.title, 240),
-            original: clampStr(l.original, 240),
-            kind: clampStr(l.kind, 40, "Text"),
-            url: clampStr(l.url, 2000),
-            description: clampStr(l.description, 40000),
-            duration: Number(l.duration || 0),
-            difficulty: clampStr(l.difficulty, 32),
-            objectives: clampStr(l.objectives, 2000),
-            required: l.required !== false,
-            start: Number(l.start || 0),
-            end: Number(l.end || 0),
-            creator: clampStr(l.creator, 120),
-            video_id: clampStr(l.video_id, 32),
-            thumbnail: clampStr(l.thumbnail, 1000),
-            embeddable: l.embeddable !== false,
-            position: li,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
+          ops.push({
+            type: "set",
+            ref: doc(db, "users", userId, "courses", newCourseId, "lessons", newLid),
+            data: {
+              ownerId: userId,
+              courseId: newCourseId,
+              moduleId: newMid,
+              title: clampStr(l.title, 240),
+              original: clampStr(l.original, 240),
+              kind: clampStr(l.kind, 40, "Text"),
+              url: clampStr(l.url, 2000),
+              description: clampStr(l.description, 40000),
+              duration: Number(l.duration || 0),
+              difficulty: clampStr(l.difficulty, 32),
+              objectives: clampStr(l.objectives, 2000),
+              required: l.required !== false,
+              start: Number(l.start || 0),
+              end: Number(l.end || 0),
+              creator: clampStr(l.creator, 120),
+              video_id: clampStr(l.video_id, 32),
+              thumbnail: clampStr(l.thumbnail, 1000),
+              embeddable: l.embeddable !== false,
+              position: li,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            },
           });
         });
       });
-      await batch.commit();
+      await commitOps(ops);
       return (await buildCourseFull(userId, newCourseId)) as T;
     }
     if (seg[2] === "export" && method === "GET") {
       return (await buildCourseFull(userId, courseId)) as T;
     }
     if (seg[2] === "reset" && method === "POST") {
-      const progList = await listCol(userId, "progress", 500);
-      const batch = writeBatch(db);
-      for (const p of progList) {
-        if (p.courseId === courseId) batch.delete(userDoc(userId, "progress", String(p.id)));
-      }
-      await batch.commit();
+      const progList = await listAllCol(userId, "progress");
+      const ops: BatchOp[] = progList
+        .filter((p) => p.courseId === courseId)
+        .map((p) => ({ type: "delete", ref: userDoc(userId, "progress", String(p.id)) }));
+      await commitOps(ops);
       return { ok: true } as T;
     }
   }
@@ -792,7 +1371,7 @@ export async function firestoreRequest<T = unknown>(
   // Modules (by id lookup across user's courses)
   if (seg[0] === "modules") {
     const modId = seg[1];
-    const courses = await listCol(userId, "courses", 100);
+    const courses = await listAllCol(userId, "courses");
     let targetCourseId = "";
     let modSnap: DocumentData | null = null;
     for (const c of courses) {
@@ -805,12 +1384,16 @@ export async function firestoreRequest<T = unknown>(
     }
     if (!targetCourseId || !modSnap) throw new Error("Module not found.");
     if (seg[2] === "lessons" && method === "POST") {
-      const lessons = await listSubCol(userId, "courses", targetCourseId, "lessons", 500);
+      const lessons = await listAllSubCol(userId, "courses", targetCourseId, "lessons");
       const modLessons = lessons.filter((l: Record<string, unknown>) => l.moduleId === modId);
       const id = makeId();
       const rawUrl = clampStr(data.url, 2000).trim();
       const url = rawUrl ? safeHttpUrl(rawUrl) : "";
-      const videoId = String(data.kind) === "YouTube" && url ? extractVideoId(url) : "";
+      const kind = clampStr(data.kind, 40, "Text");
+      const videoId = kind === "YouTube" ? extractVideoId(url) : "";
+      if (kind === "YouTube" && !videoId) {
+        throw new Error("Enter a valid YouTube watch, Shorts, live, embed, or youtu.be URL.");
+      }
       await setDoc(doc(db, "users", userId, "courses", targetCourseId, "lessons", id), {
         ownerId: userId,
         courseId: targetCourseId,
@@ -838,37 +1421,42 @@ export async function firestoreRequest<T = unknown>(
     }
     if (seg[2] === "duplicate" && method === "POST") {
       const [mods, lessons] = await Promise.all([
-        listSubCol(userId, "courses", targetCourseId, "modules", 200),
-        listSubCol(userId, "courses", targetCourseId, "lessons", 500),
+        listAllSubCol(userId, "courses", targetCourseId, "modules"),
+        listAllSubCol(userId, "courses", targetCourseId, "lessons"),
       ]);
       const newMid = makeId();
-      const batch = writeBatch(db);
-      batch.set(doc(db, "users", userId, "courses", targetCourseId, "modules", newMid), {
+      const modTitle = copyTitle(modSnap.title, 200);
+      const modDesc = clampStr(modSnap.description, 2000);
+      await setDoc(doc(db, "users", userId, "courses", targetCourseId, "modules", newMid), {
         ownerId: userId,
         courseId: targetCourseId,
-        title: clampStr(`${modSnap.title} (Copy)`, 200),
+        title: modTitle,
+        ...(modDesc ? { description: modDesc } : {}),
         position: mods.length,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      lessons
+      const ops: BatchOp[] = lessons
         .filter((l: Record<string, unknown>) => l.moduleId === modId)
-        .forEach((l: Record<string, unknown>, idx: number) => {
-          batch.set(doc(db, "users", userId, "courses", targetCourseId, "lessons", makeId()), {
+        .sort((a, b) => Number(a.position || 0) - Number(b.position || 0))
+        .map((l: Record<string, unknown>, idx: number) => ({
+          type: "set" as const,
+          ref: doc(db, "users", userId, "courses", targetCourseId, "lessons", makeId()),
+          data: {
             ownerId: userId,
             courseId: targetCourseId,
             moduleId: newMid,
-            title: clampStr(l.title, 240),
+            title: clampStr(l.title, 240, "Untitled lesson"),
             original: clampStr(l.original, 240),
             kind: clampStr(l.kind, 40, "Text"),
             url: clampStr(l.url, 2000),
             description: clampStr(l.description, 40000),
-            duration: Number(l.duration || 0),
+            duration: Math.max(0, Number(l.duration || 0)),
             difficulty: clampStr(l.difficulty, 32),
             objectives: clampStr(l.objectives, 2000),
             required: l.required !== false,
-            start: Number(l.start || 0),
-            end: Number(l.end || 0),
+            start: Math.max(0, Number(l.start || 0)),
+            end: Math.max(0, Number(l.end || 0)),
             creator: clampStr(l.creator, 120),
             video_id: clampStr(l.video_id, 32),
             thumbnail: clampStr(l.thumbnail, 1000),
@@ -876,29 +1464,22 @@ export async function firestoreRequest<T = unknown>(
             position: idx,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
-          });
-        });
-      await batch.commit();
-      return { id: newMid } as T;
+          },
+        }));
+      await commitOps(ops);
+      return { id: newMid, title: modTitle } as T;
     }
     if (method === "PATCH") {
-      await updateDoc(doc(db, "users", userId, "courses", targetCourseId, "modules", modId), {
-        title: clampStr(data.title, 200, String(modSnap.title)),
-        updatedAt: serverTimestamp(),
-      });
+      const updates: Record<string, unknown> = { updatedAt: serverTimestamp() };
+      if ("title" in data) updates.title = nonEmptyStr(data.title, 200, "Module title", false);
+      if ("description" in data) updates.description = clampStr(data.description, 2000);
+      await updateDoc(doc(db, "users", userId, "courses", targetCourseId, "modules", modId), updates);
       return { ok: true } as T;
     }
     if (method === "DELETE") {
-      const lessons = await listSubCol(userId, "courses", targetCourseId, "lessons", 500);
-      const batch = writeBatch(db);
-      lessons
-        .filter((l: Record<string, unknown>) => l.moduleId === modId)
-        .forEach((l: Record<string, unknown>) => {
-          batch.delete(doc(db, "users", userId, "courses", targetCourseId, "lessons", String(l.id)));
-        });
-      batch.delete(doc(db, "users", userId, "courses", targetCourseId, "modules", modId));
-      await batch.commit();
-      return { ok: true } as T;
+      const targetModId = params.get("move_to") || (typeof data.target_module_id === "string" ? data.target_module_id : null);
+      const result = await deleteModuleCascade(targetCourseId, modId, targetModId || null);
+      return { ok: true, ...result } as T;
     }
   }
 
@@ -953,30 +1534,87 @@ export async function firestoreRequest<T = unknown>(
       return { ok: true } as T;
     }
     if (method === "PATCH") {
+      const nextKind = data.kind ? clampStr(data.kind, 40) : String(found.lesson.kind || "Text");
       const rawUrl = data.url !== undefined ? clampStr(data.url, 2000).trim() : undefined;
       const url = rawUrl !== undefined ? (rawUrl ? safeHttpUrl(rawUrl) : "") : undefined;
+      const effectiveUrl = url !== undefined ? url : String(found.lesson.url || "");
+      let nextVideoId: string | undefined;
+      if (data.kind !== undefined || url !== undefined) {
+        if (nextKind === "YouTube") {
+          const parsedVid = extractVideoId(effectiveUrl);
+          if (!parsedVid) {
+            throw new Error("Enter a valid YouTube watch, Shorts, live, embed, or youtu.be URL.");
+          }
+          nextVideoId = parsedVid;
+        } else {
+          nextVideoId = "";
+        }
+      }
       await updateDoc(lRef, {
-        ...(data.title ? { title: clampStr(data.title, 240) } : {}),
-        ...(data.kind ? { kind: clampStr(data.kind, 40) } : {}),
-        ...(url !== undefined ? { url, video_id: extractVideoId(url) || String(found.lesson.video_id || "") } : {}),
+        ...(data.title !== undefined ? { title: nonEmptyStr(data.title, 240, "Lesson title", false) } : {}),
+        ...(data.kind ? { kind: nextKind } : {}),
+        ...(url !== undefined ? { url } : {}),
+        ...(nextVideoId !== undefined ? { video_id: nextVideoId } : {}),
         ...(data.description !== undefined ? { description: clampStr(data.description, 40000) } : {}),
-        ...(data.duration !== undefined ? { duration: Math.max(0, Number(data.duration || 0)) } : {}),
+        ...(data.duration !== undefined ? { duration: Math.max(0, Math.min(604800, Number(data.duration || 0))) } : {}),
         ...(data.difficulty !== undefined ? { difficulty: clampStr(data.difficulty, 32) } : {}),
         ...(data.objectives !== undefined ? { objectives: clampStr(data.objectives, 2000) } : {}),
         ...(data.required !== undefined ? { required: Boolean(data.required) } : {}),
         ...(data.creator !== undefined ? { creator: clampStr(data.creator, 120) } : {}),
-        ...(data.start !== undefined ? { start: Math.max(0, Number(data.start || 0)) } : {}),
-        ...(data.end !== undefined ? { end: Math.max(0, Number(data.end || 0)) } : {}),
+        ...(data.start !== undefined ? { start: Math.max(0, Math.min(604800, Number(data.start || 0))) } : {}),
+        ...(data.end !== undefined ? { end: Math.max(0, Math.min(604800, Number(data.end || 0))) } : {}),
         updatedAt: serverTimestamp(),
       });
       return { ok: true } as T;
     }
+    if (seg[2] === "duplicate" && method === "POST") {
+      const lessons = await listAllSubCol(userId, "courses", found.courseId, "lessons");
+      const modId = String(found.lesson.moduleId || found.lesson.module_id);
+      const modLessons = lessons.filter((x) => x.moduleId === modId);
+      const newLid = makeId();
+      const title = copyTitle(found.lesson.title, 240);
+      await setDoc(doc(db, "users", userId, "courses", found.courseId, "lessons", newLid), {
+        ownerId: userId,
+        courseId: found.courseId,
+        moduleId: modId,
+        title,
+        original: clampStr(found.lesson.original, 240),
+        kind: clampStr(found.lesson.kind, 40, "Text"),
+        url: clampStr(found.lesson.url, 2000),
+        description: clampStr(found.lesson.description, 40000),
+        duration: Math.max(0, Number(found.lesson.duration || 0)),
+        difficulty: clampStr(found.lesson.difficulty, 32),
+        objectives: clampStr(found.lesson.objectives, 2000),
+        required: found.lesson.required !== false,
+        start: Math.max(0, Number(found.lesson.start || 0)),
+        end: Math.max(0, Number(found.lesson.end || 0)),
+        creator: clampStr(found.lesson.creator, 120),
+        video_id: clampStr(found.lesson.video_id, 32),
+        thumbnail: clampStr(found.lesson.thumbnail, 1000),
+        embeddable: found.lesson.embeddable !== false,
+        position: modLessons.length,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return { id: newLid, title, module_id: modId, course_id: found.courseId } as T;
+    }
     if (method === "DELETE") {
-      const batch = writeBatch(db);
-      batch.delete(lRef);
-      batch.delete(pRef);
-      batch.delete(userDoc(userId, "bookmarks", lessonId));
-      await batch.commit();
+      const [tasks, resources, notes, bookmarks, progressList] = await Promise.all([
+        listAllCol(userId, "tasks"),
+        listAllCol(userId, "resources"),
+        listAllCol(userId, "notes"),
+        listAllCol(userId, "bookmarks"),
+        listAllCol(userId, "progress"),
+      ]);
+      const ops = buildLessonRefCleanupOps(userId, new Set([lessonId]), {
+        tasks,
+        resources,
+        notes,
+        bookmarks,
+        progress: progressList,
+      });
+      ops.push({ type: "delete", ref: lRef });
+      await commitOps(ops);
       return { ok: true } as T;
     }
   }
@@ -1042,7 +1680,10 @@ export async function firestoreRequest<T = unknown>(
       await moduleBatch.commit();
       return { ...pathDoc, id: pid, created_at: nowIso, updated_at: nowIso } as T;
     }
-    if (seg.length === 1 && method === "GET") return (await listCol(userId, "paths", 100)) as T;
+    if (seg.length === 1 && method === "GET") {
+      const rows = await listAllCol(userId, "paths");
+      return rows.map((p) => ({ ...p, archived: Boolean(p.archived) })) as T;
+    }
     if (seg.length === 1 && method === "POST") {
       const id = makeId();
       const payload = {
@@ -1055,6 +1696,7 @@ export async function firestoreRequest<T = unknown>(
         milestones: clampStr(data.milestones, 1000),
         milestones_list: Array.isArray(data.milestones_list) ? data.milestones_list.slice(0, 50) : [],
         deadline: data.deadline ? clampStr(data.deadline, 10) : null,
+        archived: Boolean(data.archived),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
@@ -1063,9 +1705,15 @@ export async function firestoreRequest<T = unknown>(
     }
     if (seg.length === 2 && method === "PATCH") {
       const updates: Record<string, unknown> = { updatedAt: serverTimestamp() };
-      for (const k of ["title", "description", "courses", "entries", "prerequisites", "milestones", "milestones_list", "deadline"]) {
-        if (k in data) updates[k] = Array.isArray(data[k]) ? (data[k] as unknown[]).slice(0, 50) : data[k];
-      }
+      if ("title" in data) updates.title = nonEmptyStr(data.title, 200, "Path title", false);
+      if ("description" in data) updates.description = clampStr(data.description, 4000);
+      if ("prerequisites" in data) updates.prerequisites = clampStr(data.prerequisites, 1000);
+      if ("milestones" in data) updates.milestones = clampStr(data.milestones, 1000);
+      if ("deadline" in data) updates.deadline = data.deadline ? clampStr(data.deadline, 10) : null;
+      if ("archived" in data) updates.archived = Boolean(data.archived);
+      if ("courses" in data && Array.isArray(data.courses)) updates.courses = data.courses.slice(0, 50);
+      if ("entries" in data && Array.isArray(data.entries)) updates.entries = data.entries.slice(0, 50);
+      if ("milestones_list" in data && Array.isArray(data.milestones_list)) updates.milestones_list = data.milestones_list.slice(0, 50);
       await updateDoc(userDoc(userId, "paths", seg[1]), updates);
       return { ok: true } as T;
     }
@@ -1073,12 +1721,40 @@ export async function firestoreRequest<T = unknown>(
       await deleteDoc(userDoc(userId, "paths", seg[1]));
       return { ok: true } as T;
     }
+    if (seg[2] === "duplicate" && method === "POST") {
+      const snap = await getDoc(userDoc(userId, "paths", seg[1]));
+      if (!snap.exists()) throw new Error("Learning path not found.");
+      const src = snap.data();
+      const id = makeId();
+      const payload = {
+        ownerId: userId,
+        title: copyTitle(src.title, 200),
+        description: clampStr(src.description, 4000),
+        courses: Array.isArray(src.courses) ? src.courses.slice(0, 50) : [],
+        entries: Array.isArray(src.entries) ? src.entries.slice(0, 50) : [],
+        prerequisites: clampStr(src.prerequisites, 1000),
+        milestones: clampStr(src.milestones, 1000),
+        milestones_list: Array.isArray(src.milestones_list)
+          ? src.milestones_list.slice(0, 50).map((m: Record<string, unknown>) => ({
+              id: makeId(),
+              title: clampStr(m.title, 200),
+              done: false,
+            }))
+          : [],
+        deadline: src.deadline || null,
+        archived: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(userDoc(userId, "paths", id), payload);
+      return { ...payload, id, created_at: nowIso, updated_at: nowIso } as T;
+    }
   }
 
   // Notes
   if (seg[0] === "notes") {
     if (seg.length === 1 && method === "GET") {
-      let rows = await listCol(userId, "notes", 500);
+      let rows = await listAllCol(userId, "notes");
       const q = (params.get("q") || "").toLowerCase();
       const lid = params.get("lesson_id");
       const cid = params.get("course_id");
@@ -1141,7 +1817,7 @@ export async function firestoreRequest<T = unknown>(
   // Bookmarks
   if (seg[0] === "bookmarks") {
     if (seg.length === 1 && method === "GET") {
-      let rows = await listCol(userId, "bookmarks", 200);
+      let rows = await listAllCol(userId, "bookmarks");
       const lid = params.get("lesson_id");
       if (lid) rows = rows.filter((b: Record<string, unknown>) => b.lessonId === lid);
       return rows as T;
@@ -1171,7 +1847,7 @@ export async function firestoreRequest<T = unknown>(
   // Resources
   if (seg[0] === "resources") {
     if (seg.length === 1 && method === "GET") {
-      let rows = await listCol(userId, "resources", 500);
+      let rows = await listAllCol(userId, "resources");
       const q = (params.get("q") || "").toLowerCase();
       if (q) rows = rows.filter((r: Record<string, unknown>) => `${r.title} ${r.tags} ${r.collection} ${r.url}`.toLowerCase().includes(q));
       if (params.get("sort") === "name") rows.sort((a: Record<string, unknown>, b: Record<string, unknown>) => String(a.title).localeCompare(String(b.title)));
@@ -1180,14 +1856,14 @@ export async function firestoreRequest<T = unknown>(
     }
     if (seg.length === 1 && method === "POST") {
       const url = safeHttpUrl(data.url);
-      const existing = await listCol(userId, "resources", 500);
+      const existing = await listAllCol(userId, "resources");
       if (existing.some((r: Record<string, unknown>) => r.url === url)) {
         throw new Error("A resource with that URL already exists.");
       }
       const id = makeId();
       const payload = {
         ownerId: userId,
-        title: clampStr(data.title, 200),
+        title: nonEmptyStr(data.title, 200, "Resource title", false),
         url,
         kind: clampStr(data.kind, 40, "Personal link"),
         collection: clampStr(data.collection, 80),
@@ -1208,9 +1884,13 @@ export async function firestoreRequest<T = unknown>(
     }
     if (seg.length === 2 && method === "PATCH") {
       const updates: Record<string, unknown> = { updatedAt: serverTimestamp() };
-      for (const k of ["title", "kind", "collection", "tags", "description", "favorite", "lessons"]) {
-        if (k in data) updates[k] = k === "favorite" ? Boolean(data[k]) : k === "lessons" && Array.isArray(data[k]) ? data[k].slice(0, 50) : clampStr(data[k], 2000);
-      }
+      if ("title" in data) updates.title = nonEmptyStr(data.title, 200, "Resource title", false);
+      if ("kind" in data) updates.kind = nonEmptyStr(data.kind, 40, "Personal link");
+      if ("collection" in data) updates.collection = clampStr(data.collection, 80);
+      if ("tags" in data) updates.tags = clampStr(data.tags, 255);
+      if ("description" in data) updates.description = clampStr(data.description, 2000);
+      if ("favorite" in data) updates.favorite = Boolean(data.favorite);
+      if ("lessons" in data && Array.isArray(data.lessons)) updates.lessons = data.lessons.slice(0, 50);
       if (data.url !== undefined) updates.url = safeHttpUrl(data.url);
       await updateDoc(userDoc(userId, "resources", seg[1]), updates);
       return { ok: true } as T;
@@ -1223,7 +1903,7 @@ export async function firestoreRequest<T = unknown>(
 
   // Tasks & Planner
   if (seg[0] === "tasks") {
-    if (seg.length === 1 && method === "GET") return (await listCol(userId, "tasks", 500)) as T;
+    if (seg.length === 1 && method === "GET") return (await listAllCol(userId, "tasks")) as T;
     if (seg.length === 1 && method === "POST") {
       const id = makeId();
       const lessonId = data.lesson_id ? String(data.lesson_id) : null;
@@ -1245,8 +1925,20 @@ export async function firestoreRequest<T = unknown>(
     }
     if (seg.length === 2 && method === "PATCH") {
       const updates: Record<string, unknown> = { updatedAt: serverTimestamp() };
-      for (const k of ["title", "kind", "date", "minutes", "done"]) {
-        if (k in data) updates[k] = k === "done" ? Boolean(data[k]) : k === "minutes" ? Math.max(0, Math.min(1440, Number(data[k]))) : data[k];
+      if ("title" in data) updates.title = nonEmptyStr(data.title, 240, "Task title", false);
+      if ("kind" in data) updates.kind = nonEmptyStr(data.kind, 32, "Study");
+      if ("date" in data) updates.date = data.date ? clampStr(data.date, 10) : null;
+      if ("minutes" in data) updates.minutes = Math.max(0, Math.min(1440, Number(data.minutes || 0)));
+      if ("done" in data) updates.done = Boolean(data.done);
+      if ("lesson_id" in data) {
+        const lid = data.lesson_id ? String(data.lesson_id) : null;
+        updates.lessonId = lid;
+        if (lid) {
+          const found = await findCourseForLesson(userId, lid);
+          updates.courseId = found?.courseId || null;
+        } else {
+          updates.courseId = null;
+        }
       }
       await updateDoc(userDoc(userId, "tasks", seg[1]), updates);
       return { ok: true } as T;
@@ -1264,7 +1956,10 @@ export async function firestoreRequest<T = unknown>(
       const days: number[] = Array.isArray(prefSnap.data()?.days) ? prefSnap.data()!.days : [1, 2, 3, 4, 5];
       const start = String(data.start || todayStr());
       const end = String(data.end || addDays(start, 14));
-      const fallback = Math.max(1, Number(data.fallback || 20));
+      if (end < start) {
+        throw new Error("End date must be on or after the start date.");
+      }
+      const fallback = Math.max(1, Math.min(480, Number(data.fallback || 20)));
       const includeRevision = Boolean(data.include_revision);
       const respectPrereqs = Boolean(data.respect_prerequisites ?? true);
       const warnings: string[] = [];
@@ -1285,19 +1980,25 @@ export async function firestoreRequest<T = unknown>(
       }
 
       const [progressList, tasks, cards] = await Promise.all([
-        listCol(userId, "progress", 500),
-        listCol(userId, "tasks", 500),
-        listCol(userId, "cards", 500),
+        listAllCol(userId, "progress"),
+        listAllCol(userId, "tasks"),
+        listAllCol(userId, "cards"),
       ]);
       const doneSet = new Set(progressList.filter((p: Record<string, unknown>) => p.completed).map((p: Record<string, unknown>) => String(p.id)));
       const openScheduled = new Set(tasks.filter((t: Record<string, unknown>) => !t.done && t.lessonId).map((t: Record<string, unknown>) => String(t.lessonId)));
       const dueCount = cards.filter((c: Record<string, unknown>) => !c.suspended && String(c.due_date) <= todayStr()).length;
 
-      const candidates: { lesson_id: string; title: string; minutes: number; reason: string }[] = [];
+      const candidates: { lesson_id: string; course_id: string; title: string; minutes: number; reason: string }[] = [];
       let skippedCompleted = 0;
       let skippedScheduled = 0;
       for (const cid of courseIds) {
-        const full = await buildCourseFull(userId, cid);
+        let full;
+        try {
+          full = await buildCourseFull(userId, cid);
+        } catch {
+          warnings.push("Skipped a missing or deleted course referenced by this learning path.");
+          continue;
+        }
         for (const m of full.modules) {
           for (const l of m.lessons as Record<string, unknown>[]) {
             if (doneSet.has(String(l.id))) {
@@ -1311,6 +2012,7 @@ export async function firestoreRequest<T = unknown>(
             const mins = Number(l.duration || 0) > 0 ? Math.max(1, Math.ceil(Number(l.duration) / 60)) : fallback;
             candidates.push({
               lesson_id: String(l.id),
+              course_id: cid,
               title: String(l.title),
               minutes: mins,
               reason: `Next incomplete lesson in ${full.title} · ${m.title}`,
@@ -1328,12 +2030,12 @@ export async function firestoreRequest<T = unknown>(
         studyDates.push(start);
         warnings.push("No active study weekdays in range; placed schedule on start date.");
       }
-      const items: { title: string; lesson_id: string | null; date: string; minutes: number; kind: string; reason: string }[] = [];
+      const items: { title: string; lesson_id: string | null; course_id: string | null; date: string; minutes: number; kind: string; reason: string }[] = [];
       const used: Record<string, number> = Object.fromEntries(studyDates.map((d) => [d, 0]));
       if (includeRevision && dueCount > 0) {
         const revMin = Math.min(daily, Math.max(10, Math.min(25, dueCount * 2)));
         for (const d of studyDates) {
-          items.push({ title: `Flashcard revision (${dueCount} due)`, lesson_id: null, date: d, minutes: revMin, kind: "Revision", reason: "Daily SM-2 revision block" });
+          items.push({ title: `Flashcard revision (${dueCount} due)`, lesson_id: null, course_id: null, date: d, minutes: revMin, kind: "Revision", reason: "Daily SM-2 revision block" });
           used[d] += revMin;
         }
       }
@@ -1355,6 +2057,7 @@ export async function firestoreRequest<T = unknown>(
           items.push({
             title: chunk === c.minutes && part === 1 ? c.title : `${c.title} (part ${part})`,
             lesson_id: c.lesson_id,
+            course_id: c.course_id,
             date: ds,
             minutes: chunk,
             kind: "Lesson",
@@ -1375,12 +2078,13 @@ export async function firestoreRequest<T = unknown>(
       const batch = writeBatch(db);
       for (const item of list.slice(0, 200)) {
         const lid = item.lesson_id ? String(item.lesson_id) : null;
+        const cid = item.course_id ? String(item.course_id) : null;
         batch.set(userDoc(userId, "tasks", makeId()), {
           ownerId: userId,
-          courseId: null,
+          courseId: cid,
           lessonId: lid,
-          title: clampStr(item.title, 240),
-          kind: clampStr(item.kind, 32, "Lesson"),
+          title: nonEmptyStr(item.title, 240, "Study task"),
+          kind: nonEmptyStr(item.kind, 32, "Lesson"),
           date: item.date ? clampStr(item.date, 10) : null,
           minutes: Math.max(0, Math.min(1440, Number(item.minutes || 25))),
           done: false,
@@ -1389,21 +2093,26 @@ export async function firestoreRequest<T = unknown>(
         });
       }
       await batch.commit();
-      return { count: list.length } as T;
+      return { count: Math.min(200, list.length) } as T;
     }
     if (seg[1] === "recover" && method === "POST") {
       const targetStart = String(data.start || todayStr());
-      const tasks = await listCol(userId, "tasks", 500);
+      const tasks = await listAllCol(userId, "tasks");
       const overdue = tasks.filter((t: Record<string, unknown>) => !t.done && t.date && String(t.date) < targetStart);
-      const batch = writeBatch(db);
-      overdue.forEach((t: Record<string, unknown>, i: number) => {
-        batch.update(userDoc(userId, "tasks", String(t.id)), {
+      const ops: BatchOp[] = overdue.map((t: Record<string, unknown>, i: number) => ({
+        type: "update" as const,
+        ref: userDoc(userId, "tasks", String(t.id)),
+        data: {
           date: addDays(targetStart, Math.floor(i / 2)),
           updatedAt: serverTimestamp(),
-        });
-      });
-      await batch.commit();
+        },
+      }));
+      await commitOps(ops);
       return { moved: overdue.length } as T;
+    }
+    if (seg[1] === "clear" && method === "POST") {
+      const res = await clearGeneratedTasks();
+      return res as T;
     }
   }
 
@@ -1467,9 +2176,22 @@ export async function firestoreRequest<T = unknown>(
     }
     if (seg.length === 2 && method === "PATCH") {
       const updates: Record<string, unknown> = { updatedAt: serverTimestamp() };
-      for (const k of ["done", "draft_code", "checklist", "title", "explanation"]) {
-        if (k in data) updates[k] = data[k];
-      }
+      if ("done" in data) updates.done = Boolean(data.done);
+      if ("draft_code" in data) updates.draft_code = clampStr(data.draft_code, 20000);
+      if ("checklist" in data && Array.isArray(data.checklist)) updates.checklist = data.checklist.slice(0, 50);
+      if ("title" in data) updates.title = nonEmptyStr(data.title, 2000, "Practice prompt", false);
+      if ("kind" in data) updates.kind = nonEmptyStr(data.kind, 40, "Coding exercise");
+      if ("topic" in data) updates.topic = clampStr(data.topic, 80);
+      if ("explanation" in data) updates.explanation = clampStr(data.explanation, 5000);
+      if ("options" in data && Array.isArray(data.options)) updates.options = data.options.slice(0, 10).map(String);
+      if ("correct_answer" in data) updates.correct_answer = clampStr(data.correct_answer, 500);
+      if ("language" in data) updates.language = clampStr(data.language, 40);
+      if ("starter_code" in data) updates.starter_code = clampStr(data.starter_code, 20000);
+      if ("examples" in data) updates.examples = clampStr(data.examples, 5000);
+      if ("constraints" in data) updates.constraints = clampStr(data.constraints, 1000);
+      if ("course_id" in data) updates.courseId = data.course_id ? String(data.course_id) : null;
+      if ("module_id" in data) updates.moduleId = data.module_id ? String(data.module_id) : null;
+      if ("lesson_id" in data) updates.lessonId = data.lesson_id ? String(data.lesson_id) : null;
       await updateDoc(userDoc(userId, "practice", seg[1]), updates);
       return { ok: true } as T;
     }
@@ -1540,7 +2262,7 @@ export async function firestoreRequest<T = unknown>(
     }
     if (seg.length === 2 && method === "PATCH") {
       await updateDoc(userDoc(userId, "decks", seg[1]), {
-        ...(data.title !== undefined ? { title: clampStr(data.title, 200) } : {}),
+        ...(data.title !== undefined ? { title: nonEmptyStr(data.title, 200, "Deck title", false) } : {}),
         ...(data.description !== undefined ? { description: clampStr(data.description, 2000) } : {}),
         ...(data.tags !== undefined ? { tags: clampStr(data.tags, 255) } : {}),
         updatedAt: serverTimestamp(),
@@ -1548,14 +2270,12 @@ export async function firestoreRequest<T = unknown>(
       return { ok: true } as T;
     }
     if (seg.length === 2 && method === "DELETE") {
-      const cards = await listCol(userId, "cards", 500);
-      const batch = writeBatch(db);
-      cards
+      const cards = await listAllCol(userId, "cards");
+      const ops: BatchOp[] = cards
         .filter((c) => c.deckId === seg[1])
-        .slice(0, 399)
-        .forEach((c) => batch.delete(userDoc(userId, "cards", String(c.id))));
-      batch.delete(userDoc(userId, "decks", seg[1]));
-      await batch.commit();
+        .map((c) => ({ type: "delete", ref: userDoc(userId, "cards", String(c.id)) }));
+      ops.push({ type: "delete", ref: userDoc(userId, "decks", seg[1]) });
+      await commitOps(ops);
       return { ok: true } as T;
     }
   }
@@ -1568,9 +2288,10 @@ export async function firestoreRequest<T = unknown>(
       return cards.filter((c: Record<string, unknown>) => !c.suspended && String(c.due_date) <= today && (!dk || c.deckId === dk)) as T;
     }
     if (seg[1] === "reviews" && method === "GET") {
-      const rows = await listCol(userId, "card_reviews", 200);
+      const lim = Math.min(500, Math.max(1, Number(params.get("limit") || 100)));
+      const rows = await listCol(userId, "card_reviews", lim);
       rows.sort((a: Record<string, unknown>, b: Record<string, unknown>) => String(b.reviewed_at).localeCompare(String(a.reviewed_at)));
-      return rows as T;
+      return rows.slice(0, lim) as T;
     }
     if (seg[2] === "review" && method === "POST") {
       const cardId = seg[1];
@@ -1637,6 +2358,7 @@ export async function firestoreRequest<T = unknown>(
     }
     if (seg.length === 2 && method === "PATCH") {
       const updates: Record<string, unknown> = { updatedAt: serverTimestamp() };
+      if ("deck_id" in data) updates.deckId = nonEmptyStr(data.deck_id, 128, "Deck", false);
       for (const k of ["front", "back", "kind", "code_language", "suspended"]) {
         if (!(k in data)) continue;
         if (k === "suspended") updates[k] = Boolean(data[k]);
@@ -1657,16 +2379,16 @@ export async function firestoreRequest<T = unknown>(
   if (seg[0] === "analytics" && method === "GET") {
     const [sessions, tasks, courses, progressList, practice, cards, reviews, resources, bookmarks, notes] =
       await Promise.all([
-        listCol(userId, "sessions", 500),
-        listCol(userId, "tasks", 500),
-        listCoursesSummary(userId, 100),
-        listCol(userId, "progress", 500),
-        listCol(userId, "practice", 500),
-        listCol(userId, "cards", 500),
-        listCol(userId, "card_reviews", 500),
-        listCol(userId, "resources", 100),
-        listCol(userId, "bookmarks", 100),
-        listCol(userId, "notes", 200),
+        listAllCol(userId, "sessions"),
+        listAllCol(userId, "tasks"),
+        listCoursesSummary(userId),
+        listAllCol(userId, "progress"),
+        listAllCol(userId, "practice"),
+        listAllCol(userId, "cards"),
+        listAllCol(userId, "card_reviews"),
+        listAllCol(userId, "resources"),
+        listAllCol(userId, "bookmarks"),
+        listAllCol(userId, "notes"),
       ]);
     const days: Record<string, number> = {};
     let actualTotal = 0;
@@ -1719,7 +2441,10 @@ export async function firestoreRequest<T = unknown>(
     let objCorrect = 0;
     const topicMap = new Map<string, { attempts: number; correct: number }>();
     const failByLesson = new Map<string, number>();
-    for (const p of practice.slice(0, 60)) {
+    const gradablePractice = practice.filter(
+      (p) => p.kind === "Multiple choice" || p.kind === "True/False",
+    );
+    for (const p of gradablePractice.slice(0, 60)) {
       const atts = await listSubCol(userId, "practice", String(p.id), "attempts", 50);
       for (const a of atts) {
         if (typeof a.correct === "boolean") {
@@ -1825,12 +2550,12 @@ export async function firestoreRequest<T = unknown>(
     const q = (params.get("q") || "").trim().toLowerCase();
     if (!q) return [] as T;
     const [courses, paths, notes, resources, practice, cards] = await Promise.all([
-      listCol(userId, "courses", 100),
-      listCol(userId, "paths", 50),
-      listCol(userId, "notes", 200),
-      listCol(userId, "resources", 200),
-      listCol(userId, "practice", 200),
-      listCol(userId, "cards", 200),
+      listAllCol(userId, "courses"),
+      listAllCol(userId, "paths"),
+      listAllCol(userId, "notes"),
+      listAllCol(userId, "resources"),
+      listAllCol(userId, "practice"),
+      listAllCol(userId, "cards"),
     ]);
     const hits: { id: string; title: string; kind: string; path: string }[] = [];
     for (const c of courses) {
@@ -1857,93 +2582,489 @@ export async function firestoreRequest<T = unknown>(
   // YouTube import (manual or previewed metadata written directly to Firestore)
   if (seg[0] === "youtube" && seg[1] === "import" && method === "POST") {
     const rawItems = Array.isArray(data.items)
-      ? (data.items as Record<string, unknown>[])
+      ? (data.items as ImportVideoItem[])
       : [];
-    if (!rawItems.length) throw new Error("Provide at least one video to import.");
+    const rawModules = Array.isArray(data.modules)
+      ? (data.modules as ImportModulePlan[])
+      : [];
 
-    let courseId = data.course_id ? String(data.course_id) : "";
-    let moduleId = data.module_id ? String(data.module_id) : "";
+    const modules: ImportModulePlan[] = rawModules.length
+      ? rawModules
+      : rawItems.length
+        ? [
+            {
+              module_id: data.module_id ? String(data.module_id) : null,
+              title: clampStr(data.module_title, 200, "Lessons"),
+              items: rawItems,
+            },
+          ]
+        : [];
 
-    if (!courseId) {
-      courseId = makeId();
+    const result = await importStructuredCourse({
+      key: typeof data.key === "string" ? data.key : undefined,
+      course_id: data.course_id ? String(data.course_id) : null,
+      course: {
+        title: clampStr(data.course_title, 200, "Imported YouTube Course"),
+        description: clampStr(data.description, 5000),
+        category: clampStr(data.category, 80, "YouTube"),
+        cover: clampStr(data.cover, 20, "Alpine"),
+        difficulty: clampStr(data.difficulty, 20, "Beginner"),
+        tags: clampStr(data.tags, 255, "youtube"),
+        objectives: clampStr(data.objectives, 2000),
+        prerequisites: clampStr(data.prerequisites, 2000),
+        deadline: data.deadline ? clampStr(data.deadline, 10) : null,
+      },
+      modules,
+      skip_duplicates: data.skip_duplicates !== false,
+    });
+    if (result.partial && result.error) {
+      throw new Error(result.error);
+    }
+    return result as T;
+  }
+
+  throw new Error(`Unsupported Firestore path: ${method} ${cleanPath}`);
+}
+
+export type ImportVideoItem = {
+  url: string;
+  title?: string;
+  duration?: number;
+  creator?: string;
+  thumbnail?: string;
+  embeddable?: boolean;
+  video_id?: string;
+};
+
+export type ImportModulePlan = {
+  module_id?: string | null;
+  title: string;
+  items: ImportVideoItem[];
+};
+
+export type ImportProgress = {
+  phase: "course" | "modules" | "lessons" | "done";
+  completed: number;
+  total: number;
+  batchIndex: number;
+  batchCount: number;
+  message: string;
+};
+
+export type FailedImportBatch = {
+  module_id: string;
+  module_title: string;
+  items: ImportVideoItem[];
+  error: string;
+};
+
+export type ImportCourseInput = {
+  key?: string;
+  course_id?: string | null;
+  course?: {
+    title?: string;
+    description?: string;
+    category?: string;
+    cover?: string;
+    difficulty?: string;
+    tags?: string;
+    objectives?: string;
+    prerequisites?: string;
+    deadline?: string | null;
+  };
+  modules: ImportModulePlan[];
+  skip_duplicates?: boolean;
+};
+
+export type ImportCourseResult = {
+  course_id: string;
+  module_id: string;
+  module_count: number;
+  count: number;
+  skipped: number;
+  first_lesson_id: string | null;
+  created_modules: Array<{ id: string; title: string }>;
+  partial: boolean;
+  cancelled?: boolean;
+  failed_count: number;
+  failed_batches: FailedImportBatch[];
+  error?: string;
+};
+
+export async function importStructuredCourse(
+  input: ImportCourseInput,
+  onProgress?: (p: ImportProgress) => void,
+  options?: { isCancelled?: () => boolean },
+): Promise<ImportCourseResult> {
+  const userId = uid();
+  const idempKey = input.key ? `${userId}:${input.key}` : "";
+  if (idempKey && processedImportKeys.has(idempKey)) {
+    const cached = processedImportKeys.get(idempKey)!;
+    return {
+      course_id: cached.course_id,
+      module_id: cached.module_id,
+      module_count: 1,
+      count: cached.count,
+      skipped: cached.skipped || 0,
+      first_lesson_id: cached.first_lesson_id || null,
+      created_modules: [],
+      partial: false,
+      failed_count: 0,
+      failed_batches: [],
+    };
+  }
+
+  const nonEmptyModules = input.modules.filter((m) => m.items.length > 0);
+  if (!nonEmptyModules.length) {
+    throw new Error("Select at least one video to import.");
+  }
+
+  const nowIso = new Date().toISOString();
+  const skipDuplicates = input.skip_duplicates !== false;
+
+  type ValidLesson = {
+    videoId: string;
+    canonical: string;
+    item: ImportVideoItem;
+  };
+  const validModules: Array<{
+    module_id?: string | null;
+    title: string;
+    lessons: ValidLesson[];
+  }> = [];
+
+  for (const mod of nonEmptyModules) {
+    const lessons: ValidLesson[] = [];
+    for (const item of mod.items) {
+      const url = safeHttpUrl(
+        item.url || (item.video_id ? `https://www.youtube.com/watch?v=${item.video_id}` : ""),
+      );
+      const videoId =
+        extractVideoId(url) ||
+        (item.video_id && /^[A-Za-z0-9_-]{11}$/.test(item.video_id) ? item.video_id : "");
+      if (!videoId) {
+        throw new Error("Enter a valid YouTube watch, Shorts, live, embed, or youtu.be URL.");
+      }
+      lessons.push({
+        videoId,
+        canonical: `https://www.youtube.com/watch?v=${videoId}`,
+        item,
+      });
+    }
+    validModules.push({
+      module_id: mod.module_id || null,
+      title: clampStr(mod.title.trim(), 200, "Lessons") || "Lessons",
+      lessons,
+    });
+  }
+
+  let courseId = input.course_id ? String(input.course_id) : "";
+  const existingVideoIds = new Set<string>();
+  const existingModuleCountMap = new Map<string, number>();
+  let existingModCount = 0;
+
+  if (!courseId) {
+    onProgress?.({
+      phase: "course",
+      completed: 0,
+      total: validModules.reduce((n, m) => n + m.lessons.length, 0),
+      batchIndex: 0,
+      batchCount: 1,
+      message: "Creating course…",
+    });
+    courseId = makeId();
+    const cover = VALID_COVERS.has(String(input.course?.cover || ""))
+      ? String(input.course!.cover)
+      : "Alpine";
+    const difficulty = VALID_DIFFICULTIES.has(String(input.course?.difficulty || ""))
+      ? String(input.course!.difficulty)
+      : "Beginner";
+    try {
       await setDoc(userDoc(userId, "courses", courseId), {
         ownerId: userId,
-        title: clampStr(data.course_title, 200, "Imported YouTube Course"),
-        description: "",
-        category: "YouTube",
-        cover: "Alpine",
-        difficulty: "Beginner",
-        tags: "youtube",
-        objectives: "",
-        prerequisites: "",
-        deadline: null,
+        title: clampStr(input.course?.title?.trim(), 200, "Imported YouTube Course") || "Imported YouTube Course",
+        description: clampStr(input.course?.description?.trim(), 5000),
+        category: clampStr(input.course?.category?.trim(), 80, "YouTube") || "YouTube",
+        cover,
+        difficulty,
+        tags: clampStr(input.course?.tags?.trim(), 255, "youtube"),
+        objectives: clampStr(input.course?.objectives?.trim(), 2000),
+        prerequisites: clampStr(input.course?.prerequisites?.trim(), 2000),
+        deadline: input.course?.deadline ? clampStr(input.course.deadline, 10) : null,
         archived: false,
         version: 1,
         accessed: nowIso,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+    } catch (e) {
+      handleFirestoreError(e, OperationType.CREATE, `users/${userId}/courses/${courseId}`);
     }
+  } else {
+    const [existingMods, existingLessons] = await Promise.all([
+      listAllSubCol(userId, "courses", courseId, "modules"),
+      listAllSubCol(userId, "courses", courseId, "lessons"),
+    ]);
+    existingModCount = existingMods.length;
+    for (const l of existingLessons) {
+      const vid = String(l.video_id || "");
+      if (vid) existingVideoIds.add(vid);
+      const mid = String(l.moduleId || "");
+      if (mid) existingModuleCountMap.set(mid, (existingModuleCountMap.get(mid) || 0) + 1);
+    }
+  }
 
-    let startPosition = 0;
-    if (!moduleId) {
-      const existingMods = await listSubCol(userId, "courses", courseId, "modules", 200);
-      moduleId = makeId();
-      await setDoc(doc(db, "users", userId, "courses", courseId, "modules", moduleId), {
+  const seenInImport = new Set<string>(skipDuplicates ? existingVideoIds : []);
+  let skipped = 0;
+
+  const resolvedPlan: Array<{
+    module_id: string | null;
+    title: string;
+    lessons: ValidLesson[];
+  }> = [];
+
+  for (const mod of validModules) {
+    const kept: ValidLesson[] = [];
+    for (const entry of mod.lessons) {
+      if (skipDuplicates && seenInImport.has(entry.videoId)) {
+        skipped++;
+        continue;
+      }
+      seenInImport.add(entry.videoId);
+      kept.push(entry);
+    }
+    if (kept.length > 0) {
+      resolvedPlan.push({
+        module_id: mod.module_id || null,
+        title: mod.title,
+        lessons: kept,
+      });
+    }
+  }
+
+  const totalLessons = resolvedPlan.reduce((n, m) => n + m.lessons.length, 0);
+  if (totalLessons === 0) {
+    return {
+      course_id: courseId,
+      module_id: resolvedPlan[0]?.module_id || "",
+      module_count: 0,
+      count: 0,
+      skipped,
+      first_lesson_id: null,
+      created_modules: [],
+      partial: false,
+      failed_count: 0,
+      failed_batches: [],
+    };
+  }
+
+  onProgress?.({
+    phase: "modules",
+    completed: 0,
+    total: totalLessons,
+    batchIndex: 0,
+    batchCount: Math.max(1, Math.ceil(totalLessons / 400)),
+    message: "Creating modules…",
+  });
+
+  const moduleOps: BatchOp[] = [];
+  const createdModules: Array<{ id: string; title: string }> = [];
+  let nextModPos = existingModCount;
+
+  const preparedModules: Array<{
+    module_id: string;
+    title: string;
+    startPos: number;
+    lessons: ValidLesson[];
+  }> = [];
+
+  for (const mod of resolvedPlan) {
+    let mid = mod.module_id || "";
+    let startPos = 0;
+    if (!mid) {
+      mid = makeId();
+      moduleOps.push({
+        type: "set",
+        ref: doc(db, "users", userId, "courses", courseId, "modules", mid),
+        data: {
+          ownerId: userId,
+          courseId,
+          title: mod.title,
+          position: nextModPos++,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+      });
+      createdModules.push({ id: mid, title: mod.title });
+    } else {
+      startPos = existingModuleCountMap.get(mid) || 0;
+    }
+    preparedModules.push({
+      module_id: mid,
+      title: mod.title,
+      startPos,
+      lessons: mod.lessons,
+    });
+  }
+
+  if (moduleOps.length) {
+    try {
+      await commitOps(moduleOps, 400);
+    } catch (e) {
+      handleFirestoreError(e, OperationType.CREATE, `users/${userId}/courses/${courseId}/modules`);
+    }
+  }
+
+  type QueuedLesson = {
+    module_id: string;
+    module_title: string;
+    position: number;
+    lessonId: string;
+    entry: ValidLesson;
+  };
+  const queue: QueuedLesson[] = [];
+  for (const m of preparedModules) {
+    m.lessons.forEach((entry, idx) => {
+      queue.push({
+        module_id: m.module_id,
+        module_title: m.title,
+        position: m.startPos + idx,
+        lessonId: makeId(),
+        entry,
+      });
+    });
+  }
+
+  const CHUNK = 400;
+  const batchCount = Math.ceil(queue.length / CHUNK);
+  let imported = 0;
+  let firstLessonId: string | null = null;
+  const failedBatches: FailedImportBatch[] = [];
+  let lastErrorMsg = "";
+  let cancelled = false;
+
+  for (let i = 0; i < queue.length; i += CHUNK) {
+    if (options?.isCancelled?.()) {
+      cancelled = true;
+      lastErrorMsg = "Import cancelled. Already-saved lessons are kept safely.";
+      const byMod = new Map<string, FailedImportBatch>();
+      for (const row of queue.slice(i)) {
+        const existing = byMod.get(row.module_id);
+        if (existing) existing.items.push(row.entry.item);
+        else {
+          byMod.set(row.module_id, {
+            module_id: row.module_id,
+            module_title: row.module_title,
+            items: [row.entry.item],
+            error: lastErrorMsg,
+          });
+        }
+      }
+      failedBatches.push(...byMod.values());
+      break;
+    }
+    const batchIndex = Math.floor(i / CHUNK);
+    const slice = queue.slice(i, i + CHUNK);
+    onProgress?.({
+      phase: "lessons",
+      completed: imported,
+      total: queue.length,
+      batchIndex: batchIndex + 1,
+      batchCount,
+      message: `Saving lessons (${imported}/${queue.length}) — batch ${batchIndex + 1} of ${batchCount}`,
+    });
+
+    const batch = writeBatch(db);
+    for (const row of slice) {
+      const { item, canonical, videoId } = row.entry;
+      batch.set(doc(db, "users", userId, "courses", courseId, "lessons", row.lessonId), {
         ownerId: userId,
         courseId,
-        title: clampStr(data.module_title, 200, "Lessons"),
-        position: existingMods.length,
+        moduleId: row.module_id,
+        title: clampStr(item.title, 240, "YouTube video") || "YouTube video",
+        original: clampStr(item.title, 240),
+        kind: "YouTube",
+        url: canonical,
+        description: "",
+        duration: Math.max(0, Math.min(604800, Math.floor(Number(item.duration || 0)))),
+        difficulty: "",
+        objectives: "",
+        required: true,
+        start: 0,
+        end: 0,
+        creator: clampStr(item.creator, 120),
+        video_id: videoId,
+        thumbnail: clampStr(item.thumbnail, 1000),
+        embeddable: item.embeddable !== false,
+        position: row.position,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-    } else {
-      const existingLessons = await listSubCol(userId, "courses", courseId, "lessons", 500);
-      startPosition = existingLessons.filter((l: Record<string, unknown>) => l.moduleId === moduleId).length;
     }
 
-    const CHUNK = 400;
-    let imported = 0;
-    for (let i = 0; i < rawItems.length; i += CHUNK) {
-      const slice = rawItems.slice(i, i + CHUNK);
-      const batch = writeBatch(db);
-      slice.forEach((item, offset) => {
-        const url = safeHttpUrl(item.url);
-        const videoId = extractVideoId(url);
-        if (!videoId) {
-          throw new Error("Enter a valid YouTube watch, Shorts, live, embed, or youtu.be URL.");
-        }
-        const canonical = `https://www.youtube.com/watch?v=${videoId}`;
-        const lid = makeId();
-        batch.set(doc(db, "users", userId, "courses", courseId, "lessons", lid), {
-          ownerId: userId,
-          courseId,
-          moduleId,
-          title: clampStr(item.title, 240, "YouTube video"),
-          original: clampStr(item.title, 240),
-          kind: "YouTube",
-          url: canonical,
-          description: "",
-          duration: Math.max(0, Math.min(604800, Math.floor(Number(item.duration || 0)))),
-          difficulty: "",
-          objectives: "",
-          required: true,
-          start: 0,
-          end: 0,
-          creator: clampStr(item.creator, 120),
-          video_id: videoId,
-          thumbnail: clampStr(item.thumbnail, 1000),
-          embeddable: item.embeddable !== false,
-          position: startPosition + i + offset,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        imported++;
-      });
+    try {
       await batch.commit();
+      if (!firstLessonId && slice.length > 0) firstLessonId = slice[0].lessonId;
+      imported += slice.length;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Batch write failed.";
+      lastErrorMsg = msg;
+      const byMod = new Map<string, FailedImportBatch>();
+      for (const row of slice) {
+        const existing = byMod.get(row.module_id);
+        if (existing) existing.items.push(row.entry.item);
+        else {
+          byMod.set(row.module_id, {
+            module_id: row.module_id,
+            module_title: row.module_title,
+            items: [row.entry.item],
+            error: msg,
+          });
+        }
+      }
+      failedBatches.push(...byMod.values());
     }
-    return { course_id: courseId, module_id: moduleId, count: imported } as T;
   }
 
-  throw new Error(`Unsupported Firestore path: ${method} ${cleanPath}`);
+  const failedCount = failedBatches.reduce((n, b) => n + b.items.length, 0);
+  const partial = failedCount > 0;
+  const firstModId = preparedModules[0]?.module_id || "";
+
+  onProgress?.({
+    phase: "done",
+    completed: imported,
+    total: queue.length,
+    batchIndex: batchCount,
+    batchCount,
+    message: cancelled
+      ? `Cancelled after saving ${imported} of ${queue.length} lessons.`
+      : partial
+        ? `Saved ${imported} of ${queue.length} lessons (${failedCount} failed).`
+        : `Saved ${imported} lesson${imported === 1 ? "" : "s"}.`,
+  });
+
+  if (idempKey && !partial) {
+    processedImportKeys.set(idempKey, {
+      course_id: courseId,
+      module_id: firstModId,
+      count: imported,
+      skipped,
+      first_lesson_id: firstLessonId,
+    });
+  }
+
+  return {
+    course_id: courseId,
+    module_id: firstModId,
+    module_count: preparedModules.length,
+    count: imported,
+    skipped,
+    first_lesson_id: firstLessonId,
+    created_modules: createdModules,
+    partial,
+    cancelled,
+    failed_count: failedCount,
+    failed_batches: failedBatches,
+    ...(partial ? { error: lastErrorMsg } : {}),
+  };
 }

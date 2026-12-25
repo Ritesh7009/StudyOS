@@ -254,7 +254,14 @@ export default function Analytics() {
                     </span>
                     <Icon
                       title="Remove session"
-                      onClick={() => remove("sessions/" + s.id)}
+                      onClick={() =>
+                        remove("sessions/" + s.id, `${s.date} (${mins(s.seconds)})`, {
+                          title: "Remove study session?",
+                          description:
+                            "Deletes this logged study session from your analytics history.",
+                          confirmLabel: "Remove session",
+                        })
+                      }
                     >
                       <Trash2 />
                     </Icon>

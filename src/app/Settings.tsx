@@ -19,6 +19,7 @@ import {
 } from "../services/api";
 import { Button } from "../components/ui/button";
 import { values, Loading, Theme } from "../components/ui/common";
+import { confirmDialog } from "../stores/confirm";
 import type { Prefs } from "../features/planner/Planner";
 
 type ActiveSession = {
@@ -61,30 +62,46 @@ export default function Settings() {
   }
 
   async function handleDeleteAccount() {
-    if (!confirm("Permanently delete your account profile and sign out?")) return;
-    setBusy(true);
-    try {
-      const ok = await save("users/me", undefined, "DELETE", false);
-      if (!ok) return;
-      if (auth.currentUser) {
+    await confirmDialog({
+      title: "Delete account permanently?",
+      itemName: user.email || user.name,
+      description:
+        "This permanently deletes your StudyOS profile, courses, notes, and learning data, then signs you out.",
+      consequences: [
+        "Export your JSON backup first if you want a copy of your data.",
+        "Immutable audit history logs remain protected by security rules.",
+        "Deleting your Firebase login may require signing in again if your session is old.",
+      ],
+      confirmLabel: "Delete account",
+      destructive: true,
+      onConfirm: async () => {
+        setBusy(true);
         try {
-          await deleteUser(auth.currentUser);
-        } catch (e) {
-          const code = (e as { code?: string })?.code || "";
-          if (code === "auth/requires-recent-login") {
-            toast.error(
-              "Profile removed, but deleting your login requires signing in again first.",
-            );
-          } else {
-            toast.error((e as Error).message || "Could not remove auth account.");
+          const ok = await save("users/me", undefined, "DELETE", false);
+          if (!ok) throw new Error("Could not delete account data.");
+          if (auth.currentUser) {
+            try {
+              await deleteUser(auth.currentUser);
+            } catch (e) {
+              const code = (e as { code?: string })?.code || "";
+              if (code === "auth/requires-recent-login") {
+                toast.error(
+                  "Profile removed, but deleting your login requires signing in again first.",
+                );
+              } else {
+                toast.error(
+                  (e as Error).message || "Could not remove auth account.",
+                );
+              }
+            }
           }
+          accept();
+          location.replace("/");
+        } finally {
+          setBusy(false);
         }
-      }
-      accept();
-      location.replace("/");
-    } finally {
-      setBusy(false);
-    }
+      },
+    });
   }
 
   return (
@@ -254,6 +271,25 @@ export default function Settings() {
             ))}
           </div>
         )}
+      </section>
+
+      <section className="card stack">
+        <h2>Keyboard shortcuts</h2>
+        <div className="stack !gap-1 text-sm">
+          {[
+            ["Ctrl / Cmd + K", "Open global search & command palette"],
+            ["Ctrl / Cmd + S", "Save current note or course outline"],
+            ["Ctrl / Cmd + Z", "Undo last outline change in Course Builder"],
+            ["J / K", "Next or previous lesson in learning workspace"],
+            ["F / T", "Toggle focus mode or theater mode while learning"],
+            ["Escape", "Close active dialog or menu"],
+          ].map(([keys, desc]) => (
+            <div className="line row wrap" key={keys}>
+              <kbd className="font-mono text-xs shrink-0 w-36">{keys}</kbd>
+              <span className="grow">{desc}</span>
+            </div>
+          ))}
+        </div>
       </section>
 
       <section className="card stack">

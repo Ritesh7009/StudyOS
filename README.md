@@ -16,8 +16,8 @@ Copy `.env.example` to `.env` as needed. Runtime PostgreSQL and JWT secrets (`DA
 
 - `FIREBASE_PROJECT_ID` / `FIREBASE_DATABASE_ID` — Optional overrides (auto-read from `firebase-applet-config.json`).
 - `YOUTUBE_API_KEY` — Optional server-side YouTube Data API v3 key. When unset, manual YouTube import works directly into Cloud Firestore.
-- `API_UPSTREAM` — Optional deployment-specific reverse proxy upstream.
-- `VITE_API_BASE_URL` — Optional client API prefix (defaults to `/api/v1`).
+- `API_UPSTREAM` — Optional and not required for the current runtime (which uses same-origin requests to the integrated `server.ts` proxy). Only set this if routing `/api/` and `/health/` to a separately deployed FastAPI backend in the future.
+- `VITE_API_BASE_URL` — Optional and not required for the current runtime (defaults to same-origin `/api/v1`). Only set this when pointing a future deployment to an external backend URL; mixed-content HTTP and stale `localhost` overrides are ignored on remote HTTPS origins.
 
 ## Firebase Setup Notes
 

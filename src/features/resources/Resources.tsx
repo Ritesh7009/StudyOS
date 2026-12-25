@@ -8,11 +8,16 @@ import {
   Star,
   Download,
   Upload,
+  Unlink,
+  FolderMinus,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useData, save, remove, qc, download } from "../../services/api";
+import { manageResourceCollection } from "../../services/firestoreApi";
+import { confirmDialog } from "../../stores/confirm";
 import { Button } from "../../components/ui/button";
 import { Icon, Loading, Modal, values } from "../../components/ui/common";
+import ActionMenu from "../../components/ui/ActionMenu";
 import {
   safeHref,
   type Full,
@@ -111,7 +116,15 @@ export default function Resources({ lesson }: { lesson?: string }) {
   );
 
   async function bulk(id?: string) {
-    if (!id && !confirm("Delete selected resources?")) return;
+    if (!id) {
+      const ok = await confirmDialog({
+        title: "Delete selected resources?",
+        description: `Permanently delete ${checked.length} selected resource${checked.length === 1 ? "" : "s"} from your library and unlink them from all lessons.`,
+        confirmLabel: "Delete resources",
+        destructive: true,
+      });
+      if (!ok) return;
+    }
     for (const r of data || [])
       if (checked.includes(r.id))
         await save(
@@ -233,6 +246,29 @@ export default function Resources({ lesson }: { lesson?: string }) {
         >
           {onlyFav ? "Showing favorites only" : "Filter favorites"}
         </button>
+        {!lesson && filter && (
+          <button
+            className="link text-xs row !gap-1"
+            onClick={async () => {
+              await confirmDialog({
+                title: "Remove collection label?",
+                itemName: filter,
+                description:
+                  "Clears this collection label from its resources. No resources will be deleted.",
+                confirmLabel: "Remove label",
+                onConfirm: async () => {
+                  const res = await manageResourceCollection(filter, null);
+                  await qc.invalidateQueries();
+                  by("");
+                  toast.success(`Updated ${res.updated} resource(s)`);
+                },
+              });
+            }}
+          >
+            <FolderMinus className="w-3.5 h-3.5" />
+            Remove collection “{filter}”
+          </button>
+        )}
         {!lesson && (
           <small>
             PDFs are stored as external URLs rather than uploaded files.
@@ -294,23 +330,77 @@ export default function Resources({ lesson }: { lesson?: string }) {
                 </small>
                 {r.description && <p className="text-sm">{r.description}</p>}
               </div>
-              <Icon
-                title={r.favorite ? "Remove favorite" : "Favorite resource"}
-                onClick={() =>
-                  save("resources/" + r.id, { favorite: !r.favorite }, "PATCH")
-                }
-              >
-                <Star fill={r.favorite ? "currentColor" : "none"} />
-              </Icon>
-              <Icon title="Edit resource" onClick={() => set(r)}>
-                <Pencil />
-              </Icon>
-              <Icon
-                title="Delete resource"
-                onClick={() => remove("resources/" + r.id, r.title)}
-              >
-                <Trash2 />
-              </Icon>
+              <div className="row !gap-0">
+                <Icon
+                  title={r.favorite ? "Remove favorite" : "Favorite resource"}
+                  onClick={() =>
+                    save("resources/" + r.id, { favorite: !r.favorite }, "PATCH")
+                  }
+                >
+                  <Star fill={r.favorite ? "currentColor" : "none"} />
+                </Icon>
+                <ActionMenu
+                  label={"Actions for resource " + r.title}
+                  items={[
+                    {
+                      label: "Open link",
+                      icon: <ExternalLink />,
+                      disabled: !href,
+                      onSelect: () => {
+                        if (!href) return;
+                        void save("resources/" + r.id + "/access", {}, "POST", false);
+                        const a = document.createElement("a");
+                        a.href = href;
+                        a.target = "_blank";
+                        a.rel = "noopener noreferrer";
+                        a.click();
+                      },
+                    },
+                    {
+                      label: "Edit resource",
+                      icon: <Pencil />,
+                      onSelect: () => set(r),
+                    },
+                    {
+                      label: r.favorite ? "Remove favorite" : "Add to favorites",
+                      icon: <Star />,
+                      onSelect: () =>
+                        save("resources/" + r.id, { favorite: !r.favorite }, "PATCH"),
+                    },
+                    ...(lesson
+                      ? [
+                          {
+                            label: "Unlink from this lesson",
+                            icon: <Unlink />,
+                            separatorBefore: true,
+                            onSelect: async () => {
+                              await save(
+                                "resources/" + r.id,
+                                { lessons: r.lessons.filter((id) => id !== lesson) },
+                                "PATCH",
+                              );
+                              toast.success("Unlinked from lesson (kept in library)");
+                            },
+                          },
+                        ]
+                      : []),
+                    {
+                      label: "Delete permanently",
+                      icon: <Trash2 />,
+                      destructive: true,
+                      separatorBefore: true,
+                      onSelect: async () => {
+                        await remove("resources/" + r.id, r.title, {
+                          title: "Delete resource?",
+                          description:
+                            "Permanently removes this resource from your library and unlinks it from all lessons.",
+                          confirmLabel: "Delete resource",
+                        });
+                      },
+                    },
+                  ]}
+                />
+              </div>
             </div>
           );
         })
@@ -340,11 +430,16 @@ export default function Resources({ lesson }: { lesson?: string }) {
             onSubmit={async (e) => {
               e.preventDefault();
               const d = values(e.currentTarget);
+              if (!d.title?.trim()) {
+                toast.error("Resource title cannot be empty.");
+                return;
+              }
               if (
                 await save(
                   edit ? "resources/" + edit.id : "resources",
                   {
                     ...d,
+                    title: d.title.trim(),
                     favorite: d.favorite === "on",
                     lessons: edit?.lessons || (lesson ? [lesson] : []),
                   },

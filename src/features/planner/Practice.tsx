@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Trash2, Plus, CheckCircle2, XCircle, Code2 } from "lucide-react";
+import { Trash2, Plus, CheckCircle2, XCircle, Code2, Pencil, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
 import { Icon, Loading, Modal, values } from "../../components/ui/common";
+import ActionMenu from "../../components/ui/ActionMenu";
 import { save, useData, remove } from "../../services/api";
 import { Render } from "../notes/Notes";
 import type { AttemptItem, Lesson, PracticeItem } from "../../types";
@@ -25,7 +26,7 @@ function CodingArea({ item }: { item: PracticeItem }) {
       <div className="row wrap">
         <small className="font-mono uppercase">{item.language || "code"}</small>
         <span className="grow" />
-        <small>Draft saved locally &amp; on server — code is never executed server-side.</small>
+        <small>Draft saved privately in your account — code is never executed.</small>
       </div>
       {item.examples && (
         <div className="text-sm">
@@ -92,9 +93,12 @@ function CodingArea({ item }: { item: PracticeItem }) {
 
 export default function Practice({ lesson }: { lesson?: Lesson }) {
   const [add, setAdd] = useState(false);
+  const [editing, setEditing] = useState<PracticeItem | null>(null);
   const [filterKind, setFilterKind] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "open" | "done">("all");
   const [createKind, setCreateKind] = useState("Coding exercise");
+  const [submittingId, setSubmittingId] = useState<string | null>(null);
+  const [savingForm, setSavingForm] = useState(false);
 
   const { data, error } = useData<PracticeItem[]>("practice?limit=500");
   const attempts = useData<AttemptItem[]>("attempts?limit=500");
@@ -121,7 +125,7 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
           <div className="grow">
             <h1>Practice &amp; Coding Workspace</h1>
             <p className="text-sm">
-              Quizzes are graded server-side; coding exercises store drafts without remote execution.
+              Quizzes are graded automatically; coding exercises store drafts without execution.
             </p>
           </div>
         )}
@@ -196,12 +200,69 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
                 <small>
                   {[t.kind, t.topic].filter(Boolean).join(" · ")}
                 </small>
-                <Icon
-                  title="Delete practice"
-                  onClick={() => remove("practice/" + t.id, t.title)}
-                >
-                  <Trash2 />
-                </Icon>
+                <div className="row !gap-0">
+                  <Icon
+                    title="Edit practice"
+                    onClick={() => {
+                      setCreateKind(t.kind);
+                      setEditing(t);
+                    }}
+                  >
+                    <Pencil />
+                  </Icon>
+                  <ActionMenu
+                    label={"Actions for practice " + t.title}
+                    items={[
+                      {
+                        label: "Edit item",
+                        icon: <Pencil />,
+                        onSelect: () => {
+                          setCreateKind(t.kind);
+                          setEditing(t);
+                        },
+                      },
+                      {
+                        label: t.done ? "Mark incomplete" : "Mark complete",
+                        icon: <CheckCircle2 />,
+                        onSelect: () =>
+                          save("practice/" + t.id, { done: !t.done }, "PATCH"),
+                      },
+                      ...(t.kind === "Coding exercise"
+                        ? [
+                            {
+                              label: "Reset draft code",
+                              icon: <RotateCcw />,
+                              onSelect: async () => {
+                                if (
+                                  await save(
+                                    "practice/" + t.id,
+                                    { draft_code: t.starter_code || "" },
+                                    "PATCH",
+                                  )
+                                ) {
+                                  toast.success("Draft reset to starter code");
+                                }
+                              },
+                            },
+                          ]
+                        : []),
+                      {
+                        label: "Delete practice",
+                        icon: <Trash2 />,
+                        destructive: true,
+                        separatorBefore: true,
+                        onSelect: async () => {
+                          await remove("practice/" + t.id, t.title, {
+                            title: "Delete practice item?",
+                            description:
+                              "Removes this practice item. Historical attempt logs remain preserved.",
+                            confirmLabel: "Delete practice",
+                          });
+                        },
+                      },
+                    ]}
+                  />
+                </div>
               </div>
 
               {t.kind === "Coding exercise" ? (
@@ -236,11 +297,14 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
                   className="stack"
                   onSubmit={async (e) => {
                     e.preventDefault();
+                    if (submittingId === t.id) return;
+                    setSubmittingId(t.id);
                     const ans = values(e.currentTarget).answer;
                     const res = await save<AttemptItem>("attempts", {
                       practice_id: t.id,
                       answer: ans,
                     });
+                    setSubmittingId(null);
                     if (res) {
                       if (res.correct === true) toast.success(res.feedback || "Correct");
                       else if (res.correct === false) toast.error(res.feedback || "Incorrect");
@@ -256,21 +320,24 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
                       </label>
                     ))}
                   </div>
-                  <Button variant="secondary">Check answer</Button>
+                  <Button variant="secondary" disabled={submittingId === t.id}>
+                    {submittingId === t.id ? "Checking…" : "Check answer"}
+                  </Button>
                 </form>
               ) : (
                 <form
                   className="stack"
                   onSubmit={async (e) => {
                     e.preventDefault();
+                    if (submittingId === t.id) return;
+                    setSubmittingId(t.id);
                     const f = e.currentTarget;
-                    if (
-                      await save("attempts", {
-                        practice_id: t.id,
-                        answer: values(f).answer,
-                      })
-                    )
-                      f.reset();
+                    const ok = await save("attempts", {
+                      practice_id: t.id,
+                      answer: values(f).answer,
+                    });
+                    setSubmittingId(null);
+                    if (ok) f.reset();
                   }}
                 >
                   <textarea
@@ -280,7 +347,9 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
                     rows={3}
                     placeholder="Record your answer or reflection…"
                   />
-                  <Button variant="secondary">Save attempt</Button>
+                  <Button variant="secondary" disabled={submittingId === t.id}>
+                    {submittingId === t.id ? "Saving…" : "Save attempt"}
+                  </Button>
                 </form>
               )}
 
@@ -320,13 +389,26 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
         })
       )}
 
-      {add && (
-        <Modal title="Add practice item" close={() => setAdd(false)} wide>
+      {(add || editing) && (
+        <Modal
+          title={editing ? "Edit practice item" : "Add practice item"}
+          close={() => {
+            setAdd(false);
+            setEditing(null);
+          }}
+          wide
+          lockClose={savingForm}
+        >
           <form
             className="stack"
             onSubmit={async (e) => {
               e.preventDefault();
+              if (savingForm) return;
               const d = values(e.currentTarget);
+              if (!d.title?.trim()) {
+                toast.error("Prompt or question cannot be empty.");
+                return;
+              }
               const options =
                 d.kind === "True/False"
                   ? ["True", "False"]
@@ -334,29 +416,52 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
                       .split("\n")
                       .map((s) => s.trim())
                       .filter(Boolean);
-              const checklist = (d.checklist_raw || "")
+              const existingChecklist = editing?.checklist || [];
+              const checklistLines = (d.checklist_raw || "")
                 .split("\n")
                 .map((s) => s.trim())
-                .filter(Boolean)
-                .map((text) => ({ id: crypto.randomUUID(), text, done: false }));
-              if (
-                await save("practice", {
-                  title: d.title,
-                  kind: d.kind,
-                  topic: d.topic || "",
-                  explanation: d.explanation || "",
-                  options,
-                  correct_answer: d.correct_answer || "",
-                  language: d.language || "",
-                  starter_code: d.starter_code || "",
-                  examples: d.examples || "",
-                  constraints: d.constraints || "",
-                  checklist,
-                  module_id: lesson?.module_id || null,
-                  lesson_id: lesson ? (d.scope ? null : lesson.id) : null,
-                })
-              )
+                .filter(Boolean);
+              const checklist = checklistLines.map((text, idx) => {
+                const match = existingChecklist[idx];
+                return match && match.text === text
+                  ? match
+                  : { id: crypto.randomUUID(), text, done: false };
+              });
+              setSavingForm(true);
+              const payload = {
+                title: d.title.trim(),
+                kind: d.kind,
+                topic: d.topic || "",
+                explanation: d.explanation || "",
+                options,
+                ...(editing && !d.correct_answer?.trim()
+                  ? {}
+                  : { correct_answer: d.correct_answer || "" }),
+                language: d.language || "",
+                starter_code: d.starter_code || "",
+                examples: d.examples || "",
+                constraints: d.constraints || "",
+                checklist,
+                ...(editing
+                  ? {}
+                  : {
+                      module_id: lesson?.module_id || null,
+                      lesson_id: lesson ? (d.scope ? null : lesson.id) : null,
+                    }),
+              };
+              const ok = await save(
+                editing ? "practice/" + editing.id : "practice",
+                payload,
+                editing ? "PATCH" : "POST",
+              );
+              setSavingForm(false);
+              if (ok) {
+                toast.success(
+                  editing ? "Practice item updated" : "Practice item created",
+                );
                 setAdd(false);
+                setEditing(null);
+              }
             }}
           >
             <div className="pair">
@@ -374,12 +479,21 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
               </label>
               <label>
                 Topic (for mastery tracking)
-                <input name="topic" placeholder="e.g. AsyncIO, SQL Joins" />
+                <input
+                  name="topic"
+                  defaultValue={editing?.topic || ""}
+                  placeholder="e.g. AsyncIO, SQL Joins"
+                />
               </label>
             </div>
             <label>
               Prompt or question
-              <textarea name="title" rows={2} required />
+              <textarea
+                name="title"
+                rows={2}
+                required
+                defaultValue={editing?.title || ""}
+              />
             </label>
 
             {createKind === "Multiple choice" && (
@@ -390,19 +504,24 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
                     name="options_raw"
                     rows={4}
                     required
+                    defaultValue={(editing?.options || []).join("\n")}
                     placeholder={"O(1)\nO(log n)\nO(n)\nO(n log n)"}
                   />
                 </label>
                 <label>
-                  Correct answer (exact match, kept server-side)
-                  <input name="correct_answer" required placeholder="O(log n)" />
+                  Correct answer (exact match, leave blank to keep existing when editing)
+                  <input
+                    name="correct_answer"
+                    required={!editing}
+                    placeholder="O(log n)"
+                  />
                 </label>
               </>
             )}
 
             {createKind === "True/False" && (
               <label>
-                Correct answer (kept server-side)
+                Correct answer (stored privately in your account)
                 <select name="correct_answer" defaultValue="True">
                   <option value="True">True</option>
                   <option value="False">False</option>
@@ -414,24 +533,36 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
               <>
                 <label>
                   Language
-                  <input name="language" defaultValue="python" />
+                  <input
+                    name="language"
+                    defaultValue={editing?.language || "python"}
+                  />
                 </label>
                 <label>
                   Starter code
                   <textarea
                     name="starter_code"
                     rows={4}
+                    defaultValue={editing?.starter_code || ""}
                     className="font-mono text-sm"
                     placeholder="def solve(nums):\n    pass"
                   />
                 </label>
                 <label>
                   Examples (Markdown)
-                  <textarea name="examples" rows={2} />
+                  <textarea
+                    name="examples"
+                    rows={2}
+                    defaultValue={editing?.examples || ""}
+                  />
                 </label>
                 <label>
                   Constraints
-                  <input name="constraints" placeholder="O(n) time, O(1) space" />
+                  <input
+                    name="constraints"
+                    defaultValue={editing?.constraints || ""}
+                    placeholder="O(n) time, O(1) space"
+                  />
                 </label>
               </>
             )}
@@ -442,6 +573,9 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
                 <textarea
                   name="checklist_raw"
                   rows={4}
+                  defaultValue={(editing?.checklist || [])
+                    .map((s) => s.text)
+                    .join("\n")}
                   placeholder={"Design database schema\nWrite API endpoints\nAdd pytest tests"}
                 />
               </label>
@@ -449,15 +583,25 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
 
             <label>
               Explanation (shown after toggle)
-              <textarea name="explanation" rows={2} />
+              <textarea
+                name="explanation"
+                rows={2}
+                defaultValue={editing?.explanation || ""}
+              />
             </label>
-            {lesson && (
+            {lesson && !editing && (
               <label className="row text-sm">
                 <input name="scope" type="checkbox" />
                 Assign to entire module
               </label>
             )}
-            <Button>Save practice item</Button>
+            <Button disabled={savingForm}>
+              {savingForm
+                ? "Saving…"
+                : editing
+                  ? "Save changes"
+                  : "Save practice item"}
+            </Button>
           </form>
         </Modal>
       )}

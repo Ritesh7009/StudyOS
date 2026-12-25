@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   DndContext,
   closestCenter,
@@ -36,13 +36,23 @@ import {
   PlayCircle,
   Copy,
   Code2,
+  Bookmark,
+  FolderInput,
+  Play,
+  Circle,
+  ChevronsDownUp,
+  ChevronsUpDown,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
-import { Icon, Loading, time } from "../../components/ui/common";
-import { useData, save, remove } from "../../services/api";
+import { Icon, Loading, Modal, time } from "../../components/ui/common";
+import ActionMenu from "../../components/ui/ActionMenu";
+import { useData, save, remove, qc } from "../../services/api";
+import { confirmDialog } from "../../stores/confirm";
+import { confirmDeleteModule } from "../../services/actions";
+import { deleteModuleCascade } from "../../services/firestoreApi";
 import { open } from "../../stores/dialog";
-import { latest, progress, type Full, type Module } from "../../types";
+import { latest, progress, type Full, type Module, type Item } from "../../types";
 import { Meter } from "./List";
 
 type Order = Record<string, string[]>;
@@ -90,18 +100,36 @@ function Sort({
 export default function Builder({ preview = false }: { preview?: boolean }) {
   const { id } = useParams(),
     { data, error } = useData<Full>("courses/" + id);
+  if (error && /not found/i.test(error.message)) {
+    return (
+      <div className="card stack" role="alert">
+        <h2>Course not found or removed</h2>
+        <p className="text-sm">This course may have been deleted or is no longer available.</p>
+        <Button asChild>
+          <Link to="/courses">Back to courses</Link>
+        </Button>
+      </div>
+    );
+  }
   if (!data) return <Loading error={error} />;
   return <Editor key={id + String(preview)} c={data} preview={preview} />;
 }
 
 function Editor({ c, preview }: { c: Full; preview: boolean }) {
+  const nav = useNavigate();
   const [past, back] = useState<Order[]>([]),
     [future, next] = useState<Order[]>([]),
     [busy, set] = useState(false),
     [checked, select] = useState<string[]>([]),
     [fold, collapse] = useState<string[]>([]),
     [target, choose] = useState(""),
-    [filter, setFilter] = useState("");
+    [filter, setFilter] = useState(""),
+    [expandedLimits, setExpandedLimits] = useState<Record<string, number>>({}),
+    [moveDelMod, setMoveDelMod] = useState<Module | null>(null),
+    [moveDelTarget, setMoveDelTarget] = useState(""),
+    [moveDelBusy, setMoveDelBusy] = useState(false);
+  const bookmarks = useData<Item[]>("bookmarks");
+  const bookmarkedSet = new Set((bookmarks.data || []).map((b) => b.id));
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, {
@@ -133,6 +161,34 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [busy]);
+
+  useEffect(() => {
+    if (preview) return;
+    function onKey(e: KeyboardEvent) {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k === "s") {
+        e.preventDefault();
+        if (!busy) void commit(order, "manual");
+        return;
+      }
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        (e.target as HTMLElement)?.isContentEditable
+      ) {
+        return;
+      }
+      if (k === "z" && !e.shiftKey && past.length && !busy) {
+        e.preventDefault();
+        void commit(past.at(-1)!, "undo");
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [preview, busy, past, order]);
 
   async function commit(mods: Order, action = "save", del: string[] = []) {
     if (busy) return;
@@ -223,34 +279,64 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
             >
               <ArrowDown />
             </Icon>
-            <Icon
-              title="Duplicate module"
-              disabled={busy}
-              onClick={async () => {
-                if (await save("modules/" + m.id + "/duplicate", {}))
-                  toast.success("Module duplicated");
-              }}
-            >
-              <Copy />
-            </Icon>
-            <Icon
-              title="Rename module"
-              onClick={() => open("module", { course: c, module: m })}
-            >
-              <Pencil />
-            </Icon>
-            <Icon
-              title="Delete module"
-              onClick={() =>
-                remove("modules/" + m.id, m.title + " and its lessons")
-              }
-            >
-              <Trash2 />
-            </Icon>
+            <ActionMenu
+              label={"Actions for module " + m.title}
+              items={[
+                {
+                  label: "Add lesson",
+                  icon: <Plus />,
+                  onSelect: () => open("lesson", { module: m }),
+                },
+                {
+                  label: "Import playlist",
+                  icon: <ListVideo />,
+                  onSelect: () => open("playlist", { course: c, module: m }),
+                },
+                {
+                  label: "Edit module",
+                  icon: <Pencil />,
+                  onSelect: () => open("module", { course: c, module: m }),
+                },
+                {
+                  label: "Duplicate module",
+                  icon: <Copy />,
+                  disabled: busy,
+                  onSelect: async () => {
+                    if (await save("modules/" + m.id + "/duplicate", {}))
+                      toast.success("Module duplicated");
+                  },
+                },
+                {
+                  label: hidden ? "Expand module" : "Collapse module",
+                  icon: hidden ? <ChevronsUpDown /> : <ChevronsDownUp />,
+                  separatorBefore: true,
+                  onSelect: () =>
+                    collapse(
+                      hidden ? fold.filter((k) => k !== m.id) : [...fold, m.id],
+                    ),
+                },
+                {
+                  label: "Delete module",
+                  icon: <Trash2 />,
+                  destructive: true,
+                  separatorBefore: true,
+                  onSelect: () => {
+                    const others = modules.filter((x) => x.id !== m.id);
+                    void confirmDeleteModule(c.id, m, others, () => {
+                      setMoveDelTarget(others[0]?.id || "");
+                      setMoveDelMod(m);
+                    });
+                  },
+                },
+              ]}
+            />
           </div>
         )}
       </div>
     );
+    const limit = expandedLimits[m.id] || 100;
+    const shownLessons = q ? visibleLessons : visibleLessons.slice(0, limit);
+    const hiddenCount = q ? 0 : Math.max(0, visibleLessons.length - shownLessons.length);
     return (
       <div key={m.id} className="module">
         {preview ? (
@@ -260,12 +346,17 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
             {head}
           </Sort>
         )}
+        {!hidden && m.description?.trim() && (
+          <p className="text-sm opacity-80 px-2 pb-2 whitespace-pre-wrap">
+            {m.description}
+          </p>
+        )}
         {!hidden && (
           <SortableContext
-            items={order[m.id]}
+            items={shownLessons.map((l) => l.id)}
             strategy={verticalListSortingStrategy}
           >
-            {visibleLessons.map((l) => {
+            {shownLessons.map((l) => {
               const j = m.lessons.indexOf(l);
               const title = (
                 <Link className="row grow min-w-0" to={path + "/learn/" + l.id}>
@@ -311,20 +402,6 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
                       {title}
                       <div className="row !gap-0">
                         <Icon
-                          title="Move lesson up"
-                          disabled={!j || busy}
-                          onClick={() => move([l.id], m.id, j - 1)}
-                        >
-                          <ArrowUp />
-                        </Icon>
-                        <Icon
-                          title="Move lesson down"
-                          disabled={j === m.lessons.length - 1 || busy}
-                          onClick={() => move([l.id], m.id, j + 1)}
-                        >
-                          <ArrowDown />
-                        </Icon>
-                        <Icon
                           title="Edit lesson"
                           onClick={() =>
                             open("lesson", { module: m, lesson: l })
@@ -332,20 +409,148 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
                         >
                           <Pencil />
                         </Icon>
+                        <ActionMenu
+                          label={"Actions for lesson " + l.title}
+                          items={[
+                            {
+                              label: "Play / open lesson",
+                              icon: <Play />,
+                              onSelect: () => nav(path + "/learn/" + l.id),
+                            },
+                            {
+                              label: "Edit lesson",
+                              icon: <Pencil />,
+                              onSelect: () =>
+                                open("lesson", { module: m, lesson: l }),
+                            },
+                            {
+                              label: "Duplicate lesson",
+                              icon: <Copy />,
+                              disabled: busy,
+                              onSelect: async () => {
+                                if (await save("lessons/" + l.id + "/duplicate", {}))
+                                  toast.success("Lesson duplicated (progress not copied)");
+                              },
+                            },
+                            ...(modules.length > 1
+                              ? modules
+                                  .filter((other) => other.id !== m.id)
+                                  .slice(0, 5)
+                                  .map((other, oi) => ({
+                                    label: "Move to " + other.title,
+                                    icon: <FolderInput />,
+                                    separatorBefore: oi === 0,
+                                    disabled: busy,
+                                    onSelect: () => move([l.id], other.id),
+                                  }))
+                              : []),
+                            {
+                              label: l.progress?.completed
+                                ? "Mark incomplete"
+                                : "Mark complete",
+                              icon: l.progress?.completed ? (
+                                <Circle />
+                              ) : (
+                                <CheckCircle2 />
+                              ),
+                              separatorBefore: true,
+                              onSelect: () =>
+                                save(
+                                  "lessons/" +
+                                    l.id +
+                                    (l.progress?.completed
+                                      ? "/reset"
+                                      : "/complete"),
+                                ),
+                            },
+                            {
+                              label: bookmarkedSet.has(l.id)
+                                ? "Remove bookmark"
+                                : "Bookmark lesson",
+                              icon: <Bookmark />,
+                              onSelect: () =>
+                                bookmarkedSet.has(l.id)
+                                  ? save("bookmarks/" + l.id, undefined, "DELETE")
+                                  : save("bookmarks", {
+                                      lesson_id: l.id,
+                                      title: l.title,
+                                    }),
+                            },
+                            {
+                              label: "Move up",
+                              icon: <ArrowUp />,
+                              disabled: !j || busy,
+                              onSelect: () => move([l.id], m.id, j - 1),
+                            },
+                            {
+                              label: "Move down",
+                              icon: <ArrowDown />,
+                              disabled: j === m.lessons.length - 1 || busy,
+                              onSelect: () => move([l.id], m.id, j + 1),
+                            },
+                            {
+                              label: "Delete lesson",
+                              icon: <Trash2 />,
+                              destructive: true,
+                              separatorBefore: true,
+                              onSelect: async () => {
+                                await remove("lessons/" + l.id, l.title, {
+                                  title: "Delete lesson?",
+                                  description:
+                                    "Removes this lesson, its progress, bookmark, and linked tasks. Independent notes and shared resources are preserved (lesson links are cleared).",
+                                  confirmLabel: "Delete lesson",
+                                });
+                              },
+                            },
+                          ]}
+                        />
                       </div>
                     </Sort>
                   )}
                 </div>
               );
             })}
+            {hiddenCount > 0 && (
+              <div className="row wrap py-2">
+                <Button
+                  variant="ghost"
+                  onClick={() =>
+                    setExpandedLimits((prev) => ({
+                      ...prev,
+                      [m.id]: limit + 100,
+                    }))
+                  }
+                >
+                  Show {Math.min(100, hiddenCount)} more ({hiddenCount} remaining)
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={() =>
+                    setExpandedLimits((prev) => ({
+                      ...prev,
+                      [m.id]: visibleLessons.length,
+                    }))
+                  }
+                >
+                  Show all {visibleLessons.length}
+                </Button>
+              </div>
+            )}
             {!preview ? (
-              <Button
-                variant="ghost"
-                onClick={() => open("lesson", { module: m })}
-              >
-                <Plus />
-                Add lesson
-              </Button>
+              <div className="stack">
+                {!m.lessons.length && (
+                  <p className="empty-drop-hint text-xs">
+                    Empty module — drag lessons here or add a lesson below.
+                  </p>
+                )}
+                <Button
+                  variant="ghost"
+                  onClick={() => open("lesson", { module: m })}
+                >
+                  <Plus />
+                  Add lesson
+                </Button>
+              </div>
             ) : (
               !m.lessons.length && <p className="line">No lessons yet</p>
             )}
@@ -439,8 +644,10 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
       )}
 
       {checked.length > 0 && (
-        <div className="row wrap">
-          <span className="tabular">{checked.length} selected</span>
+        <div className="row wrap bulk-bar">
+          <span className="tabular font-medium text-sm">
+            {checked.length} selected
+          </span>
           <select
             className="!w-auto max-w-full"
             aria-label="Move selected"
@@ -457,12 +664,79 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
             ))}
           </select>
           <Button
+            variant="secondary"
+            disabled={busy}
+            onClick={async () => {
+              set(true);
+              if (
+                await save("courses/" + c.id + "/lessons/bulk", {
+                  action: "complete",
+                  ids: checked,
+                })
+              ) {
+                toast.success(`Marked ${checked.length} lesson(s) complete`);
+                select([]);
+              }
+              set(false);
+            }}
+          >
+            Mark complete
+          </Button>
+          <Button
+            variant="secondary"
+            disabled={busy}
+            onClick={async () => {
+              set(true);
+              if (
+                await save("courses/" + c.id + "/lessons/bulk", {
+                  action: "reset",
+                  ids: checked,
+                })
+              ) {
+                toast.success(`Marked ${checked.length} lesson(s) incomplete`);
+                select([]);
+              }
+              set(false);
+            }}
+          >
+            Mark incomplete
+          </Button>
+          <Button
+            variant="secondary"
+            disabled={busy}
+            onClick={async () => {
+              set(true);
+              if (
+                await save("courses/" + c.id + "/lessons/bulk", {
+                  action: "unbookmark",
+                  ids: checked,
+                })
+              ) {
+                toast.success("Removed bookmarks for selected lessons");
+                select([]);
+              }
+              set(false);
+            }}
+          >
+            Remove bookmarks
+          </Button>
+          <Button
             variant="destructive"
-            onClick={() =>
-              confirm("Delete selected lessons?") && move(checked, "", 0, true)
-            }
+            disabled={busy}
+            onClick={async () => {
+              const ok = await confirmDialog({
+                title: "Delete selected lessons?",
+                description: `This permanently deletes ${checked.length} selected lesson${checked.length === 1 ? "" : "s"} along with their progress, bookmarks, and linked tasks. Independent notes and shared resources are preserved.`,
+                confirmLabel: "Delete lessons",
+                destructive: true,
+              });
+              if (ok) move(checked, "", 0, true);
+            }}
           >
             Delete selected
+          </Button>
+          <Button variant="ghost" onClick={() => select([])}>
+            Clear
           </Button>
         </div>
       )}
@@ -552,6 +826,74 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
           </div>
         )}
       </div>
+      {moveDelMod && (
+        <Modal
+          title="Move lessons & delete module"
+          close={() => !moveDelBusy && setMoveDelMod(null)}
+          lockClose={moveDelBusy}
+        >
+          <div className="stack">
+            <p className="text-sm">
+              Move all <strong>{moveDelMod.lessons.length}</strong> lesson
+              {moveDelMod.lessons.length === 1 ? "" : "s"} from{" "}
+              <strong>“{moveDelMod.title}”</strong> into another module before
+              deleting it. Lesson progress, bookmarks, and notes are preserved.
+            </p>
+            <label>
+              Destination module
+              <select
+                value={moveDelTarget}
+                onChange={(e) => setMoveDelTarget(e.target.value)}
+                disabled={moveDelBusy}
+              >
+                {modules
+                  .filter((x) => x.id !== moveDelMod.id)
+                  .map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.title} ({x.lessons.length} lessons)
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <div className="row justify-end !gap-2">
+              <Button
+                variant="ghost"
+                disabled={moveDelBusy}
+                onClick={() => setMoveDelMod(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={moveDelBusy || !moveDelTarget}
+                onClick={async () => {
+                  setMoveDelBusy(true);
+                  try {
+                    const res = await deleteModuleCascade(
+                      c.id,
+                      moveDelMod.id,
+                      moveDelTarget,
+                    );
+                    await qc.invalidateQueries();
+                    toast.success(
+                      `Moved ${res.moved_lessons} lesson(s) and deleted “${moveDelMod.title}”`,
+                    );
+                    setMoveDelMod(null);
+                  } catch (e) {
+                    toast.error(
+                      e instanceof Error ? e.message : "Could not move lessons.",
+                    );
+                  } finally {
+                    setMoveDelBusy(false);
+                  }
+                }}
+              >
+                {moveDelBusy ? "Moving…" : "Move lessons & delete module"}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </>
   );
 }

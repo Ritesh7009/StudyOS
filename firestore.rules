@@ -90,6 +90,7 @@ service cloud.firestore {
         && data.ownerId == request.auth.uid
         && data.courseId is string && data.courseId == courseId && isValidId(data.courseId)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && isOptString(data, 'description', 2000)
         && data.position is number && data.position >= 0 && data.position <= 100000
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -147,6 +148,7 @@ service cloud.firestore {
         && isOptString(data, 'milestones', 1000)
         && isBoundedList(data, 'milestones_list', 50)
         && isOptString(data, 'deadline', 10)
+        && (!('archived' in data) || data.archived is bool)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -345,7 +347,7 @@ service cloud.firestore {
           allow create: if isValidId(userId) && isValidId(courseId) && isValidId(moduleId) && isVerifiedOwner(userId)
             && isValidModule(incoming(), userId, courseId)
             && incoming().keys().hasAll(['ownerId', 'courseId', 'title', 'position', 'createdAt', 'updatedAt'])
-            && incoming().keys().hasOnly(['ownerId', 'courseId', 'title', 'position', 'createdAt', 'updatedAt'])
+            && incoming().keys().hasOnly(['ownerId', 'courseId', 'title', 'description', 'position', 'createdAt', 'updatedAt'])
             && incoming().createdAt == request.time
             && incoming().updatedAt == request.time
             && exists(/databases/$(database)/documents/users/$(userId)/courses/$(courseId));
@@ -355,7 +357,7 @@ service cloud.firestore {
             && incoming().courseId == existing().courseId
             && incoming().createdAt == existing().createdAt
             && incoming().updatedAt == request.time
-            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'position', 'updatedAt']);
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'position', 'updatedAt']);
           allow delete: if isValidId(userId) && isValidId(courseId) && isValidId(moduleId) && isVerifiedOwner(userId);
         }
 
@@ -407,7 +409,7 @@ service cloud.firestore {
         allow create: if isValidId(userId) && isValidId(pathId) && isVerifiedOwner(userId)
           && isValidPath(incoming(), userId)
           && incoming().keys().hasAll(['ownerId', 'title', 'courses', 'createdAt', 'updatedAt'])
-          && incoming().keys().hasOnly(['ownerId', 'title', 'description', 'courses', 'entries', 'prerequisites', 'milestones', 'milestones_list', 'deadline', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'title', 'description', 'courses', 'entries', 'prerequisites', 'milestones', 'milestones_list', 'deadline', 'archived', 'createdAt', 'updatedAt'])
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
         allow update: if isValidId(userId) && isValidId(pathId) && isVerifiedOwner(userId)
@@ -415,7 +417,7 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'courses', 'entries', 'prerequisites', 'milestones', 'milestones_list', 'deadline', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'courses', 'entries', 'prerequisites', 'milestones', 'milestones_list', 'deadline', 'archived', 'updatedAt']);
         allow delete: if isValidId(userId) && isValidId(pathId) && isVerifiedOwner(userId);
       }
 

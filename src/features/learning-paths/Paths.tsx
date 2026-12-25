@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Plus, ArrowUp, ArrowDown, Trash2, Pencil, Sparkles } from "lucide-react";
+import { Plus, ArrowUp, ArrowDown, Trash2, Pencil, Sparkles, Copy, Archive, ArchiveRestore } from "lucide-react";
 import { toast } from "sonner";
 import { useData, save, remove } from "../../services/api";
 import { Button } from "../../components/ui/button";
 import { Loading, Icon, Modal, values, mins } from "../../components/ui/common";
+import ActionMenu from "../../components/ui/ActionMenu";
 import { Meter } from "../courses/List";
 import type { Summary, Path, PathEntryMeta, MilestoneItem } from "../../types";
 
@@ -51,6 +52,7 @@ export function PathForm({ path, close }: { path?: Path; close: () => void }) {
                 milestones: d.milestones || "",
                 milestones_list: milestones,
                 deadline: d.deadline || null,
+                ...(path ? { archived: d.archived === "on" } : {}),
               },
               path ? "PATCH" : "POST",
             )
@@ -259,6 +261,16 @@ export function PathForm({ path, close }: { path?: Path; close: () => void }) {
           Milestone notes
           <input name="milestones" defaultValue={path?.milestones || ""} />
         </label>
+        {path && (
+          <label className="row">
+            <input
+              type="checkbox"
+              name="archived"
+              defaultChecked={Boolean(path.archived)}
+            />
+            Archived
+          </label>
+        )}
         <Button>Save path</Button>
       </form>
     </Modal>
@@ -268,6 +280,7 @@ export function PathForm({ path, close }: { path?: Path; close: () => void }) {
 export default function Paths() {
   const [edit, set] = useState<Path | null>(),
     [map, toggle] = useState(true),
+    [showArchived, setShowArchived] = useState(false),
     [creatingTpl, setCreatingTpl] = useState(false);
   const { data, error } = useData<Path[]>("paths"),
     courses = useData<Summary[]>("courses?limit=200&sort=name");
@@ -278,6 +291,10 @@ export default function Paths() {
     setCreatingTpl(false);
     if (out) toast.success("Added Python Backend Engineer roadmap (0% progress)");
   }
+
+  const activeCount = (data || []).filter((p) => !p.archived).length;
+  const archivedCount = (data || []).filter((p) => p.archived).length;
+  const visiblePaths = (data || []).filter((p) => Boolean(p.archived) === showArchived);
 
   return (
     <>
@@ -303,6 +320,23 @@ export default function Paths() {
         </Button>
       </div>
 
+      {data && (activeCount > 0 || archivedCount > 0) && (
+        <div className="row wrap">
+          <Button
+            variant={!showArchived ? "secondary" : "ghost"}
+            onClick={() => setShowArchived(false)}
+          >
+            Active ({activeCount})
+          </Button>
+          <Button
+            variant={showArchived ? "secondary" : "ghost"}
+            onClick={() => setShowArchived(true)}
+          >
+            Archived ({archivedCount})
+          </Button>
+        </div>
+      )}
+
       {!data ? (
         <Loading error={error} />
       ) : !data.length ? (
@@ -319,11 +353,23 @@ export default function Paths() {
             </Button>
           </div>
         </div>
+      ) : !visiblePaths.length ? (
+        <div className="card stack">
+          <h2>{showArchived ? "No archived paths" : "No active paths"}</h2>
+          <p>
+            {showArchived
+              ? "Archived learning paths can be restored here at any time."
+              : "All of your learning paths are currently archived."}
+          </p>
+        </div>
       ) : (
-        data.map((p) => {
+        visiblePaths.map((p) => {
           const items = p.courses.flatMap(
             (id) => courses.data?.filter((c) => c.id === id) || [],
           );
+          const missingCount = courses.data
+            ? p.courses.filter((id) => !courses.data?.some((c) => c.id === id)).length
+            : 0;
           const entryMap = new Map(
             (p.entries || []).map((e) => [e.course_id, e]),
           );
@@ -333,22 +379,71 @@ export default function Paths() {
             <section className="card stack" key={p.id}>
               <div className="row wrap">
                 <div className="grow">
-                  <h2>{p.title}</h2>
+                  <h2>
+                    {p.title}
+                    {p.archived ? " (Archived)" : ""}
+                  </h2>
                   {p.description && <p className="text-sm">{p.description}</p>}
                 </div>
                 <Icon title="Edit path" onClick={() => set(p)}>
                   <Pencil />
                 </Icon>
-                <Icon
-                  title="Delete path"
-                  onClick={() => remove("paths/" + p.id, p.title)}
-                >
-                  <Trash2 />
-                </Icon>
+                <ActionMenu
+                  label={"Actions for path " + p.title}
+                  items={[
+                    {
+                      label: "Edit path",
+                      icon: <Pencil />,
+                      onSelect: () => set(p),
+                    },
+                    {
+                      label: "Duplicate path",
+                      icon: <Copy />,
+                      onSelect: async () => {
+                        const dup = await save<Path>("paths/" + p.id + "/duplicate", {});
+                        if (dup) toast.success(`Duplicated “${p.title}”`);
+                      },
+                    },
+                    {
+                      label: p.archived ? "Restore path" : "Archive path",
+                      icon: p.archived ? <ArchiveRestore /> : <Archive />,
+                      separatorBefore: true,
+                      onSelect: async () => {
+                        if (
+                          await save(
+                            "paths/" + p.id,
+                            { archived: !p.archived },
+                            "PATCH",
+                          )
+                        ) {
+                          toast.success(
+                            p.archived ? "Learning path restored" : "Learning path archived",
+                          );
+                        }
+                      },
+                    },
+                    {
+                      label: "Delete path",
+                      icon: <Trash2 />,
+                      destructive: true,
+                      separatorBefore: true,
+                      onSelect: async () => {
+                        await remove("paths/" + p.id, p.title, {
+                          title: "Delete learning path permanently?",
+                          description:
+                            "Permanently removes this learning path roadmap only. Your courses, lessons, progress, and notes are NOT deleted. Archive the path instead if you want to restore it later.",
+                          confirmLabel: "Delete permanently",
+                        });
+                      },
+                    },
+                  ]}
+                />
               </div>
               <p className="text-sm tabular">
-                {items.length} courses · {mins(sum("remaining"))} estimated
-                remaining {p.deadline ? " · Due " + p.deadline : ""}
+                {items.length} courses
+                {missingCount > 0 ? ` (${missingCount} missing/removed)` : ""} ·{" "}
+                {mins(sum("remaining"))} estimated remaining
+                {p.deadline ? " · Due " + p.deadline : ""}
               </p>
               <Meter done={sum("done")} total={sum("total")} />
               {p.prerequisites && (

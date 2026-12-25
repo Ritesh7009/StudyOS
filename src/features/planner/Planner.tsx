@@ -9,11 +9,17 @@ import {
   Download,
   RotateCcw,
   AlertTriangle,
+  CheckCircle2,
+  Circle,
+  CalendarX2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
 import { Icon, Loading, Modal, values } from "../../components/ui/common";
-import { save, useData, remove, download } from "../../services/api";
+import ActionMenu from "../../components/ui/ActionMenu";
+import { confirmDialog } from "../../stores/confirm";
+import { save, useData, remove } from "../../services/api";
+import { download } from "../../services/api";
 import { LessonSelect } from "../resources/Resources";
 import type { Item, Path, PlannedItem, PlannerPreview, Summary } from "../../types";
 
@@ -110,12 +116,46 @@ export function Tasks({
                 <Icon title="Edit task" onClick={() => edit(t)}>
                   <Pencil />
                 </Icon>
-                <Icon
-                  title="Delete task"
-                  onClick={() => remove("tasks/" + t.id, t.title)}
-                >
-                  <Trash2 />
-                </Icon>
+                <ActionMenu
+                  label={"Actions for task " + t.title}
+                  items={[
+                    {
+                      label: "Edit task",
+                      icon: <Pencil />,
+                      onSelect: () => edit(t),
+                    },
+                    {
+                      label: t.done ? "Mark incomplete" : "Mark complete",
+                      icon: t.done ? <Circle /> : <CheckCircle2 />,
+                      onSelect: () =>
+                        save("tasks/" + t.id, { done: !t.done }, "PATCH"),
+                    },
+                    ...(t.date
+                      ? [
+                          {
+                            label: "Move to backlog",
+                            icon: <CalendarX2 />,
+                            onSelect: () =>
+                              save("tasks/" + t.id, { date: null }, "PATCH"),
+                          },
+                        ]
+                      : []),
+                    {
+                      label: "Delete task",
+                      icon: <Trash2 />,
+                      destructive: true,
+                      separatorBefore: true,
+                      onSelect: async () => {
+                        await remove("tasks/" + t.id, t.title, {
+                          title: "Delete task?",
+                          description:
+                            "Removes this study task from your planner. Your course lessons and completion progress are not affected.",
+                          confirmLabel: "Delete task",
+                        });
+                      },
+                    },
+                  ]}
+                />
               </div>
             )}
           </div>
@@ -165,6 +205,11 @@ function Generate({ close }: { close: () => void }) {
             }
           }}
         >
+          {!(paths.data?.length || courses.data?.length) ? (
+            <p className="text-sm">
+              Create a course or learning path first to generate a study schedule.
+            </p>
+          ) : (
           <label>
             Course or learning path
             <select required name="source">
@@ -180,6 +225,7 @@ function Generate({ close }: { close: () => void }) {
               ))}
             </select>
           </label>
+          )}
           <div className="pair">
             <label>
               Start date
@@ -214,7 +260,9 @@ function Generate({ close }: { close: () => void }) {
             lessons are split into manageable chunks, completed lessons are
             skipped, and open scheduled lessons are deduplicated.
           </small>
-          <Button disabled={busy}>{busy ? "Computing…" : "Preview schedule"}</Button>
+          <Button disabled={busy || !(paths.data?.length || courses.data?.length)}>
+            {busy ? "Computing…" : "Preview schedule"}
+          </Button>
         </form>
       ) : (
         <div className="stack">
@@ -378,6 +426,26 @@ export default function Planner() {
             Recover {overdueCount} missed
           </Button>
         )}
+        <Button
+          variant="secondary"
+          disabled={!data?.some((t) => !t.done && Boolean(t.lesson_id))}
+          onClick={async () => {
+            await confirmDialog({
+              title: "Clear generated schedule?",
+              description:
+                "Removes all incomplete auto-scheduled lesson tasks from your planner. Manual tasks and completed tasks are preserved.",
+              confirmLabel: "Clear generated tasks",
+              destructive: true,
+              onConfirm: async () => {
+                const res = await save<{ deleted: number }>("planner/clear", {});
+                if (res)
+                  toast.success(`Cleared ${res.deleted} generated task(s)`);
+              },
+            });
+          }}
+        >
+          Clear generated
+        </Button>
         <Button
           variant="secondary"
           disabled={!data?.some((t) => t.date)}

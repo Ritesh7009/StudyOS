@@ -1,11 +1,15 @@
 import { initializeApp } from "firebase/app";
 import { getAuth, GoogleAuthProvider } from "firebase/auth";
-import { doc, getDocFromServer, getFirestore } from "firebase/firestore";
+import { doc, getDocFromServer, initializeFirestore } from "firebase/firestore";
 import firebaseConfig from "../../firebase-applet-config.json";
 
 const app = initializeApp(firebaseConfig);
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = initializeFirestore(
+  app,
+  typeof window !== "undefined" ? { experimentalForceLongPolling: true } : {},
+  firebaseConfig.firestoreDatabaseId,
+);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 
@@ -83,21 +87,28 @@ export function handleFirestoreError(
 
 export function parseFriendlyError(error: unknown): string {
   const msg = error instanceof Error ? error.message : String(error);
+  let raw = msg;
   try {
     const parsed = JSON.parse(msg) as Partial<FirestoreErrorInfo>;
-    if (parsed?.error) {
-      if (parsed.error.toLowerCase().includes("missing or insufficient permissions")) {
-        if (auth.currentUser && !auth.currentUser.emailVerified) {
-          return "Please verify your email address before saving changes.";
-        }
-        return "Permission denied by Firestore security rules.";
-      }
-      return parsed.error;
-    }
+    if (parsed?.error) raw = parsed.error;
   } catch {
     // Plain error message
   }
-  return msg;
+  const lower = raw.toLowerCase();
+  if (lower.includes("missing or insufficient permissions")) {
+    if (auth.currentUser && !auth.currentUser.emailVerified) {
+      return "Please verify your email address before saving changes.";
+    }
+    return "Permission denied by Firestore security rules.";
+  }
+  if (
+    lower.includes("client is offline") ||
+    lower.includes("could not reach cloud firestore") ||
+    lower.includes("unavailable")
+  ) {
+    return "Unable to reach Cloud Firestore. Check your connection or disable blockers/firewalls affecting firestore.googleapis.com, then refresh.";
+  }
+  return raw;
 }
 
 export async function testConnection(): Promise<void> {
@@ -109,7 +120,7 @@ export async function testConnection(): Promise<void> {
       error.message.includes("the client is offline")
     ) {
       console.error(
-        "Firestore client is offline. Please verify your Firebase configuration.",
+        "Firestore client is offline. Check your connection, browser extensions/firewalls blocking firestore.googleapis.com, or Firebase configuration.",
       );
     }
   }

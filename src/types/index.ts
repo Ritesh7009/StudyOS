@@ -28,7 +28,7 @@ export type Lesson = Item & {
   embeddable?: boolean;
   progress?: Progress;
 };
-export type Module = Item & { lessons: Lesson[] };
+export type Module = Item & { description?: string; lessons: Lesson[] };
 export type Course = Item & {
   category: string;
   cover: string;
@@ -64,6 +64,7 @@ export type Path = Item & {
   milestones: string;
   milestones_list?: MilestoneItem[];
   deadline: string | null;
+  archived?: boolean;
 };
 export type Note = Item & {
   body: string;
@@ -182,6 +183,7 @@ export type AnalyticsData = {
 export type PlannedItem = {
   title: string;
   lesson_id: string | null;
+  course_id?: string | null;
   date: string;
   minutes: number;
   kind: string;
@@ -199,11 +201,13 @@ export type PlannerPreview = {
 
 export function progress(lessons: Lesson[]) {
   const required = lessons.filter((l) => l.required);
-  const done = required.filter((l) => l.progress?.completed).length;
+  const done = required.filter((l) => Boolean(l.progress?.completed)).length;
+  const total = required.length;
+  const rawPct = total > 0 ? Math.round((100 * done) / total) : 0;
   return {
     done,
-    total: required.length,
-    percent: Math.round((100 * done) / (required.length || 1)),
+    total,
+    percent: Number.isFinite(rawPct) ? Math.max(0, Math.min(100, rawPct)) : 0,
   };
 }
 export function latest(c: Full) {

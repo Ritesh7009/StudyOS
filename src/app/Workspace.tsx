@@ -8,6 +8,7 @@ import {
 } from "react-router-dom";
 import Shell, { nav } from "../components/layout/Shell";
 import { Modal, Loading, toggleTheme } from "../components/ui/common";
+import ConfirmDialog from "../components/ui/ConfirmDialog";
 import { open, close, useDialog } from "../stores/dialog";
 import { CourseForm, LessonForm, ModuleForm } from "../features/courses/Forms";
 import { useData } from "../services/api";
@@ -84,9 +85,9 @@ function Palette({ create }: { create: boolean }) {
   );
   const recent = useData<Summary[]>("courses?limit=1", !create);
   const actions: [string, string][] = [
-    ["Create course", "course"],
-    ["Import YouTube playlist", "playlist"],
-    ["Add video lesson", "video"],
+    ["Create course from scratch", "course"],
+    ["Create course from YouTube playlist", "playlist"],
+    ["Create course from multiple playlists & videos", "multi"],
     ["Create learning path", "path"],
     ["Write note", "note"],
     ["Open Practice workspace", "/practice"],
@@ -203,18 +204,20 @@ function Palette({ create }: { create: boolean }) {
 
 function Dialogs() {
   const mode = useDialog((s) => s.mode);
+  const hasCourse = useDialog((s) => Boolean(s.ctx.course));
   switch (mode) {
     case "create":
     case "search":
       return <Palette create={mode === "create"} />;
     case "course":
-      return <CourseForm />;
+      return hasCourse ? <CourseForm /> : <Import />;
     case "lesson":
       return <LessonForm />;
     case "module":
       return <ModuleForm />;
     case "playlist":
     case "video":
+    case "multi":
       return <Import />;
     case "path":
       return <PathForm close={close} />;
@@ -237,12 +240,23 @@ export default function Workspace() {
         open("search");
       }
     }
+    function onStorage(e: StorageEvent) {
+      if (e.key === "theme") {
+        document.documentElement.classList.toggle("light", e.newValue === "light");
+        window.dispatchEvent(new Event("studyos:theme"));
+      }
+    }
     window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
   const learning = useMatch("/courses/:id/learn/:lid");
   return (
     <>
+      <ConfirmDialog />
       <Suspense fallback={<Loading />}>
         <Dialogs />
       </Suspense>

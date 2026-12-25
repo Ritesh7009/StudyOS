@@ -26,8 +26,6 @@ services:
     runtime: docker
     dockerfilePath: ./Dockerfile.frontend
     dockerContext: .
-    envVars:
-      - key: API_UPSTREAM
-        sync: false
-      - key: VITE_API_BASE_URL
-        value: /api/v1
+    envVars: []
+    # Optional: set VITE_API_BASE_URL (default /api/v1) only when targeting an external backend.
+    # Optional: add API_UPSTREAM only when routing /api/ and /health/ to an external FastAPI backend.

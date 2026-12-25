@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { useData, save, remove } from "../../services/api";
 import { Button } from "../../components/ui/button";
 import { Icon, Loading, Modal, values } from "../../components/ui/common";
+import ActionMenu from "../../components/ui/ActionMenu";
 import { Render } from "../notes/Notes";
 import type { CardReview, Deck, Flashcard, Summary } from "../../types";
 
@@ -16,14 +17,24 @@ export default function Revision() {
   const [busy, setBusy] = useState(false);
 
   const decks = useData<Deck[]>("decks");
-  const due = useData<Flashcard[]>(
-    "cards/due" + (deckFilter ? "?deck_id=" + deckFilter : ""),
-  );
-  const allCards = useData<Flashcard[]>(
-    "cards" + (deckFilter ? "?deck_id=" + deckFilter : ""),
-  );
+  const rawCards = useData<Flashcard[]>("cards");
   const reviews = useData<CardReview[]>("cards/reviews?limit=100");
   const courses = useData<Summary[]>("courses?limit=200&sort=name");
+
+  const todayStr = new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10);
+  const allUnfilteredDue = rawCards.data?.filter(
+    (c) => !c.suspended && c.due_date <= todayStr,
+  );
+  const allCards = {
+    data: rawCards.data?.filter((c) => !deckFilter || c.deck_id === deckFilter),
+    error: rawCards.error,
+  };
+  const due = {
+    data: allUnfilteredDue?.filter((c) => !deckFilter || c.deck_id === deckFilter),
+    error: rawCards.error,
+  };
 
   const current = due.data?.[0];
 
@@ -207,22 +218,45 @@ export default function Revision() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {decks.data.map((d) => {
                 const count =
-                  allCards.data?.filter((c) => c.deck_id === d.id).length || 0;
+                  rawCards.data?.filter((c) => c.deck_id === d.id).length || 0;
                 const dueCount =
-                  due.data?.filter((c) => c.deck_id === d.id).length || 0;
+                  allUnfilteredDue?.filter((c) => c.deck_id === d.id).length || 0;
                 return (
                   <div className="card stack" key={d.id}>
                     <div className="row">
                       <h3 className="grow truncate">{d.title}</h3>
-                      <Icon title="Edit deck" onClick={() => setDeckEdit(d)}>
-                        <Pencil />
-                      </Icon>
-                      <Icon
-                        title="Delete deck"
-                        onClick={() => remove("decks/" + d.id, d.title)}
-                      >
-                        <Trash2 />
-                      </Icon>
+                      <ActionMenu
+                        label={"Actions for deck " + d.title}
+                        items={[
+                          {
+                            label: "Review deck",
+                            icon: <Play />,
+                            onSelect: () => {
+                              setDeckFilter(d.id);
+                              setTab("queue");
+                              setRevealed(false);
+                            },
+                          },
+                          {
+                            label: "Edit / rename deck",
+                            icon: <Pencil />,
+                            onSelect: () => setDeckEdit(d),
+                          },
+                          {
+                            label: "Delete deck",
+                            icon: <Trash2 />,
+                            destructive: true,
+                            separatorBefore: true,
+                            onSelect: async () => {
+                              await remove("decks/" + d.id, d.title, {
+                                title: "Delete deck?",
+                                description: `Permanently deletes this deck and its ${count} flashcard${count === 1 ? "" : "s"}. Historical review logs remain preserved.`,
+                                confirmLabel: "Delete deck",
+                              });
+                            },
+                          },
+                        ]}
+                      />
                     </div>
                     {d.description && <p className="text-sm">{d.description}</p>}
                     <small className="tabular">
@@ -267,23 +301,66 @@ export default function Revision() {
                       Ease {c.ease_factor.toFixed(2)} · Reps {c.repetitions}
                     </small>
                   </div>
-                  <Icon
-                    title={c.suspended ? "Resume card" : "Suspend card"}
-                    onClick={() =>
-                      save("cards/" + c.id, { suspended: !c.suspended }, "PATCH")
-                    }
-                  >
-                    {c.suspended ? <Play /> : <Pause />}
-                  </Icon>
-                  <Icon title="Edit card" onClick={() => setCardEdit(c)}>
-                    <Pencil />
-                  </Icon>
-                  <Icon
-                    title="Delete card"
-                    onClick={() => remove("cards/" + c.id, "flashcard")}
-                  >
-                    <Trash2 />
-                  </Icon>
+                  <div className="row !gap-0">
+                    <Icon title="Edit card" onClick={() => setCardEdit(c)}>
+                      <Pencil />
+                    </Icon>
+                    <ActionMenu
+                      label="Actions for flashcard"
+                      items={[
+                        {
+                          label: "Edit card",
+                          icon: <Pencil />,
+                          onSelect: () => setCardEdit(c),
+                        },
+                        {
+                          label: c.suspended ? "Resume card" : "Suspend card",
+                          icon: c.suspended ? <Play /> : <Pause />,
+                          onSelect: () =>
+                            save(
+                              "cards/" + c.id,
+                              { suspended: !c.suspended },
+                              "PATCH",
+                            ),
+                        },
+                        ...(decks.data && decks.data.length > 1
+                          ? decks.data
+                              .filter((dk) => dk.id !== c.deck_id)
+                              .slice(0, 5)
+                              .map((dk, di) => ({
+                                label: "Move to " + dk.title,
+                                icon: <Layers />,
+                                separatorBefore: di === 0,
+                                onSelect: async () => {
+                                  if (
+                                    await save(
+                                      "cards/" + c.id,
+                                      { deck_id: dk.id },
+                                      "PATCH",
+                                    )
+                                  ) {
+                                    toast.success(`Moved card to “${dk.title}”`);
+                                  }
+                                },
+                              }))
+                          : []),
+                        {
+                          label: "Delete card",
+                          icon: <Trash2 />,
+                          destructive: true,
+                          separatorBefore: true,
+                          onSelect: async () => {
+                            await remove("cards/" + c.id, "flashcard", {
+                              title: "Delete flashcard?",
+                              description:
+                                "Permanently deletes this flashcard. Historical review logs are preserved.",
+                              confirmLabel: "Delete card",
+                            });
+                          },
+                        },
+                      ]}
+                    />
+                  </div>
                 </div>
               ))}
             </div>

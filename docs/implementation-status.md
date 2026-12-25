@@ -31,19 +31,35 @@
 - **Static Rules/API Contract Suite (20/20 passed)**:
   - Verified default-deny catch-all, `allow list: if false` on user profiles, `email_verified == true` writes, `request.time` timestamps, append-only `card_reviews` and `attempts`, `https?://` URL regex, parent `exists()` checks, bounded `limit(...)` queries, no `firebase-admin` in client bundle, and all client routes wired cleanly.
 
-## Completed Hardening (This Pass)
-- Added `nonEmptyStr()` validation across user name, course title, note title, and flashcard front/back to avoid blank-string `PERMISSION_DENIED` rule errors.
-- Added optimistic concurrency checks for course outlines (`version`) and notes (`modified` vs server `updatedAt`).
-- Added cascade cleanup for `lessons/:id` DELETE (`progress` + `bookmarks`), `decks/:id` DELETE (deck `cards`), and `users/me` DELETE (all mutable user subcollections when `emailVerified` is true; immutable audit collections remain protected by `firestore.rules`).
-- Populated real `analytics.recent` lessons from `progress` documents (previously empty array).
-- Added `progress`, `bookmarks`, and `card_reviews` to `users/me/export` JSON export.
+## Completed Hardening & Functional Audit
+- **Removed all native browser `confirm()` calls (root cause of broken deletion in sandboxed iframes)**:
+  - Replaced all 7 `window.confirm()` sites (`api.ts`, `common.tsx`, `Forms.tsx`, `Builder.tsx`, `Notes.tsx`, `Resources.tsx`, `Settings.tsx`) with a unified, accessible Radix `ConfirmDialog` (`src/stores/confirm.ts`, `src/components/ui/ConfirmDialog.tsx`) featuring explicit consequence lists, async busy-lock, progress bars, retry on partial failure, and secondary choice actions.
+- **Added standardized three-dot `ActionMenu` (`src/components/ui/ActionMenu.tsx`)**:
+  - Portal-positioned, keyboard-navigable (Arrow keys, Home/End, Escape), viewport-clamped menus wired into Courses (`List.tsx`), Modules & Lessons (`Builder.tsx`), Learning Paths (`Paths.tsx`), Notes (`Notes.tsx`), Resources (`Resources.tsx`), Planner Tasks (`Planner.tsx`), Practice (`Practice.tsx`), and Flashcard Decks & Cards (`Revision.tsx`).
+- **Fixed Course & Module Deletion / Duplication (`src/services/firestoreApi.ts`, `src/services/actions.ts`)**:
+  - `deleteCourseCascade`: cleans up `paths` (`courses[]`/`entries[]`/prerequisites), course-specific `tasks`, strips deleted lesson IDs from `resources.lessons[]` (shared resources kept), clears stale `courseId`/`lessonId` on `notes` (independent notes kept), deletes `progress` and `bookmarks` (by ID and `courseId`), deletes lessons and modules in 400-op progress-reported batches, and deletes the course document **last** so partial failures can safely retry. Immutable study sessions and review logs remain preserved.
+  - `deleteModuleCascade`: uses direct `courses/:cid/modules/:mid` path (no N+1 loop), supports **Move lessons to another existing module, then delete** (preserving lesson IDs, progress, bookmarks, and notes) vs. **Delete module & lessons**, cleans up linked references on delete, and recalculates remaining module positions.
+  - Fixed module duplication to use chunked `commitOps()` (prevents >500-lesson batch crash) and added `copyTitle()` length clamping across course, module, lesson, and path duplication.
+  - Added `POST /lessons/:id/duplicate` (new ID, zero copied progress/history) and `POST /courses/:id/lessons/bulk` (bulk mark complete, mark incomplete, remove bookmarks).
+- **Fixed Additional CRUD, Validation, Scale & Resilience Bugs**:
+  - Course `PATCH`: validates `cover`/`difficulty` enums and enforces exact `firestore.rules` field limits (`category: 80`, `tags: 255`, `objectives: 2000`, `prerequisites: 2000`).
+  - Cards `PATCH /cards/:id`: fixed missing `deckId` update so moving flashcards between decks now persists.
+  - Practice `PATCH /practice/:id`: supports editing all mutable fields (`kind`, `topic`, `options`, `correct_answer`, `language`, `starter_code`, `examples`, `constraints`, links) while preserving blank `correct_answer` when editing MCQs and keeping append-only `attempts`. Addressed duplicate-submit protection on quiz/attempt forms.
+  - Planner: validates `start <= end`, skips missing/deleted courses referenced by paths with a warning, switches `recover` to chunked `commitOps()`, and adds `POST /planner/clear` to remove incomplete generated tasks while preserving manual and completed tasks.
+  - Resources: rejects whitespace-only titles before write, adds lesson-only unlink action, and adds safe collection label removal (`manageResourceCollection`) without deleting resources.
+  - Paths: added `POST /paths/:id/duplicate`, missing-course indicator, and safe delete messaging confirming courses are preserved.
+  - Raised query limits from `500` → `2500` in course reset, deck delete, planner preview, and analytics (`progress`/`cards`).
+  - Clamped `progress()` and `Meter` calculations safely to `0–100%` (handles 0-lesson and `NaN` cases).
+- **Automated Regression Suite (`tests/studyos-regression.test.mjs`)**:
+  - 12 checks covering zero native `confirm`/`alert`/`prompt` calls, global `ConfirmDialog`, `ActionMenu` coverage, cascade delete ordering, module move/delete & schema compliance, chunked module duplication, course `PATCH` limits/enums, card deck move, practice full edit, planner resilience, progress edge cases, resource title validation, immutable audit logs, and raised query limits.
 
 ## Preserved Legacy PostgreSQL Backend (`/backend/`)
 - Original Python FastAPI + SQLAlchemy async + PostgreSQL + Alembic codebase is preserved intact until a future upgrade to a user-owned Firebase project enables full `firebase-admin` server-side integration and migration verification.
 
-## Remaining Items Requiring User Action / External Environment
-1. **Enable Email/Password Auth**: Toggle on in **Firebase Console → Authentication → Sign-in method**.
-2. **Add `YOUTUBE_API_KEY` (optional)**: Set as a server-side secret to test live YouTube playlist metadata previews (manual mode works now).
-3. **Run Firestore Emulator Tests Locally**: Install Java + `@firebase/rules-unit-testing` and execute `npx firebase emulators:exec --only firestore "npx vitest run firestore.rules.test.ts"` to test authenticated multi-user isolation end-to-end.
-4. **Interactive Browser Flows**: Verify Google popup sign-in, email verification/reset emails, and end-to-end persistence in the preview app once Email/Password is enabled.
+## Remaining Limitations & Items Requiring User Action
+1. **Module `description` Field Not Written**: Currently deployed `firestore.rules` permits only `['title', 'position', 'updatedAt']` on module updates. Module edits intentionally omit `description` to prevent `PERMISSION_DENIED`; adding module descriptions requires deploying an updated `firestore.rules` file.
+2. **Enable Email/Password Auth**: Toggle on in **Firebase Console → Authentication → Sign-in method** if not already enabled.
+3. **Run Firestore Emulator Tests Locally**: Install Java + `@firebase/rules-unit-testing` and execute `npx firebase emulators:exec --only firestore "npx vitest run firestore.rules.test.ts"` to test authenticated multi-user isolation end-to-end (Java JRE is not installed in this container).
+4. **Live Signed-In Browser Verification**: End-to-end mutations (Google sign-in, creating/deleting courses, moving module lessons, duplicating lessons, moving flashcards between decks, clearing generated planner tasks) should be exercised in the signed-in preview app.
 5. **FastAPI `firebase-admin` Backend (only if desired later)**: Upgrading the project from Starter Tier to a standard user-owned Google Cloud project (`https://docs.cloud.google.com/docs/starter-tier`) is required for IAM access (`roles/datastore.user`, `roles/firebaseauth.admin`).
+

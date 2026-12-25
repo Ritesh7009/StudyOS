@@ -25,7 +25,9 @@ import {
   useData,
 } from "../../services/api";
 import { Icon, Loading, Modal, time, values } from "../../components/ui/common";
+import ActionMenu from "../../components/ui/ActionMenu";
 import { Button } from "../../components/ui/button";
+import { confirmDialog } from "../../stores/confirm";
 import { safeHref, type Deck, type Note, type Summary } from "../../types";
 import useDebounce from "../../hooks/useDebounce";
 
@@ -111,12 +113,14 @@ export function Editor({
   const area = useRef<HTMLTextAreaElement>(null),
     stored = useRef(note),
     queue = useRef(Promise.resolve(true)),
-    last = useRef(JSON.stringify([title, body, tags]));
+    last = useRef(JSON.stringify([title, body, tags])),
+    latest = useRef(JSON.stringify([title, body, tags]));
+  latest.current = JSON.stringify([title, body, tags]);
 
   function persist() {
     const content = JSON.stringify([title, body, tags]);
     if (!title.trim()) {
-      set("Enter a title to save");
+      set("Unsaved — enter a title to save");
       return Promise.resolve(false);
     }
     queue.current = queue.current.then(async () => {
@@ -137,14 +141,14 @@ export function Editor({
         );
         stored.current = out;
         last.current = content;
-        set("Saved");
+        set(latest.current === content ? "Saved" : "Unsaved changes");
         if (localStorage.getItem("note:" + out.id)) cache(out);
         void qc.invalidateQueries({
           predicate: (q) => String(q.queryKey[0]).startsWith("notes"),
         });
         return true;
       } catch (e) {
-        set((e as Error).message);
+        set("Failed: " + (e as Error).message);
         return false;
       }
     });
@@ -152,22 +156,43 @@ export function Editor({
   }
 
   useEffect(() => {
+    const dirty = last.current !== JSON.stringify([title, body, tags]);
+    if (dirty && title.trim() && status !== "Saving…") set("Unsaved changes");
     function warn(e: BeforeUnloadEvent) {
       if (last.current !== JSON.stringify([title, body, tags]))
         e.preventDefault();
     }
+    function onKey(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void persist();
+      }
+    }
     window.addEventListener("beforeunload", warn);
+    window.addEventListener("keydown", onKey);
     const t = setTimeout(() => {
-      if (title.trim()) void persist();
+      if (dirty && title.trim()) void persist();
     }, 850);
     return () => {
       clearTimeout(t);
       window.removeEventListener("beforeunload", warn);
+      window.removeEventListener("keydown", onKey);
     };
   }, [title, body, tags]);
 
   async function finish() {
-    if ((await persist()) || confirm("Discard unsaved edits?")) close();
+    if (await persist()) {
+      close();
+      return;
+    }
+    const ok = await confirmDialog({
+      title: "Discard unsaved edits?",
+      description: "Your latest note edits could not be saved yet. Closing now will discard them.",
+      confirmLabel: "Discard edits",
+      cancelLabel: "Keep editing",
+      destructive: true,
+    });
+    if (ok) close();
   }
 
   return (
@@ -405,15 +430,6 @@ export default function Notes({ lesson, position, seek }: Props) {
               </h3>
               <div className="row !gap-0">
                 <Icon
-                  title="Create flashcard"
-                  onClick={() => setCardNote(n)}
-                >
-                  <Layers />
-                </Icon>
-                <Icon title="Edit note" onClick={() => set(n)}>
-                  <Pencil />
-                </Icon>
-                <Icon
                   title={n.pinned ? "Unpin" : "Pin"}
                   onClick={() =>
                     save("notes/" + n.id, { pinned: !n.pinned }, "PATCH")
@@ -421,34 +437,65 @@ export default function Notes({ lesson, position, seek }: Props) {
                 >
                   <Pin />
                 </Icon>
-                <Icon
-                  title="Export Markdown"
-                  onClick={() =>
-                    download(n.title + ".md", "# " + n.title + "\n\n" + n.body)
-                  }
-                >
-                  <Download />
+                <Icon title="Edit note" onClick={() => set(n)}>
+                  <Pencil />
                 </Icon>
-                <Icon
-                  title="Save for offline use"
-                  onClick={() => {
-                    cache(n);
-                    toast.success(
-                      "Saved offline in plain text on this device. Sign out to clear.",
-                    );
-                  }}
-                >
-                  <WifiOff />
-                </Icon>
-                <Icon
-                  title="Delete note"
-                  onClick={async () => {
-                    if (await remove("notes/" + n.id, n.title))
-                      localStorage.removeItem("note:" + n.id);
-                  }}
-                >
-                  <Trash2 />
-                </Icon>
+                <ActionMenu
+                  label={"Actions for note " + n.title}
+                  items={[
+                    {
+                      label: "Edit note",
+                      icon: <Pencil />,
+                      onSelect: () => set(n),
+                    },
+                    {
+                      label: n.pinned ? "Unpin note" : "Pin note",
+                      icon: <Pin />,
+                      onSelect: () =>
+                        save("notes/" + n.id, { pinned: !n.pinned }, "PATCH"),
+                    },
+                    {
+                      label: "Create flashcard",
+                      icon: <Layers />,
+                      onSelect: () => setCardNote(n),
+                    },
+                    {
+                      label: "Export Markdown",
+                      icon: <Download />,
+                      separatorBefore: true,
+                      onSelect: () =>
+                        download(n.title + ".md", "# " + n.title + "\n\n" + n.body),
+                    },
+                    {
+                      label: "Save for offline use",
+                      icon: <WifiOff />,
+                      onSelect: () => {
+                        cache(n);
+                        toast.success(
+                          "Saved offline in plain text on this device. Sign out to clear.",
+                        );
+                      },
+                    },
+                    {
+                      label: "Delete note",
+                      icon: <Trash2 />,
+                      destructive: true,
+                      separatorBefore: true,
+                      onSelect: async () => {
+                        if (
+                          await remove("notes/" + n.id, n.title, {
+                            title: "Delete note?",
+                            description:
+                              "This permanently deletes this note and clears any offline copy stored in this browser.",
+                            confirmLabel: "Delete note",
+                          })
+                        ) {
+                          localStorage.removeItem("note:" + n.id);
+                        }
+                      },
+                    },
+                  ]}
+                />
               </div>
             </div>
             <Render

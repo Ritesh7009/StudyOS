@@ -4,7 +4,9 @@ import { toast } from "sonner";
 import { Modal, values } from "../../components/ui/common";
 import { Button } from "../../components/ui/button";
 import { close, useDialog } from "../../stores/dialog";
+import { confirmDialog } from "../../stores/confirm";
 import { save, remove, download, api } from "../../services/api";
+import { confirmDeleteCourse } from "../../services/actions";
 import type { Course } from "../../types";
 
 export const levels = ["Beginner", "Intermediate", "Advanced", "Mixed"];
@@ -40,12 +42,18 @@ export function CourseForm() {
         className="stack"
         onSubmit={async (e) => {
           e.preventDefault();
+          if (busy) return;
           const d = values(e.currentTarget);
+          if (!d.title?.trim()) {
+            toast.error("Course title cannot be empty.");
+            return;
+          }
           set(true);
           const out = await save<Course>(
             c ? path : "courses",
             {
               ...d,
+              title: d.title.trim(),
               deadline: d.deadline || null,
               archived: d.archived === "on",
             },
@@ -132,19 +140,24 @@ export function CourseForm() {
         <div className="row wrap">
           <Button
             variant="secondary"
-            onClick={async () =>
-              go(await save<Course>(path + "/duplicate", {}))
-            }
+            disabled={busy}
+            onClick={async () => {
+              set(true);
+              const dup = await save<Course>(path + "/duplicate", {});
+              set(false);
+              go(dup);
+            }}
           >
             Duplicate
           </Button>
           <Button
             variant="secondary"
+            disabled={busy}
             onClick={async () => {
               try {
                 download(c.title + ".json", await api(path + "/export"));
               } catch (e) {
-                toast.error(String(e));
+                toast.error(e instanceof Error ? e.message : "Export failed.");
               }
             }}
           >
@@ -152,21 +165,35 @@ export function CourseForm() {
           </Button>
           <Button
             variant="secondary"
+            disabled={busy}
             onClick={async () => {
-              if (confirm("Reset all lesson progress in this course?")) {
-                if (await save(path + "/reset")) close();
-              }
+              await confirmDialog({
+                title: "Reset course progress?",
+                itemName: c.title,
+                description:
+                  "This clears completion status and resume positions for all lessons in this course. Your notes, bookmarks, and historical study sessions will be kept.",
+                confirmLabel: "Reset progress",
+                destructive: true,
+                onConfirm: async () => {
+                  const res = await save(path + "/reset");
+                  if (res) {
+                    toast.success("Course progress reset");
+                    close();
+                  }
+                },
+              });
             }}
           >
             Reset progress
           </Button>
           <Button
             variant="destructive"
+            disabled={busy}
             onClick={async () => {
-              if (await remove(path, c.title)) {
+              await confirmDeleteCourse(c, () => {
                 close();
                 nav("/courses");
-              }
+              });
             }}
           >
             Delete
@@ -179,27 +206,55 @@ export function CourseForm() {
 
 export function ModuleForm() {
   const { course: c, module: m } = useDialog((s) => s.ctx);
+  const [busy, setBusy] = useState(false);
   return (
-    <Modal title={m ? "Rename module" : "New module"} close={close}>
+    <Modal title={m ? "Edit module" : "New module"} close={close} lockClose={busy}>
       <form
         className="stack"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (
-            await save(
-              m ? "modules/" + m.id : "courses/" + c!.id + "/modules",
-              values(e.currentTarget),
-              m ? "PATCH" : "POST",
-            )
-          )
+          if (busy) return;
+          const d = values(e.currentTarget);
+          if (!d.title?.trim()) {
+            toast.error("Module title cannot be empty.");
+            return;
+          }
+          setBusy(true);
+          const endpoint = m
+            ? c
+              ? `courses/${c.id}/modules/${m.id}`
+              : "modules/" + m.id
+            : "courses/" + c!.id + "/modules";
+          const ok = await save(
+            endpoint,
+            {
+              title: d.title.trim(),
+              description: (d.description || "").trim().slice(0, 2000),
+            },
+            m ? "PATCH" : "POST",
+          );
+          setBusy(false);
+          if (ok) {
+            toast.success(m ? "Module updated" : "Module created");
             close();
+          }
         }}
       >
         <label>
           Module title
-          <input required name="title" defaultValue={m?.title} />
+          <input required name="title" defaultValue={m?.title} maxLength={200} />
         </label>
-        <Button>Save module</Button>
+        <label>
+          Description (optional)
+          <textarea
+            name="description"
+            rows={3}
+            defaultValue={m?.description || ""}
+            maxLength={2000}
+            placeholder="Outline what learners will cover in this module."
+          />
+        </label>
+        <Button disabled={busy}>{busy ? "Saving…" : "Save module"}</Button>
       </form>
     </Modal>
   );
@@ -207,7 +262,8 @@ export function ModuleForm() {
 
 export function LessonForm() {
   const { module: m, lesson: l, kind } = useDialog((s) => s.ctx),
-    [type, set] = useState(l?.kind || kind || "Text");
+    [type, set] = useState(l?.kind || kind || "Text"),
+    [busy, setBusy] = useState(false);
   const urlOptional = [
     "Text",
     "Coding exercise",
@@ -216,32 +272,33 @@ export function LessonForm() {
     "Project milestone",
   ].includes(type);
   return (
-    <Modal title={l ? "Lesson properties" : "New lesson"} close={close}>
+    <Modal title={l ? "Lesson properties" : "New lesson"} close={close} lockClose={busy}>
       <form
         className="stack"
         onSubmit={async (e) => {
           e.preventDefault();
+          if (busy) return;
           const d = values(e.currentTarget);
-          if (l?.original && d.title === l.original) d.title = "";
-          if (
-            await save(
-              l ? "lessons/" + l.id : "modules/" + m!.id + "/lessons",
-              {
-                ...d,
-                required: !!d.required,
-                creator:
-                  l?.original && l.creator === d.creator ? "" : d.creator,
-                duration:
-                  l?.original && Number(d.duration) === l.duration
-                    ? 0
-                    : Number(d.duration || 0),
-                start: Number(d.start || 0),
-                end: Number(d.end || 0),
-              },
-              l ? "PATCH" : "POST",
-            )
-          )
-            close();
+          if (!d.title?.trim()) {
+            toast.error("Lesson title cannot be empty.");
+            return;
+          }
+          setBusy(true);
+          const ok = await save(
+            l ? "lessons/" + l.id : "modules/" + m!.id + "/lessons",
+            {
+              ...d,
+              title: d.title.trim(),
+              required: !!d.required,
+              creator: d.creator || "",
+              duration: Math.max(0, Number(d.duration || 0)),
+              start: Math.max(0, Number(d.start || 0)),
+              end: Math.max(0, Number(d.end || 0)),
+            },
+            l ? "PATCH" : "POST",
+          );
+          setBusy(false);
+          if (ok) close();
         }}
       >
         <label>
@@ -329,7 +386,32 @@ export function LessonForm() {
           />
           Required for completion
         </label>
-        <Button>Save lesson</Button>
+        <div className="row wrap">
+          <Button className="grow" disabled={busy}>
+            {busy ? "Saving…" : "Save lesson"}
+          </Button>
+          {l && (
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={busy}
+              onClick={async () => {
+                if (
+                  await remove("lessons/" + l.id, l.title, {
+                    title: "Delete lesson?",
+                    description:
+                      "Removes this lesson, its progress, bookmark, and linked tasks. Independent notes and shared resources are preserved (lesson links are cleared).",
+                    confirmLabel: "Delete lesson",
+                  })
+                ) {
+                  close();
+                }
+              }}
+            >
+              Delete lesson
+            </Button>
+          )}
+        </div>
       </form>
     </Modal>
   );
