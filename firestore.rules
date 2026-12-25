@@ -218,9 +218,26 @@ service cloud.firestore {
              && data.timeZone is string && data.timeZone.size() >= 1 && data.timeZone.size() <= 64
              && (!('reminderMinutes' in data) || data.reminderMinutes == null
                  || (data.reminderMinutes is int && data.reminderMinutes >= 0 && data.reminderMinutes <= 1440))))
+        && (!('cancelled' in data) || data.cancelled is bool)
         && data.done is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidRoutine(data, userId) {
+      return data.ownerId == userId && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && data.kind is string && data.kind.size() >= 1 && data.kind.size() <= 32
+        && isOptString(data, 'courseId', 128)
+        && data.startDate is string && data.startDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && (data.endDate == null || (data.endDate is string && data.endDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && data.endDate >= data.startDate))
+        && data.weekdays is list && data.weekdays.size() >= 1 && data.weekdays.size() <= 7
+        && data.weekdays.hasOnly([0,1,2,3,4,5,6])
+        && data.startMinute is int && data.startMinute >= 0 && data.startMinute < 1440
+        && data.minutes is int && data.minutes > 0 && data.startMinute + data.minutes <= 1440
+        && data.timeZone is string && data.timeZone.size() >= 1 && data.timeZone.size() <= 64
+        && (data.reminderMinutes == null || (data.reminderMinutes is int && data.reminderMinutes >= 0 && data.reminderMinutes <= 1440))
+        && data.archived is bool && data.createdAt is timestamp && data.updatedAt is timestamp;
     }
 
     function isValidSession(data, userId) {
@@ -495,7 +512,7 @@ service cloud.firestore {
         allow create: if isValidId(userId) && isValidId(taskId) && isVerifiedOwner(userId)
           && isValidTask(incoming(), userId)
           && incoming().keys().hasAll(['ownerId', 'title', 'kind', 'minutes', 'done', 'createdAt', 'updatedAt'])
-          && incoming().keys().hasOnly(['ownerId', 'courseId', 'lessonId', 'title', 'kind', 'date', 'minutes', 'done', 'startMinute', 'timeZone', 'reminderMinutes', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'courseId', 'lessonId', 'title', 'kind', 'date', 'minutes', 'done', 'startMinute', 'timeZone', 'reminderMinutes', 'cancelled', 'createdAt', 'updatedAt'])
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
         allow update: if isValidId(userId) && isValidId(taskId) && isVerifiedOwner(userId)
@@ -503,8 +520,24 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['courseId', 'lessonId', 'title', 'kind', 'date', 'minutes', 'done', 'startMinute', 'timeZone', 'reminderMinutes', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['courseId', 'lessonId', 'title', 'kind', 'date', 'minutes', 'done', 'startMinute', 'timeZone', 'reminderMinutes', 'cancelled', 'updatedAt']);
         allow delete: if isValidId(userId) && isValidId(taskId) && isVerifiedOwner(userId);
+      }
+
+      // User-owned recurrence templates; dated task documents use stable IDs.
+      match /routines/{routineId} {
+        allow get: if isValidId(userId) && isValidId(routineId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(routineId) && isVerifiedOwner(userId)
+          && incoming().keys().hasAll(['ownerId','title','kind','courseId','startDate','endDate','weekdays','startMinute','minutes','timeZone','reminderMinutes','archived','createdAt','updatedAt'])
+          && incoming().keys().hasOnly(['ownerId','title','kind','courseId','startDate','endDate','weekdays','startMinute','minutes','timeZone','reminderMinutes','archived','createdAt','updatedAt'])
+          && isValidRoutine(incoming(), userId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(routineId) && isVerifiedOwner(userId)
+          && isValidRoutine(incoming(), userId) && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title','kind','courseId','startDate','endDate','weekdays','startMinute','minutes','timeZone','reminderMinutes','archived','updatedAt']);
+        allow delete: if false; // archive; account cleanup is server-only
       }
 
       // Study sessions

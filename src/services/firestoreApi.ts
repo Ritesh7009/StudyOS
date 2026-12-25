@@ -20,7 +20,7 @@ import {
   type QuerySnapshot,
 } from "firebase/firestore";
 import { validateMcqOptions } from "../lib/validation";
-import { overlaps, timingPatch, validateTiming, type Timing } from "../lib/studySchedule";
+import { isRoutineOccurrence, overlaps, previewRoutine, timingPatch, validateRoutine, validateTiming, type StudyRoutine, type Timing } from "../lib/studySchedule";
 import { db } from "../lib/database";
 import { auth, handleFirestoreError, OperationType } from "../lib/firebase";
 
@@ -393,7 +393,7 @@ export async function deleteCourseCascade(
 }> {
   const userId = uid();
   onProgress?.("Inspecting course dependencies…", 8);
-  const [mods, lessons, paths, tasks, resources, notes, bookmarks, progressList] =
+  const [mods, lessons, paths, tasks, resources, notes, bookmarks, progressList, routines] =
     await Promise.all([
       listAllSubCol(userId, "courses", courseId, "modules"),
       listAllSubCol(userId, "courses", courseId, "lessons"),
@@ -403,6 +403,7 @@ export async function deleteCourseCascade(
       listAllCol(userId, "notes"),
       listAllCol(userId, "bookmarks"),
       listAllCol(userId, "progress"),
+      listAllCol(userId, "routines"),
     ]);
 
   const removedLessonIds = new Set(lessons.map((l) => String(l.id)));
@@ -410,6 +411,9 @@ export async function deleteCourseCascade(
   // Step 1: Clean up references in paths, tasks, resources, notes, bookmarks, progress BEFORE deleting course doc
   const refOps: BatchOp[] = [];
   let cleanedPaths = 0;
+  for (const routine of routines.filter(r => r.courseId === courseId)) {
+    refOps.push({ type:"update", ref:userDoc(userId,"routines",String(routine.id)), data:{ courseId:null, archived:true, updatedAt:serverTimestamp() } });
+  }
   for (const p of paths) {
     const coursesArr = Array.isArray(p.courses) ? p.courses.map(String) : [];
     const entriesArr = Array.isArray(p.entries)
@@ -866,7 +870,8 @@ export async function firestoreRequest<T = unknown>(rawPath: string, method = "G
       const id = (body as {practice_id?: string})?.practice_id;
       snapshots.delete(auth.currentUser?.uid + "/attempts/" + id);
     }
-    if (["notes","resources","bookmarks","tasks","sessions","practice","preferences","decks","cards","paths"].includes(collection)) {
+    if (domain === "routines") snapshots.delete(auth.currentUser?.uid + "/tasks");
+    if (["notes","resources","bookmarks","tasks","sessions","practice","preferences","decks","cards","paths","routines"].includes(collection)) {
       snapshots.delete(auth.currentUser?.uid + "/" + collection);
       if (domain === "cards") snapshots.delete(auth.currentUser?.uid + "/card_reviews");
     } else if (rawPath.endsWith("/progress")) snapshots.delete(auth.currentUser?.uid + "/progress");
@@ -934,7 +939,7 @@ async function request<T>(
       throw new Error("Session management is unavailable.");
     }
     if (seg[2] === "export" && method === "GET") {
-      const [rawCourses, progress, paths, notes, bookmarks, resources, tasks, sessions, decks, cards, card_reviews, practice] =
+      const [rawCourses, progress, paths, notes, bookmarks, resources, tasks, sessions, decks, cards, card_reviews, practice, routines] =
         await Promise.all([
           listAllCol(userId, "courses"),
           listAllCol(userId, "progress"),
@@ -948,6 +953,7 @@ async function request<T>(
           listAllCol(userId, "cards"),
           listAllCol(userId, "card_reviews"),
           listAllCol(userId, "practice"),
+          listAllCol(userId, "routines"),
         ]);
       const courses = await Promise.all(
         rawCourses.map(async (c) => {
@@ -975,7 +981,7 @@ async function request<T>(
       const withAttempts = await Promise.all(practice.map(async p => ({
         ...p, attempts: await listAllSubCol(userId, "practice", String(p.id), "attempts"),
       })));
-      return { version: 2, profile, preferences, exported_at: nowIso, courses, progress, paths, notes, bookmarks, resources, tasks, sessions, decks, cards, card_reviews, practice: withAttempts } as T;
+      return { version: 2, profile, preferences, exported_at: nowIso, courses, progress, paths, notes, bookmarks, resources, tasks, routines, sessions, decks, cards, card_reviews, practice: withAttempts } as T;
     }
     if (method === "PATCH") {
       const ref = doc(db, "users", userId);
@@ -1916,7 +1922,7 @@ async function request<T>(
     const ensureNoOverlap = async (next: Timing, skip?: string) => {
       if (next.startMinute == null) return;
       const tasks = await listAllCol(userId, "tasks");
-      const conflict = tasks.find(t => t.id !== skip && overlaps(next, timingFrom(t)));
+      const conflict = tasks.find(t => !t.cancelled && t.id !== skip && overlaps(next, timingFrom(t)));
       if (conflict) throw new Error("This study session overlaps " + String(conflict.title) + ". Choose a different time.");
     };
     const resolveCourse = async (lessonId: string | null, courseId: unknown) => {
@@ -1931,7 +1937,7 @@ async function request<T>(
       if (!course.exists()) throw new Error("The selected course no longer exists.");
       return id;
     };
-    if (seg.length === 1 && method === "GET") return (await view(userId, "tasks")).map(t => ({...t, generated:generatedTask(String(t.id))})) as T;
+    if (seg.length === 1 && method === "GET") return (await view(userId, "tasks")).filter(t => !t.cancelled).map(t => ({...t, generated:generatedTask(String(t.id))})) as T;
     if (seg.length === 1 && method === "POST") {
       const id = makeId();
       const lessonId = data.lesson_id ? String(data.lesson_id) : null;
@@ -1976,8 +1982,78 @@ async function request<T>(
       return { ok: true } as T;
     }
     if (seg.length === 2 && method === "DELETE") {
-      await deleteDoc(userDoc(userId, "tasks", seg[1]));
+      const ref = userDoc(userId, "tasks", seg[1]);
+      if (isRoutineOccurrence(seg[1])) await updateDoc(ref, {cancelled:true, updatedAt:serverTimestamp()});
+      else await deleteDoc(ref);
       return { ok: true } as T;
+    }
+  }
+
+  // Routine templates and bounded, idempotent dated occurrences.
+  if (seg[0] === "routines") {
+    if (seg.length === 1 && method === "GET") return await view(userId, "routines") as T;
+    if ((seg[1] === "preview" || seg[1] === "apply") && method === "POST") {
+      const raw = data.routine as Record<string, unknown>;
+      if (!raw || typeof raw !== "object") throw new Error("Missing routine.");
+      const r = validateRoutine({
+        id: String(raw.id || ""), title: nonEmptyStr(raw.title, 240, "Routine title", false),
+        kind: nonEmptyStr(raw.kind, 32, "Study"), courseId: raw.courseId ? String(raw.courseId) : null,
+        startDate: String(raw.startDate || ""), endDate: raw.endDate ? String(raw.endDate) : null,
+        weekdays: Array.isArray(raw.weekdays) ? raw.weekdays.map(Number) : [],
+        startMinute: Number(raw.startMinute), minutes:Number(raw.minutes),
+        timeZone:String(raw.timeZone || ""), reminderMinutes:raw.reminderMinutes == null ? null : Number(raw.reminderMinutes),
+        archived: false,
+      });
+      if (r.courseId) {
+        const course = await getDoc(userDoc(userId,"courses",r.courseId));
+        if (!course.exists() || course.get("archived")) throw new Error("Choose an active course.");
+      }
+      const from = String(data.from || todayStr());
+      const templateRef = userDoc(userId,"routines",r.id);
+      const current = await getDoc(templateRef);
+      if (current.exists() && current.get("archived")) throw new Error("This routine is archived.");
+      const existing = await listAllCol(userId,"tasks");
+      const known = existing.map(t => ({
+        id:String(t.id), title:String(t.title), kind:String(t.kind),
+        date:typeof t.date === "string" ? t.date : null, minutes:Number(t.minutes),
+        startMinute:t.startMinute == null ? null : Number(t.startMinute),
+        timeZone:typeof t.timeZone === "string" ? t.timeZone : null,
+        cancelled:Boolean(t.cancelled),
+      }));
+      const preview = previewRoutine(r,from,known);
+      if (seg[1] === "preview") return preview as T;
+      // Require the user-reviewed candidate IDs; a changed plan must be previewed again.
+      const approved = Array.isArray(data.approved) ? data.approved.map(String).sort() : [];
+      const actual = preview.items.map(t=>t.id).sort();
+      if (JSON.stringify(approved) !== JSON.stringify(actual)) throw new Error("The schedule has changed. Preview again before saving.");
+      if (preview.conflicts.length) throw new Error("Resolve overlapping or invalid slots before saving.");
+      const {id: routineId, ...fields} = r;
+      const refs = preview.items.map(t=>userDoc(userId,"tasks",t.id));
+      const count = await runTransaction(db, async tx => {
+        const template = await tx.get(templateRef);
+        const snapshots = await Promise.all(refs.map(ref=>tx.get(ref)));
+        if (template.exists() && (template.get("archived") || !current.exists() ||
+            iso(template.get("updatedAt")) !== iso(current.get("updatedAt"))))
+          throw new Error("This routine changed in another window. Preview again.");
+        if (!template.exists() && current.exists()) throw new Error("Routine removed. Preview again.");
+        const payload = {ownerId:userId,...fields,updatedAt:serverTimestamp()};
+        if (template.exists()) tx.update(templateRef,payload);
+        else tx.set(templateRef,{...payload,createdAt:serverTimestamp()});
+        let created = 0;
+        preview.items.forEach((item,i)=>{
+          if (snapshots[i].exists()) return;
+          tx.set(refs[i],{ownerId:userId,courseId:item.courseId,lessonId:null,title:item.title,kind:item.kind,
+            date:item.date,minutes:item.minutes,startMinute:item.startMinute,timeZone:item.timeZone,reminderMinutes:item.reminderMinutes,
+            done:false,cancelled:false,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+          created++;
+        });
+        return created;
+      });
+      return {id:routineId,count,existing:preview.existing} as T;
+    }
+    if (seg.length === 2 && method === "PATCH" && data.archived === true) {
+      await updateDoc(userDoc(userId,"routines",seg[1]),{archived:true,updatedAt:serverTimestamp()});
+      return {ok:true} as T;
     }
   }
 
@@ -2017,7 +2093,7 @@ async function request<T>(
         listAllCol(userId, "cards"),
       ]);
       const doneSet = new Set(progressList.filter((p: Record<string, unknown>) => p.completed).map((p: Record<string, unknown>) => String(p.id)));
-      const openScheduled = new Set(tasks.filter((t: Record<string, unknown>) => !t.done && t.lessonId).map((t: Record<string, unknown>) => String(t.lessonId)));
+      const openScheduled = new Set(tasks.filter((t: Record<string, unknown>) => !t.cancelled && !t.done && t.lessonId).map((t: Record<string, unknown>) => String(t.lessonId)));
       const dueCount = cards.filter((c: Record<string, unknown>) => !c.suspended && String(c.due_date) <= todayStr()).length;
 
       const candidates: { lesson_id: string; course_id: string; title: string; minutes: number; reason: string }[] = [];
@@ -2130,7 +2206,7 @@ async function request<T>(
     if (seg[1] === "recover" && method === "POST") {
       const targetStart = String(data.start || todayStr());
       const tasks = await listAllCol(userId, "tasks");
-      const overdue = tasks.filter((t: Record<string, unknown>) => !t.done && t.date && t.startMinute == null && String(t.date) < targetStart);
+      const overdue = tasks.filter((t: Record<string, unknown>) => !t.cancelled && !t.done && t.date && t.startMinute == null && String(t.date) < targetStart);
       const ops: BatchOp[] = overdue.map((t: Record<string, unknown>, i: number) => ({
         type: "update" as const,
         ref: userDoc(userId, "tasks", String(t.id)),

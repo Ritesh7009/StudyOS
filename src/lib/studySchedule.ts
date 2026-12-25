@@ -142,3 +142,61 @@ export function buildStudyCalendar(tasks: CalendarTask[], now = Date.now()): str
     folded.push(part); return folded.join("\r\n");
   }).join("\r\n") + "\r\n";
 }
+
+export type StudyRoutine = {
+  id: string;
+  title: string;
+  kind: string;
+  courseId: string | null;
+  startDate: string;
+  endDate: string | null;
+  weekdays: number[];
+  startMinute: number;
+  minutes: number;
+  timeZone: string;
+  reminderMinutes: number | null;
+  archived: boolean;
+};
+export type RoutineBlock = CalendarTask & { courseId: string | null; routineId: string };
+export type RoutinePreview = { items: RoutineBlock[]; existing: number; conflicts: { date: string; title: string }[] };
+export function isRoutineOccurrence(id: string) { return /^routine-[a-zA-Z0-9_-]{1,80}-\d{4}-\d{2}-\d{2}$/.test(id); }
+
+export function validateRoutine(r: StudyRoutine): StudyRoutine {
+  if (!/^[a-zA-Z0-9_-]{1,80}$/.test(r.id)) throw new Error("Invalid routine ID.");
+  const title = r.title.trim();
+  if (!title || title.length > 240) throw new Error("Enter a routine title.");
+  const startDate = parseDate(r.startDate), endDate = r.endDate ? parseDate(r.endDate) : null;
+  if (endDate && endDate < startDate) throw new Error("End date must not precede the start date.");
+  const weekdays = [...new Set(r.weekdays)].sort();
+  if (!weekdays.length || weekdays.some(d => !Number.isInteger(d) || d < 0 || d > 6)) throw new Error("Choose at least one weekday.");
+  validateTiming({ date: startDate, startMinute: r.startMinute, minutes: r.minutes, timeZone: r.timeZone, reminderMinutes: r.reminderMinutes });
+  return { ...r, title, startDate, endDate, weekdays };
+}
+/** Materialize at most 14 local civil days. Existing stable keys, including canceled
+ * or manually moved appointments, are never overwritten or regenerated. */
+export function previewRoutine(
+  draft: StudyRoutine,
+  from: string,
+  existing: (CalendarTask & { cancelled?: boolean })[],
+  horizon = 14,
+): RoutinePreview {
+  const r = validateRoutine(draft);
+  const output: RoutinePreview = { items: [], existing: 0, conflicts: [] };
+  if (r.archived) return output;
+  if (!Number.isInteger(horizon) || horizon < 1 || horizon > 14) throw new Error("Choose a preview of 1–14 days.");
+  const keys = new Set(existing.map(t => t.id));
+  for (let day = parseDate(from), i = 0; i < horizon; i++, day = nextDate(day)) {
+    if (day < r.startDate || (r.endDate && day > r.endDate) || !r.weekdays.includes(new Date(day + "T12:00:00Z").getUTCDay())) continue;
+    const id = "routine-" + r.id + "-" + day;
+    if (keys.has(id)) { output.existing++; continue; }
+    const block: RoutineBlock = { id, title:r.title, kind:r.kind, courseId:r.courseId, routineId:r.id,
+      date:day, startMinute:r.startMinute, minutes:r.minutes, timeZone:r.timeZone, reminderMinutes:r.reminderMinutes };
+    try {
+      validateTiming(block);
+      const conflict = existing.find(t => !t.cancelled && overlaps(block, t));
+      if (conflict) { output.conflicts.push({ date:day, title:conflict.title }); continue; }
+      output.items.push(block);
+    } catch (e) { output.conflicts.push({ date:day, title:(e as Error).message }); }
+  }
+  return output;
+}

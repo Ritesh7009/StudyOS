@@ -307,7 +307,7 @@ export async function save<T = unknown>(
       const domain = path.split("/")[0];
       const affected: Record<string,string[]> = {
         cards:["cards","analytics","search"], decks:["decks","cards","analytics"],
-        notes:["notes","analytics","search"], tasks:["tasks","analytics"], planner:["tasks","analytics"],
+        notes:["notes","analytics","search"], tasks:["tasks","analytics"], planner:["tasks","analytics"], routines:["routines","tasks","analytics"],
         attempts:["practice","attempts","analytics"], practice:["practice","attempts","search","analytics"],
         sessions:["sessions","analytics"], resources:["resources","analytics","search"], bookmarks:["bookmarks","analytics"],
       };

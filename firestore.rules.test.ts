@@ -255,3 +255,19 @@ test("timed tasks preserve owner isolation and reject invalid appointment bounds
     createdAt: stamp, updatedAt: stamp
   }));
 });
+
+test("routine templates are private, bounded and archivable", async () => {
+  const student = uid + "routine";
+  const ownDb = env.authenticatedContext(student, {email_verified:true}).firestore();
+  const foreign = env.authenticatedContext("other", {email_verified:true}).firestore();
+  const path = "users/" + student + "/routines/dsa";
+  const routine = {ownerId:student,title:"DSA",kind:"Study",courseId:null,startDate:"2027-01-04",endDate:null,
+    weekdays:[1,2,3,4,5],startMinute:540,minutes:120,timeZone:"Asia/Kolkata",reminderMinutes:10,
+    archived:false,createdAt:stamp,updatedAt:stamp};
+  await assertSucceeds(setDoc(doc(ownDb,path),routine));
+  await assertFails(getDoc(doc(foreign,path)));
+  for (const patch of [{weekdays:[]},{weekdays:[7]},{minutes:1500},{ownerId:"other"},{startMinute:1440}])
+    await assertFails(updateDoc(doc(ownDb,path),{...patch,updatedAt:stamp}));
+  await assertSucceeds(updateDoc(doc(ownDb,path),{archived:true,updatedAt:stamp}));
+  await assertFails(deleteDoc(doc(ownDb,path)));
+});

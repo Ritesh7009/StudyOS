@@ -35,3 +35,23 @@ test("calendar preserves legacy all-day tasks, escapes text and ends with CRLF",
   assert.ok(ics.includes("SUMMARY:Read\\, notes\\nNext"));
   assert.ok(ics.endsWith("\r\n"));
 });
+
+import { previewRoutine, type StudyRoutine } from "../src/lib/studySchedule.ts";
+test("weekly routines create exact dates, respect weekday and prior occurrence exceptions", () => {
+  const routine: StudyRoutine = { id:"dsa", title:"DSA", kind:"Study", courseId:null, startDate:"2027-01-04", endDate:null, weekdays:[1,2,3,4,5],
+    startMinute:540, minutes:120, timeZone:"Asia/Kolkata", reminderMinutes:10, archived:false };
+  const first = previewRoutine(routine,"2027-01-04",[]);
+  assert.equal(first.items.length,10);
+  const repeated = previewRoutine(routine,"2027-01-04",[...first.items.map((t,i)=>i===0?{...t,cancelled:true}:i===1?{...t,date:"2027-01-15"}:t)]);
+  assert.equal(repeated.items.length,0);
+  assert.equal(repeated.existing,10);
+  const python = previewRoutine({...routine,id:"python",title:"Python",startMinute:690,minutes:60},"2027-01-04",first.items);
+  const fastapi = previewRoutine({...routine,id:"fastapi",title:"FastAPI",startMinute:780,minutes:120},"2027-01-04",[...first.items,...python.items]);
+  assert.equal(python.items.length,10);
+  assert.equal(fastapi.items.length,10);
+  assert.equal([...first.items,...python.items,...fastapi.items].filter(t=>t.date==="2027-01-04").reduce((n,t)=>n+t.minutes,0),300);
+  const clash = previewRoutine({...routine,id:"clash",startMinute:600},"2027-01-04",first.items);
+  assert.equal(clash.conflicts.length,10);
+  assert.equal(clash.items.length,0);
+  assert.throws(()=>previewRoutine(routine,"2027-01-04",[],15));
+});

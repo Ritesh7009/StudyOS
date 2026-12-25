@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Routines from "./Routines";
 import { Link } from "react-router-dom";
 import {
   Pencil,
@@ -405,6 +406,7 @@ export default function Planner() {
   const [tab, view] = useState<PlannerTab>("Today"),
     [edit, set] = useState<Task | null>(),
     [generate, plan] = useState(false),
+    [routineModal, setRoutineModal] = useState(false),
     [offset, shift] = useState(0),
     [dragId, setDragId] = useState<string | null>(null),
     [dragDay, setDragDay] = useState<string | null>(null);
@@ -498,6 +500,7 @@ export default function Planner() {
           <Download />
           Export .ics
         </Button>
+        <Button variant="secondary" onClick={() => setRoutineModal(true)}>Study routines</Button>
         <Button variant="secondary" onClick={() => plan(true)}>
           Generate study plan
         </Button>
@@ -657,6 +660,7 @@ export default function Planner() {
 
       {data ? <Tasks items={items} edit={set} /> : <ListPageSkeleton kind="planner" section error={error} />}
       {generate && <Generate close={() => plan(false)} />}
+      {routineModal && <Routines close={() => setRoutineModal(false)} />}
 
       {edit !== undefined && (
         <Modal

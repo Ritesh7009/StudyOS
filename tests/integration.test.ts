@@ -325,3 +325,31 @@ test("cancellation after 400 lessons preserves committed documents and retries o
   assert.equal((await course.collection("modules").get()).size, 1);
   assert.equal((await course.collection("lessons").get()).size, 401);
 });
+
+test("three recurring study subjects persist 300 minutes per weekday without duplicate or canceled occurrences", async () => {
+  await login();
+  const common = {kind:"Study",courseId:null,startDate:"2027-01-04",endDate:null,weekdays:[1,2,3,4,5],timeZone:"Asia/Kolkata",reminderMinutes:10,archived:false};
+  const routines = [
+    {...common,id:"dsa",title:"DSA",startMinute:540,minutes:120},
+    {...common,id:"python",title:"Python",startMinute:690,minutes:60},
+    {...common,id:"fastapi",title:"FastAPI",startMinute:780,minutes:120},
+  ];
+  async function generate(routine:object) {
+    const from="2027-01-04";
+    const preview=await create("routines/preview",{routine,from});
+    return create("routines/apply",{routine,from,approved:preview.items.map((item:{id:string})=>item.id)});
+  }
+  for (const routine of routines) assert.equal((await generate(routine)).count,10);
+  const tasks=await api("tasks");
+  assert.equal(tasks.length,30);
+  assert.equal(tasks.filter((t:{date:string})=>t.date==="2027-01-04").reduce((n:number,t:{minutes:number})=>n+t.minutes,0),300);
+  await del("tasks/routine-dsa-2027-01-04");
+  assert.equal((await api("tasks")).length,29);
+  assert.equal((await generate(routines[0])).count,0);
+  assert.equal((await api("tasks")).length,29);
+  const backup=await api("users/me/export");
+  assert.equal(backup.routines.length,3);
+  assert.ok(backup.tasks.some((t:{id:string;cancelled:boolean})=>t.id==="routine-dsa-2027-01-04"&&t.cancelled));
+  await patch("routines/dsa",{archived:true});
+  await assert.rejects(generate(routines[0]),/archived/);
+});
