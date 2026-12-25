@@ -200,3 +200,29 @@ export function previewRoutine(
   }
   return output;
 }
+
+export type ReminderTask = Timing & {id:string; title:string; done:boolean; cancelled?:boolean};
+
+/** Scheduled blocks with real timestamps, independent of device timezone. */
+export function activeSchedule<T extends ReminderTask>(tasks:T[], now=Date.now(), horizon=24*60*60000) {
+  return tasks.flatMap(task=>{
+    if (task.done || task.cancelled || !task.date || task.startMinute == null || !task.timeZone) return [];
+    const civil = Date.parse(task.date+"T00:00:00Z");
+    if (!Number.isFinite(civil) || civil < now-3*86400000 || civil>now+horizon+2*86400000) return [];
+    try {
+      const start = instant(task.date,task.startMinute,task.timeZone);
+      const end = start+task.minutes*60000;
+      if (end<=now || start>now+horizon) return [];
+      return [{task,start,end}];
+    } catch {return [];}
+  }).sort((a,b)=>a.start-b.start || a.task.id.localeCompare(b.task.id));
+}
+
+/** A reminder is eligible after its requested lead time through the session end. */
+export function dueReminders<T extends ReminderTask>(tasks:T[],now=Date.now()) {
+  return activeSchedule(tasks,now,24*60*60000).flatMap(entry=>{
+    const lead=entry.task.reminderMinutes;
+    if (lead==null || !Number.isInteger(lead) || lead<0 || lead>1440 || now<entry.start-lead*60000) return [];
+    return [{...entry,key:entry.task.id+":"+entry.start+":"+lead}];
+  });
+}

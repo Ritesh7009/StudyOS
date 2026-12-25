@@ -1,3 +1,4 @@
+import StudyReminders from "./StudyReminders";
 import { useRef, useState, type ReactNode, useEffect } from "react";
 import { NavLink, Link, useLocation } from "react-router-dom";
 import {
@@ -331,6 +332,7 @@ export default function Shell({
               </Link>
             </Button>
           )}
+          <StudyReminders key={user.id} uid={user.id} />
           <Button onClick={() => command("create")}>
             <Plus />
             Create

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildStudyCalendar, compareTasks, instant, overlaps, parseClock, timeLabel, timingPatch, validateTiming } from "../src/lib/studySchedule.ts";
+import { buildStudyCalendar, compareTasks, instant, overlaps, parseClock, timeLabel, timingPatch, validateTiming , dueReminders, activeSchedule } from "../src/lib/studySchedule.ts";
 
 test("three timed blocks in Asia/Kolkata preserve 300 minutes and exact UTC times", () => {
   const tasks = [["DSA", "09:00", 120], ["Python", "11:30", 60], ["FastAPI", "13:00", 120]].map(([title, time, minutes], i) => ({
@@ -54,4 +54,15 @@ test("weekly routines create exact dates, respect weekday and prior occurrence e
   assert.equal(clash.conflicts.length,10);
   assert.equal(clash.items.length,0);
   assert.throws(()=>previewRoutine(routine,"2027-01-04",[],15));
+});
+
+test("reminders honor timezone, lead time, completed and canceled blocks",()=>{
+  const task={id:"python",title:"Python",date:"2027-01-04",startMinute:690,minutes:60,timeZone:"Asia/Kolkata",reminderMinutes:10,done:false};
+  const start=Date.parse("2027-01-04T06:00:00Z");
+  assert.equal(dueReminders([task],start-600001).length,0);
+  assert.equal(dueReminders([task],start-600000)[0].key,"python:"+start+":10");
+  assert.equal(dueReminders([{...task,done:true},{...task,cancelled:true},{...task,reminderMinutes:null}],start).length,0);
+  assert.equal(dueReminders([task],start+3600000).length,0);
+  assert.equal(activeSchedule([task],start+1).length,1);
+  assert.equal(activeSchedule([{...task,timeZone:"Invalid/Zone"}],start).length,0);
 });

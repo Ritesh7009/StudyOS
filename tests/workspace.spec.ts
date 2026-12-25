@@ -768,3 +768,27 @@ test("phone coding drafts survive reload and reset only after confirmation", asy
     .poll(async () => (await items.get()).docs[0].data().draft_code)
     .toBe("a = 1");
 });
+
+test("routine editor previews and persists a weekday schedule, and reminder panel opens",async ({page})=>{
+  const {uid}=await login(page);
+  await page.goto("/planner");
+  await button(page,"Study routines").click();
+  await button(page,"New routine").click();
+  const form=dialog(page);
+  await form.getByLabel("Routine title").fill("DSA weekday block");
+  await form.getByLabel("Starts on",{exact:true}).fill("2030-01-07");
+  await form.getByLabel("Preview from").fill("2030-01-07");
+  await form.getByLabel("Start time").fill("09:00");
+  await form.getByLabel("Study minutes").fill("120");
+  await form.getByLabel("Timezone").fill("Asia/Kolkata");
+  await button(page,"Preview next 14 days").click();
+  await expect(form.getByText("10 new appointment(s) · 0 already planned")).toBeVisible();
+  await button(page,"Save routine and schedule").click();
+  await expect(form.getByText("DSA weekday block",{exact:true})).toBeVisible();
+  const root=store.doc("users/"+uid);
+  await expect.poll(async()=> (await root.collection("tasks").get()).size).toBe(10);
+  await button(page,"Close").click();
+  await button(page,"Study reminders").click();
+  await expect(dialog(page).getByRole("heading",{name:"Next 24 hours"})).toBeVisible();
+  await expect(dialog(page).getByText("No timed study blocks in the next 24 hours.")).toBeVisible();
+});

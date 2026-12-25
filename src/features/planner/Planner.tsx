@@ -88,9 +88,9 @@ export function Tasks({
             <TaskCompletion task={t} />
             <div className="grow min-w-0">
               <div className={"truncate text-sm " + (t.done ? "line-through" : "")}>
-                {t.lesson_id && t.course_id ? (
+                {t.course_id ? (
                   <Link
-                    to={"/courses/" + t.course_id + "/learn/" + t.lesson_id}
+                    to={"/courses/" + t.course_id + (t.lesson_id ? "/learn/" + t.lesson_id : "/learn/current")}
                   >
                     {t.title}
                   </Link>
