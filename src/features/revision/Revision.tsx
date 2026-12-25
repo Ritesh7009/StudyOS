@@ -49,20 +49,26 @@ export default function Revision() {
 
   const decks = useData<Deck[]>("decks");
   const rawCards = useData<Flashcard[]>("cards");
-  const reviews = useData<CardReview[]>("cards/reviews?limit=100");
-  const courses = useData<Summary[]>("courses?limit=200&sort=name");
+  const [visible, setVisible] = useState(50);
+  const reviews = useData<CardReview[]>("cards/reviews", tab === "history");
+  useEffect(() => { setVisible(50); }, [tab, deckFilter, search]);
+  useEffect(() => {
+    if (decks.data && deckFilter && !decks.data.some(d => d.id === deckFilter)) setDeckFilter("");
+  }, [decks.data, deckFilter]);
+  const history = reviews.data?.filter(r => !deckFilter || r.deck_id === deckFilter);
+  const courses = useData<Summary[]>("courses?sort=name");
 
   const todayStr = new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
     .toISOString()
     .slice(0, 10);
-  const q = search.trim().toLowerCase();
+  const q = tab === "cards" || tab === "decks" ? search.trim().toLowerCase() : "";
   const allUnfilteredDue = rawCards.data?.filter(
     (c) => !c.suspended && c.due_date <= todayStr,
-  );
+  ).sort((a,b) => a.due_date.localeCompare(b.due_date));
   const allCards = {
     data: rawCards.data?.filter((c) => {
       if (deckFilter && c.deck_id !== deckFilter) return false;
-      if (q && !`${c.front} ${c.back} ${c.kind}`.toLowerCase().includes(q))
+      if (tab === "cards" && q && !`${c.front} ${c.back} ${c.kind}`.toLowerCase().includes(q))
         return false;
       return true;
     }),
@@ -76,10 +82,19 @@ export default function Revision() {
   };
   const overdueCount = due.data?.filter((c) => c.due_date < todayStr).length || 0;
   const filteredDecks = decks.data?.filter(
-    (d) => !q || `${d.title} ${d.description || ""} ${d.tags || ""}`.toLowerCase().includes(q),
+    (d) => (!deckFilter || d.id === deckFilter) && (!q || `${d.title} ${d.description || ""} ${d.tags || ""}`.toLowerCase().includes(q)),
   );
 
+  const countByDeck = new Map<string, {total:number;due:number}>();
+  for (const c of rawCards.data || []) {
+    const n = countByDeck.get(c.deck_id) || {total:0,due:0};
+    n.total++;
+    if (!c.suspended && c.due_date <= todayStr) n.due++;
+    countByDeck.set(c.deck_id, n);
+  }
   const current = due.data?.[0];
+  const size = (tab === "cards" ? allCards.data : tab === "decks" ? filteredDecks : tab === "history" ? history : [])?.length || 0;
+  useEffect(() => {setRevealed(false); setReviewedCount(0);}, [deckFilter]);
 
   async function rate(rating: "again" | "hard" | "good" | "easy") {
     if (!current || busy) return;
@@ -102,7 +117,7 @@ export default function Revision() {
     if (tab !== "queue" || !current || deckEdit !== undefined || cardEdit !== undefined)
       return;
     function onKey(e: KeyboardEvent) {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || document.querySelector('[role="dialog"], [role="menu"]')) return;
       const el = e.target as HTMLElement | null;
       const tag = el?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el?.isContentEditable)
@@ -121,6 +136,7 @@ export default function Revision() {
     return () => window.removeEventListener("keydown", onKey);
   }, [tab, current, revealed, busy, deckEdit, cardEdit]);
 
+  if (!decks.data || !rawCards.data) return <Loading error={decks.error || rawCards.error} />;
   return (
     <>
       <div className="row wrap">
@@ -171,7 +187,7 @@ export default function Revision() {
             <button
               key={id}
               aria-pressed={tab === id}
-              onClick={() => setTab(id)}
+              onClick={() => {setTab(id); setSearch("");}}
             >
               {label}
             </button>
@@ -329,9 +345,7 @@ export default function Revision() {
 
       {tab === "decks" && (
         <>
-          {!decks.data ? (
-            <Loading error={decks.error} />
-          ) : !filteredDecks?.length ? (
+          {!filteredDecks?.length ? (
             <p>
               {decks.data.length
                 ? "No decks match your search."
@@ -339,11 +353,8 @@ export default function Revision() {
             </p>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filteredDecks.map((d) => {
-                const count =
-                  rawCards.data?.filter((c) => c.deck_id === d.id).length || 0;
-                const dueCount =
-                  allUnfilteredDue?.filter((c) => c.deck_id === d.id).length || 0;
+              {filteredDecks.slice(0,visible).map((d) => {
+                const {total: count, due: dueCount} = countByDeck.get(d.id) || {total:0,due:0};
                 return (
                   <div className="card stack" key={d.id}>
                     <div className="row">
@@ -412,7 +423,7 @@ export default function Revision() {
             <p>No flashcards in this view.</p>
           ) : (
             <div>
-              {allCards.data.map((c) => (
+              {allCards.data.slice(0,visible).map((c) => (
                 <div className="line row wrap" key={c.id}>
                   <div className="grow min-w-0">
                     <div className="text-sm font-medium truncate">
@@ -449,7 +460,7 @@ export default function Revision() {
                         ...(decks.data && decks.data.length > 1
                           ? decks.data
                               .filter((dk) => dk.id !== c.deck_id)
-                              .slice(0, 5)
+
                               .map((dk, di) => ({
                                 label: "Move to " + dk.title,
                                 icon: <Layers />,
@@ -493,13 +504,13 @@ export default function Revision() {
 
       {tab === "history" && (
         <>
-          {!reviews.data ? (
+          {!history ? (
             <Loading error={reviews.error} />
-          ) : !reviews.data.length ? (
+          ) : !history.length ? (
             <p>No card reviews recorded yet.</p>
           ) : (
             <div>
-              {reviews.data.map((r) => (
+              {history.slice(0,visible).map((r) => (
                 <div className="line row wrap" key={r.id}>
                   <span className="grow text-sm">
                     Rating: <strong className="capitalize">{r.rating}</strong>
@@ -516,6 +527,7 @@ export default function Revision() {
         </>
       )}
 
+      {visible < size && <Button variant="secondary" onClick={() => setVisible(n => n + 50)}>Show more ({visible} of {size})</Button>}
       {deckEdit !== undefined && (
         <Modal
           title={deckEdit ? "Edit deck" : "New deck"}

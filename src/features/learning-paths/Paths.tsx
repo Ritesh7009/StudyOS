@@ -45,7 +45,7 @@ export function PathForm({ path, close }: { path?: Path; close: () => void }) {
     path?.milestones_list || [],
   );
   const [newMilestone, setNewMilestone] = useState("");
-  const list = useData<Summary[]>("courses?limit=200&sort=name");
+  const list = useData<Summary[]>("courses?sort=name");
   const ids = entries.map((e) => e.course_id);
 
   function shift(i: number, d: number) {
@@ -304,7 +304,7 @@ export default function Paths() {
     [showArchived, setShowArchived] = useState(false),
     [creatingTpl, setCreatingTpl] = useState(false);
   const { data, error } = useData<Path[]>("paths"),
-    courses = useData<Summary[]>("courses?limit=200&sort=name");
+    courses = useData<Summary[]>("courses?sort=name");
 
   async function addTemplate() {
     setCreatingTpl(true);
@@ -358,8 +358,8 @@ export default function Paths() {
         </div>
       )}
 
-      {!data ? (
-        <Loading error={error} />
+      {!data || !courses.data ? (
+        <Loading error={error || courses.error} />
       ) : !data.length ? (
         <div className="card stack">
           <h2>No learning paths yet</h2>

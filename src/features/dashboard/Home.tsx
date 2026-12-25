@@ -35,13 +35,13 @@ const Activity = lazy(() =>
 
 export default function Home() {
   const user = useAuth((s) => s.user)!;
-  const allCourses = useData<Summary[]>("courses?limit=200");
+  const allCourses = useData<Summary[]>("courses");
   const { error } = allCourses;
   const data = allCourses.data?.slice(0, 6);
-  const c = data?.[0];
+  const c = data?.find(course => course.lastLessonId) ?? data?.find(course => course.count) ?? data?.[0];
   const full = useData<Full>("courses/" + c?.id, !!c?.accessed);
   const l = full.data && latest(full.data);
-  const tasks = useData<Task[]>("tasks?limit=500");
+  const tasks = useData<Task[]>("tasks");
   const todayStr = day();
   const today = tasks.data?.filter((t) => t.date === todayStr) || [];
   const overdue =
@@ -58,7 +58,7 @@ export default function Home() {
     }
   });
 
-  if (!data) return <Loading error={error} />;
+  if (!data || !analytics.data || !tasks.data || !paths.data || !prefs.data || error || analytics.error || tasks.error || paths.error || prefs.error || full.error) return <Loading error={error || analytics.error || tasks.error || paths.error || prefs.error || full.error} />;
 
   const activePath = paths.data?.find((p) => !p.archived);
   const pathCourses = activePath
@@ -189,7 +189,7 @@ export default function Home() {
       <div className="home">
         <section className="stack">
           <div className="banner stack">
-            {l && c ? (
+            {full.isPending && c?.lastLessonId ? <Loading /> : l && c ? (
               <>
                 <small>Continue learning</small>
                 <h2>{c.title}</h2>

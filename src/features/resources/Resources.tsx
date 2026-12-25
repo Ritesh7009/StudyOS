@@ -27,7 +27,7 @@ import { manageResourceCollection } from "../../services/firestoreApi";
 import { confirmDialog } from "../../stores/confirm";
 import { validateSafeUrl } from "../../lib/validation";
 import { Button } from "../../components/ui/button";
-import { Icon, Modal, values } from "../../components/ui/common";
+import { Icon, Loading, Modal, values } from "../../components/ui/common";
 import { ListPageSkeleton } from "../../components/ui/Skeletons";
 import ActionMenu from "../../components/ui/ActionMenu";
 import {
@@ -47,7 +47,7 @@ export function LessonSelect({
   required?: boolean;
 }) {
   const [id, set] = useState(""),
-    courses = useData<Summary[]>("courses?limit=200&sort=name"),
+    courses = useData<Summary[]>("courses?sort=name"),
     c = useData<Full>("courses/" + id, !!id);
   return (
     <div className="pair">
@@ -202,7 +202,7 @@ function ResourceModal({
               title: title.trim(),
               url: urlCheck.value,
               description: description.trim().slice(0, 2000),
-              collection: collection.trim().slice(0, 120),
+              collection: collection.trim().slice(0, 80),
               tags: tags.trim().slice(0, 255),
               kind,
               favorite,
@@ -235,6 +235,7 @@ function ResourceModal({
           <span>URL <span aria-hidden="true" className="danger-text">*</span></span>
           <input
             name="url"
+            maxLength={2000}
             type="url"
             required
             value={url}
@@ -271,7 +272,7 @@ function ResourceModal({
             <input
               name="collection"
               list="currio-resource-collections"
-              maxLength={120}
+              maxLength={80}
               value={collection}
               onChange={(e) => setCollection(e.target.value)}
               placeholder="e.g. Backend Docs"
@@ -351,7 +352,7 @@ export default function Resources({ lesson }: { lesson?: string }) {
   }
 
   const { data, error } = useData<Resource[]>(
-    "resources?limit=500&q=" +
+    "resources?q=" +
       encodeURIComponent(useDebounce(q)) +
       "&sort=" +
       sort,
@@ -364,26 +365,31 @@ export default function Resources({ lesson }: { lesson?: string }) {
       (!onlyFav || r.favorite),
   );
 
+  const selected = items?.filter((r) => checked.includes(r.id)) ?? [];
   async function bulk(id?: string) {
+    if (!selected.length) return;
     if (!id) {
       const ok = await confirmDialog({
         title: "Delete selected resources?",
-        description: `Permanently delete ${checked.length} selected resource${checked.length === 1 ? "" : "s"} from your library and unlink them from all lessons.`,
+        description: `Permanently delete ${selected.length} selected resource${selected.length === 1 ? "" : "s"} from your library and unlink them from all lessons.`,
         confirmLabel: "Delete resources",
         destructive: true,
       });
       if (!ok) return;
     }
-    for (const r of data || [])
-      if (checked.includes(r.id))
-        await save(
+    const failed = [];
+    for (const r of selected) {
+      const saved = await save(
           "resources/" + r.id,
           id ? { lessons: [...new Set([...r.lessons, id])] } : undefined,
           id ? "PATCH" : "DELETE",
           false,
-        );
-    await qc.invalidateQueries();
-    select([]);
+      );
+      if (saved === undefined) failed.push(r.id);
+    }
+    await qc.invalidateQueries({ predicate: q => /^(resources|search|analytics)\b/.test(String(q.queryKey[0])) });
+    select(failed);
+    if (failed.length) toast.error(`${failed.length} resources could not be updated. Retry the selection.`);
     move(false);
   }
 
@@ -547,7 +553,7 @@ export default function Resources({ lesson }: { lesson?: string }) {
         )}
       </div>
 
-      {!!checked.length && (
+      {!!selected.length && (
         <div className="row wrap">
           <Button onClick={() => move(true)}>Attach to lesson</Button>
           <Button variant="destructive" onClick={() => bulk()}>

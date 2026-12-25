@@ -1,5 +1,9 @@
 import { Modal } from "../../components/ui/common";
 
+const privacyEmail = import.meta.env.VITE_PRIVACY_EMAIL?.trim();
+const supportEmail = import.meta.env.VITE_SUPPORT_EMAIL?.trim();
+const retention = import.meta.env.VITE_RETENTION_NOTICE?.trim();
+
 export type LegalTopic = "privacy" | "terms" | "contact";
 
 export default function LegalModal({
@@ -18,13 +22,12 @@ export default function LegalModal({
 
   return (
     <Modal title={title} close={close} wide>
+      <p className="text-sm">
+        <a className="link" href="https://currio.ai.studio/">Currio</a> · Beta
+        <br />Operated by Ritesh Kumar Choubey, independent developer in India.
+      </p>
       {topic === "privacy" && (
         <div className="stack text-sm">
-          <p>
-            This summary describes how the current Currio application handles
-            account and learning data. Review and replace any operator details
-            before broad public launch.
-          </p>
           <div className="stack !gap-2">
             <h3>What is stored</h3>
             <p>
@@ -52,20 +55,21 @@ export default function LegalModal({
             </p>
             <h3>Browser storage</h3>
             <p>
-              Theme preference, sidebar layout, course view mode, and any notes
+              Theme preference, sidebar layout, course view mode, note drafts and any notes
               you explicitly save for offline reading are stored locally in your
               browser. Signing out clears cached offline notes.
             </p>
             <h3>Data export &amp; deletion</h3>
             <p>
-              You can export your data as JSON or permanently delete your
-              account inside Settings at any time.
+              Settings offers a JSON export. Where enabled, account deletion requires
+              reauthentication and removes your login and workspace, including answers and review history.
+              Clear browser storage separately on other devices. Backup, infrastructure log
+              and third-party deletion timelines are unverified.
             </p>
+            {retention && <p>{retention}</p>}
+            <p>{privacyEmail ? <a className="link" href={"mailto:" + privacyEmail}>Contact the operator privately</a>
+              : "A private channel for privacy requests is not available yet. Do not post personal information on GitHub."}</p>
           </div>
-          <small>
-            Owner review note: Add your legal entity name, jurisdiction, and
-            data protection contact address before publishing publicly.
-          </small>
         </div>
       )}
 
@@ -104,27 +108,14 @@ export default function LegalModal({
               personal notes or curricula.
             </p>
           </div>
-          <small>
-            Owner review note: Add governing law, acceptable-use terms, and
-            liability clauses reviewed for your deployment region.
-          </small>
         </div>
       )}
-
       {topic === "contact" && (
         <div className="stack text-sm">
-          <p>
-            Currio does not publish an unverified support email or fake contact
-            form inside this workspace.
-          </p>
-          <p>
-            Once you deploy Currio, add your real support email, issue tracker
-            URL, or feedback channel here so learners can reach you directly.
-          </p>
-          <small>
-            Owner review note: Configure a monitored support address or
-            feedback destination before inviting external users.
-          </small>
+          <p>Use <a className="link" href="https://github.com/Ritesh7009/StudyOS/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a> for general feedback, feature requests and non-sensitive bug reports.</p>
+          <p>Issues are public. Never post account details, private notes or privacy requests there.</p>
+          {supportEmail && <a className="link" href={"mailto:" + supportEmail}>Email support</a>}
+          {privacyEmail && <a className="link" href={"mailto:" + privacyEmail}>Private privacy requests</a>}
         </div>
       )}
     </Modal>

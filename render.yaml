@@ -1,31 +1,10 @@
 services:
   - type: web
-    name: studyos-backend
+    name: currio
     runtime: docker
-    dockerfilePath: ./backend/Dockerfile
-    dockerContext: ./backend
+    dockerfilePath: ./Dockerfile
+    autoDeployTrigger: 'off'
     healthCheckPath: /health/ready
     envVars:
-      - key: APP_ENV
-        value: production
-      - key: DATABASE_URL
-        sync: false
-      - key: JWT_SECRET_KEY
-        sync: false
       - key: YOUTUBE_API_KEY
         sync: false
-      - key: FRONTEND_URL
-        sync: false
-      - key: CORS_ORIGINS
-        sync: false
-      - key: LOG_LEVEL
-        value: INFO
-
-  - type: web
-    name: studyos-frontend
-    runtime: docker
-    dockerfilePath: ./Dockerfile.frontend
-    dockerContext: .
-    envVars: []
-    # Optional: set VITE_API_BASE_URL (default /api/v1) only when targeting an external backend.
-    # Optional: add API_UPSTREAM only when routing /api/ and /health/ to an external FastAPI backend.

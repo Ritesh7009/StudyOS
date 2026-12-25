@@ -43,6 +43,7 @@ export type Course = Item & {
   accessed?: string;
 };
 export type Summary = Course & {
+  lastLessonId?: string;
   total: number;
   done: number;
   duration: number;
@@ -94,6 +95,7 @@ export type PracticeItem = Item & {
   topic: string;
   options: string[];
   has_answer?: boolean;
+  correct_answer?: string;
   language: string;
   starter_code: string;
   examples: string;
@@ -214,7 +216,7 @@ export function latest(c: Full) {
   const lessons = c.modules.flatMap((m) => m.lessons);
   return (
     lessons
-      .filter((l) => l.progress)
+      .filter((l) => l.progress?.accessed)
       .sort((a, b) =>
         b.progress!.accessed.localeCompare(a.progress!.accessed),
       )[0] || lessons[0]

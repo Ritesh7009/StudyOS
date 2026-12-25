@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  runTransaction,
   limit,
   query,
   serverTimestamp,
@@ -18,7 +19,8 @@ import {
   type QueryDocumentSnapshot,
   type QuerySnapshot,
 } from "firebase/firestore";
-import { auth, db, handleFirestoreError, OperationType } from "../lib/firebase";
+import { db } from "../lib/database";
+import { auth, handleFirestoreError, OperationType } from "../lib/firebase";
 
 const PYTHON_TEMPLATE_COURSES = [
   "Python Fundamentals",
@@ -100,7 +102,7 @@ function extractVideoId(rawUrl: string): string {
       const id = u.pathname.replace(/^\//, "").split("/")[0];
       return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : "";
     }
-    if (u.hostname.includes("youtube.com")) {
+    if (u.hostname === "youtube.com" || u.hostname.endsWith(".youtube.com")) {
       if (u.pathname === "/watch") {
         const id = u.searchParams.get("v") || "";
         return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : "";
@@ -116,6 +118,12 @@ function extractVideoId(rawUrl: string): string {
     return "";
   }
   return "";
+}
+
+// Old task documents did not record their origin. Never infer it from a lesson link.
+// New planner IDs carry an explicit namespace without changing existing Firestore schemas.
+function generatedTask(id: string) {
+  return /^plan-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
 }
 
 function mapDoc(id: string, d: DocumentData): Record<string, unknown> {
@@ -143,57 +151,40 @@ function userDoc(userId: string, name: string, id: string) {
   return doc(db, "users", userId, name, id);
 }
 
-async function listCol(
-  userId: string,
-  name: string,
-  maxItems = 200,
-): Promise<Record<string, unknown>[]> {
-  const path = `users/${userId}/${name}`;
-  try {
-    const q = query(
-      userCol(userId, name),
-      where("ownerId", "==", userId),
-      limit(maxItems),
-    );
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => mapDoc(d.id, d.data()));
-  } catch (e) {
-    handleFirestoreError(e, OperationType.LIST, path);
-  }
+// Only read-only views share snapshots. Destructive operations and exports always read fresh.
+const snapshots = new Map<string, { expires: number; value: Promise<Record<string, unknown>[]> }>();
+export function clearStudyCache() { snapshots.clear(); }
+export const readMetrics = { documents: 0, queries: 0, lessons: 0 };
+function shared(userId: string, name: string, loader: () => Promise<Record<string, unknown>[]>) {
+  const key = userId + "/" + name;
+  const hit = snapshots.get(key);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const value = loader();
+  snapshots.set(key, { value, expires: Date.now() + 30000 });
+  void value.catch(() => { if (snapshots.get(key)?.value === value) snapshots.delete(key); });
+  return value;
+}
+function view(userId: string, name: string) {
+  return shared(userId, name, () => listAllCol(userId, name));
+}
+function lessonView(userId: string, id: string) {
+  return shared(userId, "lessons/" + id, () => listAllSubCol(userId, "courses", id, "lessons"));
 }
 
-async function listSubCol(
-  userId: string,
-  parentCol: string,
-  parentId: string,
-  subName: string,
-  maxItems = 500,
-): Promise<Record<string, unknown>[]> {
-  const path = `users/${userId}/${parentCol}/${parentId}/${subName}`;
-  try {
-    const q = query(
-      collection(db, "users", userId, parentCol, parentId, subName),
-      where("ownerId", "==", userId),
-      limit(maxItems),
-    );
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => mapDoc(d.id, d.data()));
-  } catch (e) {
-    handleFirestoreError(e, OperationType.LIST, path);
-  }
+function attemptView(userId: string, id: string) {
+  return shared(userId, "attempts/" + id, () => listAllSubCol(userId, "practice", id, "attempts"));
 }
 
 async function listAllCol(
   userId: string,
   name: string,
   pageSize = 500,
-  maxPages = 60,
 ): Promise<Record<string, unknown>[]> {
   const path = `users/${userId}/${name}`;
   const out: Record<string, unknown>[] = [];
   let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
   try {
-    for (let page = 0; page < maxPages; page++) {
+    while (true) {
       const q: Query<DocumentData> = cursor
         ? query(
             userCol(userId, name),
@@ -207,6 +198,9 @@ async function listAllCol(
             limit(pageSize),
           );
       const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+      readMetrics.queries++;
+      readMetrics.documents += snap.size;
+      if (path.endsWith("/lessons")) readMetrics.lessons += snap.size;
       if (snap.empty) break;
       for (const d of snap.docs) out.push(mapDoc(d.id, d.data()));
       if (snap.docs.length < pageSize) break;
@@ -224,18 +218,20 @@ async function listAllSubCol(
   parentId: string,
   subName: string,
   pageSize = 500,
-  maxPages = 60,
 ): Promise<Record<string, unknown>[]> {
   const path = `users/${userId}/${parentCol}/${parentId}/${subName}`;
   const out: Record<string, unknown>[] = [];
   let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
   try {
-    for (let page = 0; page < maxPages; page++) {
+    while (true) {
       const colRef = collection(db, "users", userId, parentCol, parentId, subName);
       const q: Query<DocumentData> = cursor
         ? query(colRef, where("ownerId", "==", userId), startAfter(cursor), limit(pageSize))
         : query(colRef, where("ownerId", "==", userId), limit(pageSize));
       const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+      readMetrics.queries++;
+      readMetrics.documents += snap.size;
+      if (path.endsWith("/lessons")) readMetrics.lessons += snap.size;
       if (snap.empty) break;
       for (const d of snap.docs) out.push(mapDoc(d.id, d.data()));
       if (snap.docs.length < pageSize) break;
@@ -266,6 +262,7 @@ async function commitOps(ops: BatchOp[], chunkSize = 400): Promise<void> {
       else batch.delete(op.ref);
     }
     await batch.commit();
+    clearStudyCache();
   }
 }
 
@@ -307,6 +304,7 @@ async function commitOpsWithProgress(
       else batch.delete(op.ref);
     }
     await batch.commit();
+    clearStudyCache();
     onProgress?.(label, Math.min(100, Math.round(((i + slice.length) / total) * 100)));
   }
 }
@@ -485,6 +483,7 @@ export async function deleteCourseCascade(
   // Step 3: Delete course document LAST so retries can safely finish partial cleanup
   onProgress?.("Finalizing course removal…", 95);
   await deleteDoc(userDoc(userId, "courses", courseId));
+  clearStudyCache();
   onProgress?.("Course deleted", 100);
 
   return {
@@ -596,7 +595,7 @@ export async function clearGeneratedTasks(): Promise<{ deleted: number }> {
   const userId = uid();
   const tasks = await listAllCol(userId, "tasks");
   const ops: BatchOp[] = tasks
-    .filter((t) => !t.done && Boolean(t.lessonId))
+    .filter((t) => !t.done && generatedTask(String(t.id)))
     .map((t) => ({ type: "delete", ref: userDoc(userId, "tasks", String(t.id)) }));
   await commitOps(ops);
   return { deleted: ops.length };
@@ -728,7 +727,7 @@ export async function ensureUserProfile(
         days: [1, 2, 3, 4, 5],
         auto_complete: false,
         auto_next: false,
-        theme: localStorage.theme === "light" ? "light" : "dark",
+        theme: typeof window !== "undefined" && localStorage.theme === "light" ? "light" : "dark",
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -741,6 +740,7 @@ export async function ensureUserProfile(
 async function buildCourseFull(
   userId: string,
   courseId: string,
+  reuse = false,
 ): Promise<Record<string, unknown> & { modules: Record<string, unknown>[] }> {
   const courseRef = userDoc(userId, "courses", courseId);
   let snap;
@@ -752,8 +752,8 @@ async function buildCourseFull(
   if (!snap.exists()) throw new Error("Course not found.");
   const [mods, lessons, progressList] = await Promise.all([
     listAllSubCol(userId, "courses", courseId, "modules"),
-    listAllSubCol(userId, "courses", courseId, "lessons"),
-    listAllCol(userId, "progress"),
+    reuse ? lessonView(userId, courseId) : listAllSubCol(userId, "courses", courseId, "lessons"),
+    reuse ? view(userId, "progress") : listAllCol(userId, "progress"),
   ]);
   const progMap = new Map(progressList.map((p: Record<string, unknown>) => [String(p.id), p]));
   const sortedMods = mods.sort((a: Record<string, unknown>, b: Record<string, unknown>) => Number(a.position || 0) - Number(b.position || 0));
@@ -782,13 +782,16 @@ async function buildCourseFull(
 
 async function listCoursesSummary(userId: string) {
   const [courses, progressList] = await Promise.all([
-    listAllCol(userId, "courses"),
-    listAllCol(userId, "progress"),
+    view(userId, "courses"),
+    view(userId, "progress"),
   ]);
   const progMap = new Map(progressList.map((p: Record<string, unknown>) => [String(p.id), p]));
   const summaries = await Promise.all(
     courses.map(async (c: Record<string, unknown>) => {
-      const lessons = await listAllSubCol(userId, "courses", String(c.id), "lessons");
+      const lessons = await lessonView(userId, String(c.id));
+      const last = lessons.map(l => progMap.get(String(l.id)))
+        .filter(p => p?.accessed)
+        .sort((a, b) => String(b?.accessed).localeCompare(String(a?.accessed)))[0];
       const required = lessons.filter((l: Record<string, unknown>) => l.required !== false);
       const done = required.filter((l: Record<string, unknown>) => {
         const p = progMap.get(String(l.id)) as Record<string, unknown> | undefined;
@@ -801,6 +804,9 @@ async function listCoursesSummary(userId: string) {
       }, 0);
       return {
         ...c,
+        accessed: last?.accessed,
+        id: String(c.id),
+        lastLessonId: last?.id,
         total: required.length,
         done,
         duration,
@@ -810,6 +816,12 @@ async function listCoursesSummary(userId: string) {
     }),
   );
   return summaries;
+}
+
+async function lookupLesson(userId: string, courseId: string, lessonId: string) {
+  const snap = await getDoc(doc(db, "users", userId, "courses", courseId, "lessons", lessonId));
+  if (!snap.exists()) return null;
+  return { courseId, moduleId: String(snap.data().moduleId), lesson: mapDoc(lessonId, snap.data()) };
 }
 
 async function findCourseForLesson(userId: string, lessonId: string): Promise<{ courseId: string; moduleId: string; lesson: Record<string, unknown> } | null> {
@@ -825,12 +837,30 @@ async function findCourseForLesson(userId: string, lessonId: string): Promise<{ 
   return null;
 }
 
-function sanitizePractice(p: Record<string, unknown>) {
-  const { correct_answer, ...rest } = p;
-  return { ...rest, has_answer: Boolean(correct_answer) };
+function practiceView(p: Record<string, unknown>) {
+  return { ...p, has_answer: Boolean(p.correct_answer) };
 }
 
-export async function firestoreRequest<T = unknown>(
+export async function firestoreRequest<T = unknown>(rawPath: string, method = "GET", body?: unknown): Promise<T> {
+  if (method === "GET") return request<T>(rawPath, method, body);
+  try {
+    return await request<T>(rawPath, method, body);
+  } finally {
+    const domain = rawPath.replace(/^\/+/, "").split("/")[0];
+    const collection = domain === "attempts" ? "practice" : domain;
+    if (domain === "attempts") {
+      const id = (body as {practice_id?: string})?.practice_id;
+      snapshots.delete(auth.currentUser?.uid + "/attempts/" + id);
+    }
+    if (["notes","resources","bookmarks","tasks","sessions","practice","preferences","decks","cards","paths"].includes(collection)) {
+      snapshots.delete(auth.currentUser?.uid + "/" + collection);
+      if (domain === "cards") snapshots.delete(auth.currentUser?.uid + "/card_reviews");
+    } else if (rawPath.endsWith("/progress")) snapshots.delete(auth.currentUser?.uid + "/progress");
+    else clearStudyCache();
+  }
+}
+
+async function request<T>(
   rawPath: string,
   method = "GET",
   body?: unknown,
@@ -841,6 +871,12 @@ export async function firestoreRequest<T = unknown>(
   const seg = cleanPath.split("/").filter(Boolean);
   const data = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
   const nowIso = new Date().toISOString();
+  const bounds = {courses:50, entries:50, milestones_list:50, lessons:50, options:10, checklist:50};
+  for (const [key, max] of Object.entries(bounds)) {
+    const value = data[key];
+    if (["paths","practice","resources"].includes(seg[0]) && Array.isArray(value) && value.length > max)
+      throw new Error("Too many " + key.replace("_", " ") + ". Maximum " + max + ". Nothing was saved.");
+  }
 
   // Preferences & profile
   if (seg[0] === "preferences") {
@@ -877,11 +913,11 @@ export async function firestoreRequest<T = unknown>(
             id: auth.currentUser?.uid || "current",
             current: true,
             created_at: auth.currentUser?.metadata.lastSignInTime || nowIso,
-            expires_at: new Date(Date.now() + 3600_000).toISOString(),
+
           },
         ] as T;
       }
-      return { revoked: 0, ok: true } as T;
+      throw new Error("Session management is unavailable.");
     }
     if (seg[2] === "export" && method === "GET") {
       const [rawCourses, progress, paths, notes, bookmarks, resources, tasks, sessions, decks, cards, card_reviews, practice] =
@@ -915,10 +951,17 @@ export async function firestoreRequest<T = unknown>(
                 .filter((l) => l.moduleId === m.id)
                 .sort((a, b) => Number(a.position || 0) - Number(b.position || 0)),
             }));
-          return { ...c, modules: sortedMods };
+          const moduleIds = new Set(mods.map(m => m.id));
+          const unassignedLessons = lessons.filter(l => !moduleIds.has(l.moduleId));
+          return { ...c, modules: sortedMods, unassignedLessons };
         }),
       );
-      return { exported_at: nowIso, courses, progress, paths, notes, bookmarks, resources, tasks, sessions, decks, cards, card_reviews, practice } as T;
+      const profile = (await getDoc(doc(db, "users", userId))).data() || {};
+      const preferences = await request("preferences", "GET");
+      const withAttempts = await Promise.all(practice.map(async p => ({
+        ...p, attempts: await listAllSubCol(userId, "practice", String(p.id), "attempts"),
+      })));
+      return { version: 2, profile, preferences, exported_at: nowIso, courses, progress, paths, notes, bookmarks, resources, tasks, sessions, decks, cards, card_reviews, practice: withAttempts } as T;
     }
     if (method === "PATCH") {
       const ref = doc(db, "users", userId);
@@ -941,41 +984,7 @@ export async function firestoreRequest<T = unknown>(
         },
       } as T;
     }
-    if (method === "DELETE") {
-      // Cascade delete all mutable user subcollections before deleting the profile document.
-      // Only run when emailVerified is true because firestore.rules requires isVerifiedOwner for content deletes.
-      // Append-only audit collections (card_reviews, practice/*/attempts) remain protected by firestore.rules.
-      if (auth.currentUser?.emailVerified) {
-        const courses = await listAllCol(userId, "courses");
-        for (const c of courses) {
-          const cid = String(c.id);
-          const [mods, lessons] = await Promise.all([
-            listAllSubCol(userId, "courses", cid, "modules"),
-            listAllSubCol(userId, "courses", cid, "lessons"),
-          ]);
-          const refs = [
-            ...lessons.map((l) => doc(db, "users", userId, "courses", cid, "lessons", String(l.id))),
-            ...mods.map((m) => doc(db, "users", userId, "courses", cid, "modules", String(m.id))),
-            userDoc(userId, "courses", cid),
-          ];
-          for (let i = 0; i < refs.length; i += 400) {
-            const batch = writeBatch(db);
-            refs.slice(i, i + 400).forEach((r) => batch.delete(r));
-            await batch.commit();
-          }
-        }
-        for (const colName of ["progress", "paths", "notes", "bookmarks", "resources", "tasks", "sessions", "decks", "cards", "practice"]) {
-          const items = await listAllCol(userId, colName);
-          for (let i = 0; i < items.length; i += 400) {
-            const batch = writeBatch(db);
-            items.slice(i, i + 400).forEach((it) => batch.delete(userDoc(userId, colName, String(it.id))));
-            await batch.commit();
-          }
-        }
-      }
-      await deleteDoc(doc(db, "users", userId));
-      return { ok: true } as T;
-    }
+    if (method === "DELETE") throw new Error("Use account deletion in Settings.");
   }
 
   // Courses
@@ -987,31 +996,9 @@ export async function firestoreRequest<T = unknown>(
       const status = params.get("status") || "";
       const archived = params.get("archived") === "true";
       const offset = Math.max(0, Number(params.get("offset") || 0));
-      const lim = Math.min(200, Math.max(1, Number(params.get("limit") || 200)));
+      const lim = Math.max(1, Number(params.get("limit") || Infinity));
       const sort = params.get("sort");
-
-      // Fast path for Shell/Command Palette "most recent course" lookup (avoids N+1 lesson scans)
-      if (
-        lim === 1 &&
-        offset === 0 &&
-        !q &&
-        !category &&
-        !difficulty &&
-        !status &&
-        !archived &&
-        (!sort || sort === "recent")
-      ) {
-        const raw = (await listAllCol(userId, "courses")).filter((c) => !c.archived);
-        raw.sort((a, b) =>
-          String(b.accessed || b.updated_at).localeCompare(String(a.accessed || a.updated_at)),
-        );
-        return raw
-          .slice(0, 1)
-          .map((c) => ({ ...c, total: 0, done: 0, duration: 0, remaining: 0, count: 0 })) as T;
-      }
-
       let rows = await listCoursesSummary(userId);
-
       rows = rows.filter((c: Record<string, unknown>) => Boolean(c.archived) === archived);
       if (q) rows = rows.filter((c: Record<string, unknown>) => `${c.title} ${c.tags || ""}`.toLowerCase().includes(q));
       if (category) rows = rows.filter((c: Record<string, unknown>) => String(c.category || "").toLowerCase().includes(category));
@@ -1029,7 +1016,7 @@ export async function firestoreRequest<T = unknown>(
           return pb - pa;
         });
       } else {
-        rows.sort((a: Record<string, unknown>, b: Record<string, unknown>) => String(b.accessed || b.updated_at).localeCompare(String(a.accessed || a.updated_at)));
+        rows.sort((a: Record<string, unknown>, b: Record<string, unknown>) => String(b.accessed || "").localeCompare(String(a.accessed || "")) || String(b.updated_at).localeCompare(String(a.updated_at)));
       }
       return rows.slice(offset, offset + lim) as T;
     }
@@ -1037,7 +1024,7 @@ export async function firestoreRequest<T = unknown>(
       const id = makeId();
       const payload = {
         ownerId: userId,
-        title: clampStr(data.title, 200, "Untitled Course"),
+        title: nonEmptyStr(data.title, 200, "Course title", false),
         description: clampStr(data.description, 5000),
         category: clampStr(data.category, 80, "General"),
         cover: ["Alpine", "Forest", "Dusk", "Slate"].includes(String(data.cover)) ? String(data.cover) : "Alpine",
@@ -1137,7 +1124,7 @@ export async function firestoreRequest<T = unknown>(
     }
     const courseId = seg[1];
     if (seg.length === 2 && method === "GET") {
-      return (await buildCourseFull(userId, courseId)) as T;
+      return (await buildCourseFull(userId, courseId, true)) as T;
     }
     if (seg.length === 2 && method === "PATCH") {
       const updates: Record<string, unknown> = { updatedAt: serverTimestamp() };
@@ -1184,7 +1171,7 @@ export async function firestoreRequest<T = unknown>(
               seconds: Number(cur.seconds || 0),
               ended: action === "complete" ? Boolean(cur.ended) : false,
               completed: action === "complete" ? nowIso : null,
-              accessed: nowIso,
+              accessed: String(cur.accessed || ""),
               updatedAt: serverTimestamp(),
             },
           });
@@ -1398,7 +1385,7 @@ export async function firestoreRequest<T = unknown>(
         ownerId: userId,
         courseId: targetCourseId,
         moduleId: modId,
-        title: clampStr(data.title, 240, "Untitled lesson"),
+        title: nonEmptyStr(data.title, 240, "Lesson title", false),
         original: "",
         kind: clampStr(data.kind, 40, "Text"),
         url,
@@ -1486,50 +1473,43 @@ export async function firestoreRequest<T = unknown>(
   // Lessons
   if (seg[0] === "lessons") {
     const lessonId = seg[1];
-    const found = await findCourseForLesson(userId, lessonId);
+    const found = seg[2] === "progress" && typeof data.course_id === "string"
+      ? await lookupLesson(userId, data.course_id, lessonId)
+      : await findCourseForLesson(userId, lessonId);
     if (!found) throw new Error("Lesson not found.");
     const lRef = doc(db, "users", userId, "courses", found.courseId, "lessons", lessonId);
     const pRef = userDoc(userId, "progress", lessonId);
 
     if (seg[2] === "progress" && method === "PUT") {
-      const pSnap = await getDoc(pRef);
-      const cur = pSnap.data() || {};
-      const next = {
-        ownerId: userId,
-        courseId: found.courseId,
-        lessonId,
-        seconds: data.seconds !== undefined ? Math.max(0, Math.floor(Number(data.seconds))) : Number(cur.seconds || 0),
-        ended: data.ended !== undefined ? Boolean(data.ended) : Boolean(cur.ended),
-        completed: (cur.completed as string | null) ?? null,
-        accessed: nowIso,
-        updatedAt: serverTimestamp(),
-      };
-      await setDoc(pRef, next);
-      await updateDoc(userDoc(userId, "courses", found.courseId), {
-        accessed: nowIso,
-        updatedAt: serverTimestamp(),
+      return await runTransaction(db, async tx => {
+        const cur = (await tx.get(pRef)).data() || {};
+        const next = {
+          ownerId: userId, courseId: found.courseId, lessonId,
+          seconds: data.seconds !== undefined ? Math.max(0, Math.floor(Number(data.seconds))) : Number(cur.seconds || 0),
+          ended: data.ended !== undefined ? Boolean(data.ended) : Boolean(cur.ended),
+          completed: cur.completed ?? null,
+          accessed: data.active || !cur.accessed ? nowIso : cur.accessed,
+          updatedAt: serverTimestamp(),
+        };
+        tx.set(pRef, next);
+        return { ...next, updated_at: nowIso } as T;
       });
-      return { ...next, updated_at: nowIso } as T;
     }
     if (seg[2] === "complete" && method === "POST") {
-      const pSnap = await getDoc(pRef);
-      const cur = pSnap.data() || {};
-      await setDoc(pRef, {
-        ownerId: userId,
-        courseId: found.courseId,
-        lessonId,
-        seconds: Number(cur.seconds || 0),
-        ended: Boolean(cur.ended),
-        completed: nowIso,
-        accessed: nowIso,
-        updatedAt: serverTimestamp(),
+      await runTransaction(db, async tx => {
+        const cur = (await tx.get(pRef)).data() || {};
+        tx.set(pRef, {
+          ownerId: userId, courseId: found.courseId, lessonId,
+          seconds: Number(cur.seconds || 0), ended: Boolean(cur.ended),
+          completed: nowIso, accessed: String(cur.accessed || ""), updatedAt: serverTimestamp(),
+        });
       });
       return { ok: true } as T;
     }
     if (seg[2] === "reset" && method === "POST") {
       const pSnap = await getDoc(pRef);
       if (pSnap.exists()) {
-        await updateDoc(pRef, { completed: null, ended: false, accessed: nowIso, updatedAt: serverTimestamp() });
+        await updateDoc(pRef, { completed: null, ended: false, updatedAt: serverTimestamp() });
       }
       return { ok: true } as T;
     }
@@ -1784,27 +1764,24 @@ export async function firestoreRequest<T = unknown>(
         updatedAt: serverTimestamp(),
       };
       await setDoc(userDoc(userId, "notes", id), payload);
-      return { ...payload, id, course_id: courseId, lesson_id: lessonId, created_at: nowIso, updated_at: nowIso } as T;
+      const stored = await getDoc(userDoc(userId, "notes", id));
+      return mapDoc(id, stored.data()!) as T;
     }
     if (seg.length === 2 && method === "PATCH") {
       const ref = userDoc(userId, "notes", seg[1]);
-      if (typeof data.modified === "string" && data.modified) {
-        const curSnap = await getDoc(ref);
-        if (curSnap.exists()) {
-          const curUpdated = iso(curSnap.data()?.updatedAt ?? curSnap.data()?.updated_at);
-          const clientMs = Date.parse(data.modified);
-          const serverMs = Date.parse(curUpdated);
-          if (!Number.isNaN(clientMs) && !Number.isNaN(serverMs) && serverMs - clientMs > 2000) {
-            throw new Error("This note was updated elsewhere. Reload before saving.");
-          }
-        }
-      }
       const updates: Record<string, unknown> = { updatedAt: serverTimestamp() };
       if (data.title !== undefined) updates.title = nonEmptyStr(data.title, 200, "Note title", false);
       if (data.body !== undefined) updates.body = clampStr(data.body, 60000);
       if (data.tags !== undefined) updates.tags = clampStr(data.tags, 255);
       if (data.pinned !== undefined) updates.pinned = Boolean(data.pinned);
-      await updateDoc(ref, updates);
+      await runTransaction(db, async tx => {
+        const before = await tx.get(ref);
+        if (!before.exists()) throw new Error("Note removed. Export your draft before closing.");
+        if (data.modified && data.modified !== iso(before.data().updatedAt)) {
+          throw new Error("Conflict: note modified elsewhere. Export your draft and reload.");
+        }
+        tx.update(ref, updates);
+      });
       const snap = await getDoc(ref);
       return mapDoc(snap.id, snap.data() || {}) as T;
     }
@@ -1903,7 +1880,7 @@ export async function firestoreRequest<T = unknown>(
 
   // Tasks & Planner
   if (seg[0] === "tasks") {
-    if (seg.length === 1 && method === "GET") return (await listAllCol(userId, "tasks")) as T;
+    if (seg.length === 1 && method === "GET") return (await view(userId, "tasks")).map(t => ({...t, generated:generatedTask(String(t.id))})) as T;
     if (seg.length === 1 && method === "POST") {
       const id = makeId();
       const lessonId = data.lesson_id ? String(data.lesson_id) : null;
@@ -1912,10 +1889,10 @@ export async function firestoreRequest<T = unknown>(
         ownerId: userId,
         courseId: found?.courseId || null,
         lessonId,
-        title: clampStr(data.title, 240),
+        title: nonEmptyStr(data.title, 240, "Task title", false),
         kind: clampStr(data.kind, 32, "Study"),
         date: data.date ? clampStr(data.date, 10) : null,
-        minutes: Math.max(0, Math.min(1440, Number(data.minutes || 25))),
+        minutes: Math.max(0, Math.min(1440, Number(data.minutes ?? 25))),
         done: Boolean(data.done),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -2075,11 +2052,11 @@ export async function firestoreRequest<T = unknown>(
     }
     if (seg[1] === "apply" && method === "POST") {
       const list = Array.isArray(body) ? (body as Record<string, unknown>[]) : [];
-      const batch = writeBatch(db);
-      for (const item of list.slice(0, 200)) {
+      const ops: BatchOp[] = [];
+      for (const item of list) {
         const lid = item.lesson_id ? String(item.lesson_id) : null;
         const cid = item.course_id ? String(item.course_id) : null;
-        batch.set(userDoc(userId, "tasks", makeId()), {
+        ops.push({ type: "set", ref: userDoc(userId, "tasks", "plan-" + makeId()), data: {
           ownerId: userId,
           courseId: cid,
           lessonId: lid,
@@ -2090,10 +2067,10 @@ export async function firestoreRequest<T = unknown>(
           done: false,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
-        });
+        }});
       }
-      await batch.commit();
-      return { count: Math.min(200, list.length) } as T;
+      await commitOps(ops);
+      return { count: list.length } as T;
     }
     if (seg[1] === "recover" && method === "POST") {
       const targetStart = String(data.start || todayStr());
@@ -2119,7 +2096,7 @@ export async function firestoreRequest<T = unknown>(
   // Sessions
   if (seg[0] === "sessions") {
     if (seg.length === 1 && method === "GET") {
-      const rows = await listCol(userId, "sessions", 500);
+      const rows = [...await view(userId, "sessions")];
       rows.sort((a: Record<string, unknown>, b: Record<string, unknown>) => String(b.date).localeCompare(String(a.date)));
       return rows as T;
     }
@@ -2145,8 +2122,8 @@ export async function firestoreRequest<T = unknown>(
   // Practice & Attempts
   if (seg[0] === "practice") {
     if (seg.length === 1 && method === "GET") {
-      const rows = await listCol(userId, "practice", 500);
-      return rows.map((p: Record<string, unknown>) => sanitizePractice(p)) as T;
+      const rows = await view(userId, "practice");
+      return rows.map((p: Record<string, unknown>) => practiceView(p)) as T;
     }
     if (seg.length === 1 && method === "POST") {
       const id = makeId();
@@ -2172,7 +2149,7 @@ export async function firestoreRequest<T = unknown>(
         updatedAt: serverTimestamp(),
       };
       await setDoc(userDoc(userId, "practice", id), payload);
-      return sanitizePractice({ ...payload, id, created_at: nowIso, updated_at: nowIso }) as T;
+      return practiceView({ ...payload, id, created_at: nowIso, updated_at: nowIso }) as T;
     }
     if (seg.length === 2 && method === "PATCH") {
       const updates: Record<string, unknown> = { updatedAt: serverTimestamp() };
@@ -2203,11 +2180,11 @@ export async function firestoreRequest<T = unknown>(
 
   if (seg[0] === "attempts") {
     if (seg.length === 1 && method === "GET") {
-      const items = await listCol(userId, "practice", 100);
+      const items = await view(userId, "practice");
       const all: Record<string, unknown>[] = [];
       for (const p of items) {
-        const atts = await listSubCol(userId, "practice", String(p.id), "attempts", 50);
-        all.push(...atts);
+        const atts = await attemptView(userId, String(p.id));
+        for (const attempt of atts) all.push(attempt);
       }
       all.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
       return all as T;
@@ -2245,13 +2222,13 @@ export async function firestoreRequest<T = unknown>(
 
   // Decks & Flashcards (SM-2)
   if (seg[0] === "decks") {
-    if (seg.length === 1 && method === "GET") return (await listCol(userId, "decks", 100)) as T;
+    if (seg.length === 1 && method === "GET") return (await listAllCol(userId, "decks")) as T;
     if (seg.length === 1 && method === "POST") {
       const id = makeId();
       const payload = {
         ownerId: userId,
         courseId: data.course_id ? String(data.course_id) : null,
-        title: clampStr(data.title, 200),
+        title: nonEmptyStr(data.title, 200, "Title", false),
         description: clampStr(data.description, 2000),
         tags: clampStr(data.tags, 255),
         createdAt: serverTimestamp(),
@@ -2282,16 +2259,15 @@ export async function firestoreRequest<T = unknown>(
 
   if (seg[0] === "cards") {
     if (seg[1] === "due" && method === "GET") {
-      const cards = await listCol(userId, "cards", 500);
+      const cards = await view(userId, "cards");
       const dk = params.get("deck_id");
       const today = todayStr();
       return cards.filter((c: Record<string, unknown>) => !c.suspended && String(c.due_date) <= today && (!dk || c.deckId === dk)) as T;
     }
     if (seg[1] === "reviews" && method === "GET") {
-      const lim = Math.min(500, Math.max(1, Number(params.get("limit") || 100)));
-      const rows = await listCol(userId, "card_reviews", lim);
+      const rows = [...await view(userId, "card_reviews")];
       rows.sort((a: Record<string, unknown>, b: Record<string, unknown>) => String(b.reviewed_at).localeCompare(String(a.reviewed_at)));
-      return rows.slice(0, lim) as T;
+      return rows as T;
     }
     if (seg[2] === "review" && method === "POST") {
       const cardId = seg[1];
@@ -2328,7 +2304,7 @@ export async function firestoreRequest<T = unknown>(
       } as T;
     }
     if (seg.length === 1 && method === "GET") {
-      const cards = await listCol(userId, "cards", 500);
+      const cards = await view(userId, "cards");
       const dk = params.get("deck_id");
       return (dk ? cards.filter((c: Record<string, unknown>) => c.deckId === dk) : cards) as T;
     }
@@ -2379,16 +2355,16 @@ export async function firestoreRequest<T = unknown>(
   if (seg[0] === "analytics" && method === "GET") {
     const [sessions, tasks, courses, progressList, practice, cards, reviews, resources, bookmarks, notes] =
       await Promise.all([
-        listAllCol(userId, "sessions"),
-        listAllCol(userId, "tasks"),
+        view(userId, "sessions"),
+        view(userId, "tasks"),
         listCoursesSummary(userId),
-        listAllCol(userId, "progress"),
-        listAllCol(userId, "practice"),
-        listAllCol(userId, "cards"),
-        listAllCol(userId, "card_reviews"),
-        listAllCol(userId, "resources"),
-        listAllCol(userId, "bookmarks"),
-        listAllCol(userId, "notes"),
+        view(userId, "progress"),
+        view(userId, "practice"),
+        view(userId, "cards"),
+        view(userId, "card_reviews"),
+        view(userId, "resources"),
+        view(userId, "bookmarks"),
+        view(userId, "notes"),
       ]);
     const days: Record<string, number> = {};
     let actualTotal = 0;
@@ -2409,10 +2385,10 @@ export async function firestoreRequest<T = unknown>(
       }
     }
     const weekStart = addDays(today, -6);
-    const weeklySeconds = Object.entries(days).reduce((s, [d, sec]) => (d >= weekStart ? s + sec : s), 0);
+    const weeklySeconds = Object.entries(days).reduce((s, [d, sec]) => (d >= weekStart && d <= today ? s + sec : s), 0);
 
     let streak = 0;
-    for (let i = 0; i < 365; i++) {
+    for (let i = 0, count = Object.keys(days).length; i <= count; i++) {
       const d = addDays(today, -i);
       if (days[d] > 0) streak++;
       else if (i > 0) break;
@@ -2444,8 +2420,8 @@ export async function firestoreRequest<T = unknown>(
     const gradablePractice = practice.filter(
       (p) => p.kind === "Multiple choice" || p.kind === "True/False",
     );
-    for (const p of gradablePractice.slice(0, 60)) {
-      const atts = await listSubCol(userId, "practice", String(p.id), "attempts", 50);
+    for (const p of gradablePractice) {
+      const atts = await attemptView(userId, String(p.id));
       for (const a of atts) {
         if (typeof a.correct === "boolean") {
           objAttempts++;
@@ -2465,9 +2441,14 @@ export async function firestoreRequest<T = unknown>(
     notes.forEach((n: Record<string, unknown>) => {
       if (n.lessonId) noteCounts.set(String(n.lessonId), (noteCounts.get(String(n.lessonId)) || 0) + 1);
     });
+    const indexedLessons = new Map<string, {courseId: string; lesson: Record<string, unknown>}>();
+    for (const course of courses) {
+      const courseId = String(course.id);
+      for (const lesson of await lessonView(userId, courseId)) indexedLessons.set(String(lesson.id), {courseId, lesson});
+    }
     const difficultLessons: Record<string, unknown>[] = [];
     for (const [lid, count] of failByLesson.entries()) {
-      const f = await findCourseForLesson(userId, lid);
+      const f = indexedLessons.get(lid);
       if (f) {
         difficultLessons.push({
           id: lid,
@@ -2483,34 +2464,21 @@ export async function firestoreRequest<T = unknown>(
     const estRemaining = courses.reduce((s: number, c: Record<string, unknown>) => s + Number(c.remaining || 0), 0);
     const dueCards = cards.filter((c: Record<string, unknown>) => !c.suspended && String(c.due_date) <= today).length;
     const recentResources = [...resources]
-      .sort((a: Record<string, unknown>, b: Record<string, unknown>) => String(b.accessed || b.updated_at).localeCompare(String(a.accessed || a.updated_at)))
+      .sort((a: Record<string, unknown>, b: Record<string, unknown>) => String(b.accessed || "").localeCompare(String(a.accessed || "")) || String(b.updated_at).localeCompare(String(a.updated_at)))
       .slice(0, 5);
 
     const recentProgress = [...progressList]
-      .filter((p) => p.accessed && p.courseId)
+      .filter((p) => p.accessed && p.courseId && indexedLessons.has(String(p.id)))
       .sort((a, b) => String(b.accessed).localeCompare(String(a.accessed)))
       .slice(0, 6);
     const recentLessons: Record<string, unknown>[] = [];
     for (const p of recentProgress) {
-      try {
-        const cid = String(p.courseId);
-        const lid = String(p.id);
-        const snap = await getDoc(doc(db, "users", userId, "courses", cid, "lessons", lid));
-        if (snap.exists()) {
-          recentLessons.push({
-            ...mapDoc(snap.id, snap.data()),
-            course_id: cid,
-            progress: {
-              seconds: Number(p.seconds || 0),
-              ended: Boolean(p.ended),
-              completed: (p.completed as string | null) || null,
-              accessed: String(p.accessed || ""),
-            },
-          });
-        }
-      } catch {
-        // Skip deleted or inaccessible lessons safely
-      }
+      const found = indexedLessons.get(String(p.id));
+      if (found) recentLessons.push({
+        ...found.lesson, course_id: found.courseId,
+        progress: {seconds: Number(p.seconds || 0), ended: Boolean(p.ended),
+          completed: p.completed || null, accessed: p.accessed},
+      });
     }
 
     return {
@@ -2550,32 +2518,32 @@ export async function firestoreRequest<T = unknown>(
     const q = (params.get("q") || "").trim().toLowerCase();
     if (!q) return [] as T;
     const [courses, paths, notes, resources, practice, cards] = await Promise.all([
-      listAllCol(userId, "courses"),
-      listAllCol(userId, "paths"),
-      listAllCol(userId, "notes"),
-      listAllCol(userId, "resources"),
-      listAllCol(userId, "practice"),
-      listAllCol(userId, "cards"),
+      view(userId, "courses"),
+      view(userId, "paths"),
+      view(userId, "notes"),
+      view(userId, "resources"),
+      view(userId, "practice"),
+      view(userId, "cards"),
     ]);
     const hits: { id: string; title: string; kind: string; path: string }[] = [];
     for (const c of courses) {
       if (String(c.title).toLowerCase().includes(q)) hits.push({ id: String(c.id), title: String(c.title), kind: "courses", path: `/courses/${c.id}` });
       const [mods, lessons] = await Promise.all([
-        listSubCol(userId, "courses", String(c.id), "modules", 50),
-        listSubCol(userId, "courses", String(c.id), "lessons", 100),
+        listAllSubCol(userId, "courses", String(c.id), "modules"),
+        lessonView(userId, String(c.id)),
       ]);
-      mods.filter((m: Record<string, unknown>) => String(m.title).toLowerCase().includes(q)).slice(0, 5).forEach((m: Record<string, unknown>) => {
+      mods.filter((m: Record<string, unknown>) => String(m.title).toLowerCase().includes(q)).forEach((m: Record<string, unknown>) => {
         hits.push({ id: String(m.id), title: String(m.title), kind: "modules", path: `/courses/${c.id}/build` });
       });
-      lessons.filter((l: Record<string, unknown>) => String(l.title).toLowerCase().includes(q)).slice(0, 8).forEach((l: Record<string, unknown>) => {
+      lessons.filter((l: Record<string, unknown>) => String(l.title).toLowerCase().includes(q)).forEach((l: Record<string, unknown>) => {
         hits.push({ id: String(l.id), title: String(l.title), kind: "lessons", path: `/courses/${c.id}/learn/${l.id}` });
       });
     }
-    paths.filter((p: Record<string, unknown>) => String(p.title).toLowerCase().includes(q)).slice(0, 5).forEach((p: Record<string, unknown>) => hits.push({ id: String(p.id), title: String(p.title), kind: "paths", path: "/paths" }));
-    notes.filter((n: Record<string, unknown>) => `${n.title} ${n.body}`.toLowerCase().includes(q)).slice(0, 8).forEach((n: Record<string, unknown>) => hits.push({ id: String(n.id), title: String(n.title), kind: "notes", path: "/notes" }));
-    resources.filter((r: Record<string, unknown>) => `${r.title} ${r.tags}`.toLowerCase().includes(q)).slice(0, 8).forEach((r: Record<string, unknown>) => hits.push({ id: String(r.id), title: String(r.title), kind: "resources", path: "/resources" }));
-    practice.filter((p: Record<string, unknown>) => `${p.title} ${p.topic}`.toLowerCase().includes(q)).slice(0, 8).forEach((p: Record<string, unknown>) => hits.push({ id: String(p.id), title: String(p.title).slice(0, 80), kind: "practice", path: "/practice" }));
-    cards.filter((c: Record<string, unknown>) => `${c.front} ${c.back}`.toLowerCase().includes(q)).slice(0, 8).forEach((c: Record<string, unknown>) => hits.push({ id: String(c.id), title: String(c.front).slice(0, 80), kind: "flashcards", path: "/revision" }));
+    paths.filter((p: Record<string, unknown>) => String(p.title).toLowerCase().includes(q)).forEach((p: Record<string, unknown>) => hits.push({ id: String(p.id), title: String(p.title), kind: "paths", path: "/paths" }));
+    notes.filter((n: Record<string, unknown>) => `${n.title} ${n.body}`.toLowerCase().includes(q)).forEach((n: Record<string, unknown>) => hits.push({ id: String(n.id), title: String(n.title), kind: "notes", path: "/notes" }));
+    resources.filter((r: Record<string, unknown>) => `${r.title} ${r.tags}`.toLowerCase().includes(q)).forEach((r: Record<string, unknown>) => hits.push({ id: String(r.id), title: String(r.title), kind: "resources", path: "/resources" }));
+    practice.filter((p: Record<string, unknown>) => `${p.title} ${p.topic}`.toLowerCase().includes(q)).forEach((p: Record<string, unknown>) => hits.push({ id: String(p.id), title: String(p.title).slice(0, 80), kind: "practice", path: "/practice" }));
+    cards.filter((c: Record<string, unknown>) => `${c.front} ${c.back}`.toLowerCase().includes(q)).forEach((c: Record<string, unknown>) => hits.push({ id: String(c.id), title: String(c.front).slice(0, 80), kind: "flashcards", path: "/revision" }));
     return hits as T;
   }
 
@@ -3004,6 +2972,7 @@ export async function importStructuredCourse(
 
     try {
       await batch.commit();
+      clearStudyCache();
       if (!firstLessonId && slice.length > 0) firstLessonId = slice[0].lessonId;
       imported += slice.length;
     } catch (err) {

@@ -138,7 +138,7 @@ export default function Landing() {
                 <div className="mt-5 text-xs muted">
                   Want to look around first?{" "}
                   <Link to="/demo" className="link font-medium">
-                    Try the read-only Python demo
+                    Interactive demo
                   </Link>
                 </div>
               </motion.div>
@@ -481,13 +481,12 @@ export default function Landing() {
                 </h2>
                 <p className="text-sm sm:text-base">
                   Create a free workspace to save your courses, notes, progress,
-                  and study schedule privately. Or inspect the read-only Python
-                  curriculum demo first.
+                  and study schedule privately. Try building a Python module in the interactive demo first.
                 </p>
               </div>
               <div className="row wrap !gap-3">
                 <Button variant="secondary" asChild>
-                  <Link to="/demo">Open demo</Link>
+                  <Link to="/demo">Interactive demo</Link>
                 </Button>
                 <Button asChild>
                   <Link to="/signup">

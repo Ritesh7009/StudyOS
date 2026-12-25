@@ -164,12 +164,13 @@ export function Activity({ compact = false }: { compact?: boolean }) {
 }
 
 export default function Analytics() {
+  const [shown, setShown] = useState(6);
   const { data, error } = useData<AnalyticsData>("analytics");
-  const courses = useData<Summary[]>("courses?limit=200");
+  const courses = useData<Summary[]>("courses");
   const sessions =
     useData<(Item & { date: string; seconds: number })[]>("sessions");
 
-  if (!data) return <AnalyticsSkeleton error={error} />;
+  if (!data || !courses.data || !sessions.data) return <AnalyticsSkeleton error={error || courses.error || sessions.error} />;
 
   return (
     <>
@@ -273,9 +274,10 @@ export default function Analytics() {
 
           {sessions.data && sessions.data.length > 0 && (
             <section className="card stack">
-              <h3>Recent sessions</h3>
+              <h3>Study sessions</h3>
+              {shown < sessions.data.length && <Button variant="secondary" onClick={() => setShown(shown + 30)}>Show more sessions</Button>}
               <div>
-                {sessions.data.slice(0, 6).map((s) => (
+                {sessions.data.slice(0, shown).map((s) => (
                   <div className="line row" key={s.id}>
                     <span className="grow text-sm tabular">
                       {s.date} · {mins(s.seconds)}

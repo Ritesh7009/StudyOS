@@ -1,50 +1,17 @@
 services:
-  db:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_DB: studyos
-      POSTGRES_USER: studyos
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-replace-with-local-db-password}
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U studyos -d studyos"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  backend:
-    build:
-      context: ./backend
-    env_file:
-      - .env
-    environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql://studyos:${POSTGRES_PASSWORD:-replace-with-local-db-password}@db:5432/studyos}
-      APP_ENV: ${APP_ENV:-development}
-      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
-    depends_on:
-      db:
-        condition: service_healthy
-    ports:
-      - "8000:8000"
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live')"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-
-  frontend:
+  currio:
     build:
       context: .
-      dockerfile: Dockerfile.frontend
-    environment:
-      API_UPSTREAM: http://backend:8000
-    depends_on:
-      backend:
-        condition: service_healthy
+      args:
+        - VITE_PRIVACY_EMAIL
+        - VITE_SUPPORT_EMAIL
+        - VITE_RETENTION_NOTICE
     ports:
-      - "8080:80"
-
-volumes:
-  pgdata:
+      - "127.0.0.1:3000:3000"
+    environment:
+      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/live').then(r=>process.exit(r.ok?0:1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5

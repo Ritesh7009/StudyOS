@@ -330,7 +330,7 @@ test("Note editor uses user-scoped local drafts cleared on sign-out and tracks U
 test("src/lib/validation.ts rejects javascript:/data:/vbscript:/file: URLs and duplicate MCQ options", () => {
   const v = read("src/lib/validation.ts");
   assert.match(v, /javascript\|data\|vbscript\|file/);
-  assert.match(v, /\["http:", "https:", "mailto:"\]/);
+  assert.match(v, /\["http:", "https:"\]/);
   assert.match(v, /validateMcqOptions/);
   assert.match(v, /Add at least two distinct answer options/);
 

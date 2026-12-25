@@ -11,7 +11,7 @@ function cached(): Cached[] {
     if (!k.startsWith("note:")) continue;
     try {
       const parsed = JSON.parse(localStorage.getItem(k) || "");
-      if (parsed?.note?.id && parsed?.uid) out.push(parsed as Cached);
+      if (parsed?.note?.id && parsed?.uid && parsed.uid === localStorage.workspace) out.push(parsed as Cached);
     } catch {
       // Ignore malformed cached note entry
     }

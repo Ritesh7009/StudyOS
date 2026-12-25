@@ -57,9 +57,11 @@ export default function Learn() {
     );
   }
   if (!data) return <Loading error={error} />;
-  const l =
-    data.modules.flatMap((m) => m.lessons).find((l) => l.id === lid) ||
-    latest(data);
+  const l = lid === "current" ? latest(data) : data.modules.flatMap(m => m.lessons).find(lesson => lesson.id === lid);
+  if (!l && lid !== "current") return <div className="page stack" role="alert">
+    <h2>Lesson not found or removed</h2>
+    <Link className="link" to={"/courses/" + data.id}>Back to course</Link>
+  </div>;
   if (!l)
     return (
       <div className="page">
@@ -177,7 +179,7 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
     } catch {
       // ignore storage quota errors
     }
-    void save(base + "/progress", { active: true }, "PUT", false).then(() =>
+    void save(base + "/progress", { active: true, course_id: c.id }, "PUT", false).then(() =>
       qc.invalidateQueries({
         predicate: (q) => String(q.queryKey[0]).startsWith("courses"),
       }),
@@ -186,6 +188,7 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
     const media = matchMedia("(max-width:900px)");
     const resize = () => setOutline(!media.matches);
     const key = (e: KeyboardEvent) => {
+      if (document.querySelector('[role="dialog"], [role="menu"]')) return;
       if (e.key === "Escape" && media.matches) {
         setOutline(false);
         return;
@@ -215,7 +218,7 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
   async function checkpoint(seconds: number, end: boolean) {
     const stored = await save<Progress>(
       base + "/progress",
-      { seconds, ended: end },
+      { seconds, ended: end, course_id: c.id },
       "PUT",
       false,
     );

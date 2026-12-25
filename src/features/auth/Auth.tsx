@@ -43,7 +43,7 @@ function formatAuthError(err: unknown): string {
   const code = (err as { code?: string })?.code || "";
   switch (code) {
     case "auth/operation-not-allowed":
-      return "Email/Password sign-in is not enabled yet. Enable it in Firebase Console → Authentication → Sign-in method, or continue with Google.";
+      return "Email sign-in is unavailable. Try Google instead.";
     case "auth/email-already-in-use":
       return "An account with this email already exists. Try signing in instead.";
     case "auth/invalid-credential":
@@ -64,7 +64,7 @@ function formatAuthError(err: unknown): string {
     case "auth/requires-recent-login":
       return "Your session expired. Please sign in again.";
     case "auth/unauthorized-domain":
-      return "This domain is not authorized in Firebase Console → Authentication → Settings → Authorized domains.";
+      return "Sign-in is unavailable on this domain. Open currio.ai.studio to try again.";
     default:
       return (err as Error)?.message || "Authentication failed. Please try again.";
   }

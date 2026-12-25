@@ -180,7 +180,7 @@ export default function Import() {
   const [result, setResult] = useState<ImportCourseResult | null>(null);
   const [scratchCreated, setScratchCreated] = useState<Course | null>(null);
 
-  const courseList = useData<Summary[]>("courses?limit=200&sort=name");
+  const courseList = useData<Summary[]>("courses?sort=name");
   const selectedCourseFull = useData<Full>(
     "courses/" + destCourseId,
     Boolean(destCourseId) && tab !== "scratch",
@@ -1055,8 +1055,7 @@ export default function Import() {
         <div className="stack">
           {!youtube && !manualOpen && (
             <div role="alert" className="text-sm">
-              Automatic YouTube metadata preview requires <code>YOUTUBE_API_KEY</code> on the
-              server. Use <strong>Manual link entry</strong> below to add YouTube URLs directly.
+              Automatic preview is unavailable. Choose multiple sources, then <strong>Manual link entry</strong> to add videos.
             </div>
           )}
 

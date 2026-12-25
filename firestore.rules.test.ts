@@ -1,19 +1,189 @@
-/**
- * Firestore Security Rules Test Spec (Dirty Dozen payloads from security_spec.md)
- * Run locally against the Firebase Emulator Suite once @firebase/rules-unit-testing is installed:
- *   npx firebase emulators:exec --only firestore "npx vitest run firestore.rules.test.ts"
- */
-export const dirtyDozenCases = [
-  { id: 1, name: "Cross-account read", path: "/users/userB/notes/n1", actor: "userA", expected: "PERMISSION_DENIED" },
-  { id: 2, name: "Cross-account list", path: "/users/userB/courses", actor: "userA", expected: "PERMISSION_DENIED" },
-  { id: 3, name: "Owner spoofing on create", path: "/users/userA/courses/c1", actor: "userA", payload: { ownerId: "userB" }, expected: "PERMISSION_DENIED" },
-  { id: 4, name: "Owner mutation on update", path: "/users/userA/courses/c1", actor: "userA", payload: { ownerId: "userB" }, expected: "PERMISSION_DENIED" },
-  { id: 5, name: "Shadow field injection", path: "/users/userA/notes/n1", actor: "userA", payload: { isAdmin: true }, expected: "PERMISSION_DENIED" },
-  { id: 6, name: "Unverified email write", path: "/users/userA/courses/c1", actor: "userA_unverified", expected: "PERMISSION_DENIED" },
-  { id: 7, name: "ID poisoning (200 chars)", path: "/users/userA/courses/" + "a".repeat(200), actor: "userA", expected: "PERMISSION_DENIED" },
-  { id: 8, name: "Timestamp forgery", path: "/users/userA/sessions/s1", actor: "userA", payload: { createdAt: "2020-01-01T00:00:00Z" }, expected: "PERMISSION_DENIED" },
-  { id: 9, name: "Unbounded array (>50 courses)", path: "/users/userA/paths/p1", actor: "userA", payload: { coursesCount: 100 }, expected: "PERMISSION_DENIED" },
-  { id: 10, name: "Orphaned lesson create", path: "/users/userA/courses/missing/lessons/l1", actor: "userA", expected: "PERMISSION_DENIED" },
-  { id: 11, name: "Update append-only card_reviews", path: "/users/userA/card_reviews/r1", actor: "userA", payload: { rating: "easy" }, expected: "PERMISSION_DENIED" },
-  { id: 12, name: "Value type poisoning", path: "/users/userA/courses/c1", actor: "userA", payload: { title: 12345 }, expected: "PERMISSION_DENIED" },
-];
+import { test, after } from "node:test";
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+} from "@firebase/rules-unit-testing";
+import { readFileSync } from "node:fs";
+import { projectId } from "./tests/local.ts";
+import {
+  doc,
+  getDoc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  getDocs,
+  collection,
+  query,
+  where,
+  serverTimestamp,
+} from "firebase/firestore";
+
+const env = await initializeTestEnvironment({
+  projectId,
+  firestore: {
+    host: "127.0.0.1",
+    port: 8089,
+    rules: readFileSync("firestore.rules", "utf8"),
+  },
+});
+after(() => env.cleanup());
+const uid = "owner" + Date.now();
+const own = env.authenticatedContext(uid, { email_verified: true }).firestore();
+const unverified = env
+  .authenticatedContext(uid, { email_verified: false })
+  .firestore();
+const other = env
+  .authenticatedContext("other", { email_verified: true })
+  .firestore();
+const signedOut = env.unauthenticatedContext().firestore();
+const base = "users/" + uid;
+const course = base + "/courses/test";
+const stamp = serverTimestamp();
+const data = {
+  ownerId: uid,
+  title: "Python",
+  description: "",
+  category: "General",
+  cover: "Alpine",
+  difficulty: "Beginner",
+  archived: false,
+  version: 1,
+  createdAt: stamp,
+  updatedAt: stamp,
+};
+test("owner can create, read, list and update a valid course", async () => {
+  await assertSucceeds(setDoc(doc(own, course), data));
+  await assertSucceeds(getDoc(doc(own, course)));
+  await assertSucceeds(
+    getDocs(
+      query(collection(own, base + "/courses"), where("ownerId", "==", uid)),
+    ),
+  );
+  await assertSucceeds(
+    updateDoc(doc(own, course), { title: "Updated", updatedAt: stamp }),
+  );
+});
+for (const [label, actor] of [
+  ["anonymous", signedOut],
+  ["another account", other],
+] as const) {
+  test(label + " cannot read, list, create, edit or delete", async () => {
+    await assertFails(getDoc(doc(actor, course)));
+    await assertFails(
+      getDocs(
+        query(
+          collection(actor, base + "/courses"),
+          where("ownerId", "==", uid),
+        ),
+      ),
+    );
+    await assertFails(setDoc(doc(actor, course + "2"), data));
+    await assertFails(
+      updateDoc(doc(actor, course), { title: "Changed", updatedAt: stamp }),
+    );
+    await assertFails(deleteDoc(doc(actor, course)));
+  });
+}
+test("unverified users can read their own data but cannot write content", async () => {
+  await assertSucceeds(getDoc(doc(unverified, course)));
+  await assertFails(setDoc(doc(unverified, course + "3"), data));
+});
+for (const [label, patch] of Object.entries({
+  spoofed: { ownerId: "other" },
+  unexpected: { isAdmin: true },
+  timestamp: { createdAt: new Date(0) },
+  type: { title: 123 },
+  oversize: { title: "z".repeat(201) },
+})) {
+  test("rejects " + label + " on create and update", async () => {
+    await assertFails(setDoc(doc(own, course + label), { ...data, ...patch }));
+    await assertFails(
+      updateDoc(doc(own, course), { ...patch, updatedAt: stamp }),
+    );
+  });
+}
+test("invalid IDs, overfull paths and orphan modules are rejected", async () => {
+  await assertFails(setDoc(doc(own, course + "x".repeat(200)), data));
+  const path = {
+    ownerId: uid,
+    title: "Study",
+    description: "",
+    courses: [],
+    prerequisites: "",
+    milestones: "",
+    createdAt: stamp,
+    updatedAt: stamp,
+  };
+  await assertSucceeds(setDoc(doc(own, base + "/paths/p"), path));
+  await assertFails(
+    setDoc(doc(own, base + "/paths/q"), {
+      ...path,
+      courses: Array(51).fill("c"),
+    }),
+  );
+  const mod = {
+    ownerId: uid,
+    title: "M",
+    courseId: "test",
+    position: 0,
+    createdAt: stamp,
+    updatedAt: stamp,
+  };
+  await assertSucceeds(setDoc(doc(own, course + "/modules/m"), mod));
+  await assertFails(
+    setDoc(doc(own, base + "/courses/missing/modules/m"), {
+      ...mod,
+      courseId: "missing",
+    }),
+  );
+});
+test("valid lesson accepted, missing course and mismatched ownership rejected", async () => {
+  const lesson = {
+    ownerId: uid,
+    title: "Lesson",
+    courseId: "test",
+    moduleId: "m",
+    kind: "Text",
+    duration: 0,
+    required: true,
+    position: 0,
+    createdAt: stamp,
+    updatedAt: stamp,
+  };
+  await assertSucceeds(setDoc(doc(own, course + "/lessons/l"), lesson));
+  await assertFails(
+    setDoc(doc(own, base + "/courses/missing/lessons/l"), {
+      ...lesson,
+      courseId: "missing",
+    }),
+  );
+  await assertFails(
+    setDoc(doc(own, course + "/lessons/foreign"), {
+      ...lesson,
+      ownerId: "other",
+    }),
+  );
+  await assertFails(getDoc(doc(other, course + "/lessons/l")));
+});
+test("attempts and reviews remain immutable and private", async () => {
+  for (const rel of ["practice/p/attempts/a", "card_reviews/r"]) {
+    const path = base + "/" + rel;
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), path), { ownerId: uid });
+    });
+    await assertSucceeds(getDoc(doc(own, path)));
+    await assertFails(updateDoc(doc(own, path), { rating: "easy" }));
+    await assertFails(deleteDoc(doc(own, path)));
+    await assertFails(getDoc(doc(other, path)));
+  }
+});
+test("deletion lock is server-only and freezes workspace writes", async () => {
+  const path = "accountCleanup/" + uid;
+  await assertFails(setDoc(doc(own, path), { phase: "data" }));
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), path), { phase: "data" });
+  });
+  await assertFails(deleteDoc(doc(own, path)));
+  await assertFails(setDoc(doc(own, course + "4"), data));
+});

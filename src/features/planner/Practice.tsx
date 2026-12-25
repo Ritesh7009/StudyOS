@@ -144,7 +144,7 @@ function PracticeModal({
   const [title, setTitle] = useState(initialTitle);
   const [optionsRaw, setOptionsRaw] = useState(initialOptionsRaw);
   const [correctAnswer, setCorrectAnswer] = useState(
-    editing?.kind === "True/False" ? "True" : "",
+    editing?.correct_answer || (editing?.kind === "True/False" ? "True" : ""),
   );
   const [language, setLanguage] = useState(initialLanguage);
   const [starterCode, setStarterCode] = useState(initialStarterCode);
@@ -161,8 +161,7 @@ function PracticeModal({
     topic !== initialTopic ||
     title !== initialTitle ||
     optionsRaw !== initialOptionsRaw ||
-    (kind === "Multiple choice" && correctAnswer !== "") ||
-    (kind === "True/False" && editing?.kind !== "True/False" && correctAnswer !== "True") ||
+    correctAnswer !== (editing?.correct_answer || "") ||
     language !== initialLanguage ||
     starterCode !== initialStarterCode ||
     examples !== initialExamples ||
@@ -500,8 +499,8 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
   const [statusFilter, setStatusFilter] = useState<"all" | "open" | "done">("all");
   const [submittingId, setSubmittingId] = useState<string | null>(null);
 
-  const { data, error } = useData<PracticeItem[]>("practice?limit=500");
-  const attempts = useData<AttemptItem[]>("attempts?limit=500");
+  const { data, error } = useData<PracticeItem[]>("practice");
+  const attempts = useData<AttemptItem[]>("attempts");
   const q = search.trim().toLowerCase();
 
   const items = data?.filter((t) => {
@@ -595,13 +594,13 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
         </div>
       )}
 
-      {!items ? (
-        <ListPageSkeleton error={error} />
+      {!items || !attempts.data ? (
+        <ListPageSkeleton error={error || attempts.error} />
       ) : !items.length ? (
         <div className="card stack">
           <div className="row">
             <Code2 className="w-4 h-4" />
-            <h3>No practice items yet</h3>
+            <h3>{data?.length ? "No matching practice items" : "No practice items yet"}</h3>
           </div>
           <p className="text-sm">
             Create quizzes, short-answer drills, coding exercises, or project checklists.
@@ -791,7 +790,7 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
                     Attempt history ({history.length})
                   </summary>
                   <div className="stack mt-2">
-                    {history.slice(0, 5).map((a) => (
+                    {history.map((a) => (
                       <div className="line row wrap text-xs" key={a.id}>
                         {a.correct === true ? (
                           <CheckCircle2 className="w-3.5 h-3.5 green shrink-0" />

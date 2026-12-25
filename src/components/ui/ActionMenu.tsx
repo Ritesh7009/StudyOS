@@ -5,6 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { toast } from "sonner";
 import { createPortal } from "react-dom";
 import { MoreHorizontal } from "lucide-react";
 
@@ -130,7 +131,7 @@ export default function ActionMenu({ label, items, className = "" }: Props) {
             aria-label={label}
             className="action-menu-popover"
             style={{
-              top: pos.top,
+              maxHeight: "calc(100dvh - 16px)", overflowY: "auto", top: pos.top,
               left: pos.left,
               visibility: pos.ready ? "visible" : "hidden",
             }}
@@ -178,7 +179,7 @@ export default function ActionMenu({ label, items, className = "" }: Props) {
                     e.stopPropagation();
                     setOpen(false);
                     btnRef.current?.focus();
-                    void item.onSelect();
+                    void Promise.resolve().then(item.onSelect).catch(e => toast.error(e instanceof Error ? e.message : "Action failed."));
                   }}
                 >
                   {item.icon && (

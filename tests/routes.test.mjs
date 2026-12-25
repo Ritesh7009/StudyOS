@@ -1,0 +1,46 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+test("production entry, deep links, assets, health, API boundaries and deletion gate", async (t) => {
+  const proc = spawn(process.execPath, ["server.ts"], {
+    env: {
+      PATH: process.env.PATH,
+      PORT: "4193",
+      NODE_ENV: "production",
+      HOST: "127.0.0.1",
+    },
+  });
+  t.after(() => proc.kill());
+  await Promise.race([
+    once(proc.stdout, "data"),
+    once(proc, "exit").then(() => {
+      throw Error("server stopped");
+    }),
+  ]);
+  const get = (path) => fetch("http://127.0.0.1:4193" + path);
+  const html = await (await get("/")).text();
+  assert.match(html, /Currio/);
+  assert.doesNotMatch(html, /firestore-.*\.js/);
+  assert.equal(await (await get("/courses/demo/learn/current")).text(), html);
+  assert.equal(
+    (await get(html.match(/src="(\/assets\/index-.*?\.js)"/)[1])).status,
+    200,
+  );
+  assert.equal((await get("/health/live")).status, 200);
+  assert.equal(
+    (await (await get("/health/ready")).json()).deletion_enabled,
+    false,
+  );
+  for (const path of ["/assets/missing.js", "/health/unknown"])
+    assert.equal((await get(path)).status, 404);
+  const disabled = await fetch("http://127.0.0.1:4193/api/v1/account", {
+    method: "DELETE",
+    headers: { "X-StudyOS": "1" },
+  });
+  assert.equal(disabled.status, 503);
+  assert.match((await disabled.json()).detail, /unavailable/);
+  const anon = await get("/api/v1/youtube/preview");
+  assert.equal(anon.status, 401);
+  assert.match(anon.headers.get("content-type"), /json/);
+});

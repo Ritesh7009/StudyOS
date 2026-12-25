@@ -52,10 +52,10 @@ export default function YouTube({
     const timer = setTimeout(() => {
       if (!ready) fail(true);
     }, 18000);
-    function store(end = false) {
+    function store(end = false, flush = true) {
       if (!ready || !p) return;
       const sec = Math.floor(p.getCurrentTime() || 0);
-      if (!end && Math.abs(sec - lastSaved.current) < 10) return;
+      if (!end && (sec === lastSaved.current || (!flush && Math.abs(sec - lastSaved.current) < 10))) return;
       lastSaved.current = sec;
       save.current(sec, end);
     }
@@ -63,7 +63,7 @@ export default function YouTube({
       if (document.hidden) store();
     };
     const interval = setInterval(() => {
-      if (ready && p?.getPlayerState() === 1) store();
+      if (ready && p?.getPlayerState() === 1) store(false, false);
     }, 45000);
     document.addEventListener("visibilitychange", visibility);
     window.addEventListener("pagehide", visibility);
@@ -79,7 +79,7 @@ export default function YouTube({
           playerVars: {
             origin: location.origin,
             playsinline: 1,
-            start: seek ?? Math.max(l.start, l.progress?.seconds || 0),
+            start: Math.max(l.start || 0, Math.floor((seek ?? l.progress?.seconds) || 0)),
             ...(l.end ? { end: l.end } : {}),
           },
           events: {

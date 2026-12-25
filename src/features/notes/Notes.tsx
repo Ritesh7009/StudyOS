@@ -244,8 +244,6 @@ export function Editor({
         if (latest.current === content) {
           clearDraft();
           setHasDraftNotice(false);
-        } else {
-          saveDraftLocal(title, body, tags);
         }
         if (mounted.current) {
           setSaveFailed(false);
@@ -258,7 +256,7 @@ export function Editor({
         return true;
       } catch (e) {
         const msg = (e as Error).message || "Could not save note";
-        saveDraftLocal(snapTitle, snapBody, snapTags);
+        if (latest.current === content) saveDraftLocal(snapTitle, snapBody, snapTags);
         if (mounted.current) {
           setSaveFailed(true);
           if (/conflict|modified/i.test(msg)) setStatus("Conflict detected");
@@ -579,12 +577,11 @@ export default function Notes({ lesson, position, seek }: Props) {
     [selectedId, setSelectedId] = useState<string>(""),
     [query, search] = useState(""),
     [course, filter] = useState("");
-  const list = useData<Summary[]>("courses?limit=200&sort=name", !lesson);
+  const list = useData<Summary[]>("courses?sort=name", !lesson);
   const { data, error } = useData<Note[]>(
     "notes?q=" +
       encodeURIComponent(useDebounce(query)) +
-      (lesson ? "&lesson_id=" + lesson : course ? "&course_id=" + course : "") +
-      "&limit=500",
+      (lesson ? "&lesson_id=" + lesson : course ? "&course_id=" + course : ""),
   );
   const activeNote =
     data?.find((n) => n.id === selectedId) || data?.[0] || null;

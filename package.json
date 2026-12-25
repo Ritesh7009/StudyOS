@@ -1,14 +1,17 @@
 {
   "name": "currio",
-  "version": "1.0.0",
+  "version": "2.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build",
-    "start": "node server.ts",
-    "lint": "tsc --noEmit",
-    "typecheck": "tsc --noEmit"
+    "start": "NODE_ENV=production node server.ts",
+    "lint": "eslint src server server.ts tests firestore.rules firestore.rules.test.ts vite.config.ts playwright.config.ts",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json",
+    "test": "node --import tsx --test tests/unit.test.ts tests/bookmarks.test.tsx && node tests/studyos-regression.test.mjs",
+    "test:routes": "node --test tests/routes.test.mjs",
+    "test:emulators": "vite build --mode emulator --outDir dist-test && firebase emulators:exec --only auth,firestore --project demo-currio \"sh tests/emulated.sh\""
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -29,6 +32,7 @@
     "eslint": "^10.17.0",
     "express": "^5.1.0",
     "firebase": "^13.5.1",
+    "firebase-admin": "^14.7.0",
     "lucide-react": "^1.95.0",
     "motion": "^15.0.3",
     "react": "^19.3.1",
@@ -48,11 +52,16 @@
     "zustand": "^5.1.1"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "@playwright/test": "1.66.1",
     "@types/express": "^5.0.3",
     "@types/node": "^22.15.0",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "firebase-tools": "^16.0.1",
     "tsx": "^4.20.3",
-    "typescript": "^5.9.3"
-  }
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.77.0"
+  },
+  "packageManager": "bun@1.5.0"
 }

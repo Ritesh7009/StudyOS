@@ -21,7 +21,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import Shell, { nav } from "../components/layout/Shell";
-import { Modal, Loading, toggleTheme } from "../components/ui/common";
+import { Modal, Loading, resolveLightTheme, toggleTheme } from "../components/ui/common";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
 import { open, close, useDialog } from "../stores/dialog";
 import { CourseForm, LessonForm, ModuleForm } from "../features/courses/Forms";
@@ -121,7 +121,7 @@ function Palette({ create }: { create: boolean }) {
     "search?q=" + encodeURIComponent(q),
     !!q && !create,
   );
-  const recent = useData<Summary[]>("courses?limit=1", !create);
+  const recent = useData<Summary[]>("courses", !create);
   const actions: [string, string][] = [
     ["Create course from scratch", "course"],
     ["Create course from YouTube playlist", "playlist"],
@@ -136,10 +136,10 @@ function Palette({ create }: { create: boolean }) {
       ["Toggle light/dark theme", "theme"],
       ...nav.map(([p, t]) => [t, "/" + p] as [string, string]),
     );
-    if (recent.data?.[0]?.accessed)
+    if (recent.data?.[0]?.lastLessonId)
       actions.unshift([
         "Continue learning",
-        "/courses/" + recent.data[0].id + "/learn/current",
+        "/courses/" + recent.data[0].id + "/learn/" + recent.data[0].lastLessonId,
       ]);
   }
   function run(path: string) {
@@ -284,7 +284,7 @@ export default function Workspace() {
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
-        !useDialog.getState().mode &&
+        !useDialog.getState().mode && !document.querySelector('[role="dialog"], [role="menu"]') &&
         (e.ctrlKey || e.metaKey) &&
         e.key.toLowerCase() === "k"
       ) {
@@ -294,7 +294,7 @@ export default function Workspace() {
     }
     function onStorage(e: StorageEvent) {
       if (e.key === "theme") {
-        document.documentElement.classList.toggle("light", e.newValue === "light");
+        document.documentElement.classList.toggle("light", resolveLightTheme(e.newValue));
         window.dispatchEvent(new Event("studyos:theme"));
       }
     }

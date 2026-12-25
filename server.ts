@@ -1,25 +1,24 @@
-import crypto from "node:crypto";
+import { accountRoutes } from "./server/accounts.ts";
+import { getAuth } from "firebase-admin/auth";
 import fs from "node:fs";
 import path from "node:path";
 import express from "express";
 import type { Request, Response, NextFunction } from "express";
 
 const PORT = Number(process.env.PORT) || 3000;
-const HOST = "0.0.0.0";
+const HOST = process.env.CURRIO_TEST === "1" ? "127.0.0.1" : process.env.HOST || "0.0.0.0";
 const YOUTUBE_API_KEY = (process.env.YOUTUBE_API_KEY || "").trim();
 
 const firebaseConfigPath = path.resolve(process.cwd(), "firebase-applet-config.json");
-let FIREBASE_PROJECT_ID = (process.env.FIREBASE_PROJECT_ID || "").trim();
-if (!FIREBASE_PROJECT_ID && fs.existsSync(firebaseConfigPath)) {
-  try {
-    const cfg = JSON.parse(fs.readFileSync(firebaseConfigPath, "utf8")) as {
-      projectId?: string;
-    };
-    FIREBASE_PROJECT_ID = String(cfg.projectId || "").trim();
-  } catch {
-    FIREBASE_PROJECT_ID = "";
-  }
-}
+const emulator = process.env.CURRIO_TEST === "1";
+if (emulator && (process.env.FIREBASE_AUTH_EMULATOR_HOST !== "127.0.0.1:9099" ||
+    process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:8089")) throw new Error("Missing local emulators");
+if (!emulator && (process.env.FIREBASE_AUTH_EMULATOR_HOST || process.env.FIRESTORE_EMULATOR_HOST))
+  throw new Error("Emulator variables require explicit test mode");
+const config = JSON.parse(fs.readFileSync(firebaseConfigPath, "utf8"));
+const FIREBASE_PROJECT_ID = emulator ? "demo-currio" : config.projectId;
+const databaseId = emulator ? "(default)" : config.firestoreDatabaseId;
+if (!databaseId || !FIREBASE_PROJECT_ID) throw new Error("Firebase configuration missing");
 
 class HttpError extends Error {
   status: number;
@@ -40,82 +39,6 @@ function checkRateLimit(bucket: string, limit: number, windowMs = 60_000) {
   rateHits.set(bucket, list);
 }
 
-// Verify Firebase ID tokens using Google's public x509 certs (zero IAM or service account key needed).
-const CERTS_URL =
-  "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
-let cachedCerts: Record<string, string> = {};
-let certsExpireAt = 0;
-
-async function getGoogleCerts(): Promise<Record<string, string>> {
-  if (Date.now() < certsExpireAt && Object.keys(cachedCerts).length > 0) {
-    return cachedCerts;
-  }
-  const res = await fetch(CERTS_URL, { signal: AbortSignal.timeout(8_000) });
-  if (!res.ok) throw new HttpError(503, "Unable to verify authentication token right now.");
-  const maxAgeMatch = /max-age=(\d+)/i.exec(res.headers.get("cache-control") || "");
-  const ttlMs = maxAgeMatch ? Number(maxAgeMatch[1]) * 1000 : 3600_000;
-  cachedCerts = (await res.json()) as Record<string, string>;
-  certsExpireAt = Date.now() + Math.max(60_000, ttlMs);
-  return cachedCerts;
-}
-
-function decodeBase64UrlJson<T>(segment: string): T | null {
-  try {
-    return JSON.parse(Buffer.from(segment, "base64url").toString("utf8")) as T;
-  } catch {
-    return null;
-  }
-}
-
-async function verifyFirebaseIdToken(token: string): Promise<{ uid: string; emailVerified: boolean }> {
-  if (!FIREBASE_PROJECT_ID) {
-    throw new HttpError(503, "Firebase project ID is not configured.");
-  }
-  const parts = token.split(".");
-  if (parts.length !== 3) throw new HttpError(401, "Invalid authentication token.");
-  const [headerB64, payloadB64, sigB64] = parts;
-  const header = decodeBase64UrlJson<{ alg?: string; kid?: string }>(headerB64);
-  const payload = decodeBase64UrlJson<{
-    aud?: string;
-    iss?: string;
-    sub?: string;
-    exp?: number;
-    iat?: number;
-    email_verified?: boolean;
-  }>(payloadB64);
-
-  if (!header || !payload || header.alg !== "RS256" || !header.kid) {
-    throw new HttpError(401, "Invalid authentication token header.");
-  }
-  const nowSec = Math.floor(Date.now() / 1000);
-  if (typeof payload.exp === "number" && payload.exp <= nowSec) {
-    throw new HttpError(401, "Firebase authentication expired. Please sign in again.");
-  }
-  if (
-    payload.aud !== FIREBASE_PROJECT_ID ||
-    payload.iss !== `https://securetoken.google.com/${FIREBASE_PROJECT_ID}` ||
-    typeof payload.sub !== "string" ||
-    !payload.sub ||
-    typeof payload.exp !== "number" ||
-    typeof payload.iat !== "number" ||
-    payload.iat > nowSec + 300
-  ) {
-    throw new HttpError(401, "Authentication token invalid.");
-  }
-
-  const certs = await getGoogleCerts();
-  const certPem = certs[header.kid];
-  if (!certPem) throw new HttpError(401, "Unknown token signing key.");
-
-  const verifier = crypto.createVerify("RSA-SHA256");
-  verifier.update(`${headerB64}.${payloadB64}`);
-  verifier.end();
-  const ok = verifier.verify(certPem, Buffer.from(sigB64, "base64url"));
-  if (!ok) throw new HttpError(401, "Invalid token signature.");
-
-  return { uid: payload.sub, emailVerified: Boolean(payload.email_verified) };
-}
-
 type AuthedRequest = Request & { firebaseUid?: string; emailVerified?: boolean };
 
 async function requireFirebaseAuth(req: AuthedRequest, _res: Response, next: NextFunction) {
@@ -124,9 +47,10 @@ async function requireFirebaseAuth(req: AuthedRequest, _res: Response, next: Nex
     if (!header.startsWith("Bearer ")) {
       throw new HttpError(401, "Sign in to continue.");
     }
-    const verified = await verifyFirebaseIdToken(header.slice(7).trim());
+    const verified = await getAuth().verifyIdToken(header.slice(7).trim())
+      .catch(() => {throw new HttpError(401, "Sign in again to continue.");});
     req.firebaseUid = verified.uid;
-    req.emailVerified = verified.emailVerified;
+    req.emailVerified = Boolean(verified.email_verified);
     next();
   } catch (err) {
     next(err);
@@ -275,6 +199,7 @@ app.get("/health/ready", (_req, res) =>
     ok: true,
     mode: "firebase-client-sdk",
     firebase_project_configured: Boolean(FIREBASE_PROJECT_ID),
+    deletion_enabled: process.env.ACCOUNT_ERASURE === "erase-all",
     youtube_configured: Boolean(YOUTUBE_API_KEY),
   }),
 );
@@ -291,6 +216,7 @@ api.use((req, res, next) => {
   }
   next();
 });
+accountRoutes(api, FIREBASE_PROJECT_ID, databaseId);
 api.use(requireFirebaseAuth);
 
 type PlaylistDetail = {
@@ -660,13 +586,18 @@ app.use((err: unknown, req: Request, res: Response, next: NextFunction): void =>
 });
 
 async function start() {
-  const distDir = path.resolve(process.cwd(), "dist");
+  const distDir = path.resolve(process.cwd(), emulator ? "dist-test" : "dist");
   const useProdStatic = process.env.NODE_ENV === "production" && fs.existsSync(distDir);
+  if (process.env.NODE_ENV === "production" && !useProdStatic) throw new Error("Build dist first");
   if (useProdStatic) {
     app.use(express.static(distDir));
     app.use((req, res) => {
       if (req.path.startsWith("/api/")) {
         res.status(404).json({ detail: "Not found." });
+        return;
+      }
+      if (req.method !== "GET" && req.method !== "HEAD" || /^\/(assets|health|api)(\/|$)/.test(req.path)) {
+        res.sendStatus(404);
         return;
       }
       res.sendFile(path.join(distDir, "index.html"));

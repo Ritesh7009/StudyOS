@@ -4,7 +4,7 @@ export type UrlCheck =
 
 /**
  * Validates and normalizes external URLs for resources and lessons.
- * Permits only http:, https:, and mailto: protocols.
+ * Permits only http: and https: protocols.
  */
 export function validateSafeUrl(raw: string, required = true): UrlCheck {
   const trimmed = (raw || "").trim();
@@ -16,17 +16,18 @@ export function validateSafeUrl(raw: string, required = true): UrlCheck {
   if (/^\s*(javascript|data|vbscript|file):/i.test(trimmed)) {
     return {
       ok: false,
-      error: "Unsupported URL protocol. Use https://, http://, or mailto:.",
+      error: "Unsupported URL protocol. Use https://, http://.",
     };
   }
   try {
     const parsed = new URL(trimmed);
-    if (!["http:", "https:", "mailto:"].includes(parsed.protocol)) {
+    if (!["http:", "https:"].includes(parsed.protocol)) {
       return {
         ok: false,
-        error: "Unsupported URL protocol. Use https://, http://, or mailto:.",
+        error: "Unsupported URL protocol. Use https://, http://.",
       };
     }
+    if (parsed.href.length > 2000) return {ok:false,error:"Use a URL of at most 2,000 characters."};
     return { ok: true, value: parsed.toString() };
   } catch {
     return {
@@ -59,6 +60,7 @@ export function validateMcqOptions(rawLines: string): {
     seen.add(key);
     options.push(trimmed);
   }
+  if (options.length > 10) return {options, error: "Use at most 10 options."};
   if (options.length < 2) {
     return { options, error: "Add at least two distinct answer options." };
   }

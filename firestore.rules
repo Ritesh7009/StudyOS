@@ -32,7 +32,7 @@ service cloud.firestore {
     }
 
     function isVerifiedOwner(userId) {
-      return isVerified() && request.auth.uid == userId;
+      return isVerified() && request.auth.uid == userId && !exists(/databases/$(database)/documents/accountCleanup/$(userId));
     }
 
     function isOptString(data, key, maxLen) {
@@ -308,6 +308,7 @@ service cloud.firestore {
       allow list: if false;
       allow create: if isValidId(userId)
         && isOwner(userId)
+        && !exists(/databases/$(database)/documents/accountCleanup/$(userId))
         && isValidUserProfile(incoming(), userId)
         && incoming().keys().hasAll(['ownerId', 'name', 'email', 'daily', 'days', 'auto_complete', 'auto_next', 'theme', 'createdAt', 'updatedAt'])
         && incoming().keys().hasOnly(['ownerId', 'name', 'email', 'demo', 'daily', 'days', 'auto_complete', 'auto_next', 'theme', 'createdAt', 'updatedAt'])
@@ -315,12 +316,13 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId)
         && isOwner(userId)
+        && !exists(/databases/$(database)/documents/accountCleanup/$(userId))
         && isValidUserProfile(incoming(), userId)
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'daily', 'days', 'auto_complete', 'auto_next', 'theme', 'updatedAt']);
-      allow delete: if isValidId(userId) && isOwner(userId);
+      allow delete: if false; // account deletion requires the server reauthentication check
 
       // Courses
       match /courses/{courseId} {

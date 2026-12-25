@@ -92,7 +92,12 @@ const DEMO_CARDS = [
 ];
 
 export default function DemoWorkspace() {
-  const allLessons = DEMO_MODULES.flatMap((m) => m.lessons);
+  const sample = DEMO_MODULES.flatMap(m => m.lessons);
+  const [modules, setModules] = useState(DEMO_MODULES);
+  const [organizing, setOrganizing] = useState(false);
+  const [selected, setSelected] = useState(sample.map(l => l.id));
+  const [title, setTitle] = useState("My Python module");
+  const allLessons = modules.flatMap(m => m.lessons);
   const [activeId, setActiveId] = useState(allLessons[0].id);
   const [completed, setCompleted] = useState<string[]>([allLessons[0].id]);
   const [cardIdx, setCardIdx] = useState(0);
@@ -112,7 +117,7 @@ export default function DemoWorkspace() {
     <div className="lp-shell">
       <div className="demo row wrap justify-center !gap-3" role="status">
         <span>
-          <strong>Read-only example preview</strong> — sample Python curriculum
+          <strong>Interactive demo</strong> — sample Python curriculum
           stored temporarily in your browser only. Create an account to save
           your own courses and progress.
         </span>
@@ -145,6 +150,31 @@ export default function DemoWorkspace() {
       </header>
 
       <main className="page">
+        {organizing ? (
+          <form className="card stack" onSubmit={e => {
+            e.preventDefault();
+            const lessons = sample.filter(l => selected.includes(l.id));
+            if (!lessons.length || !title.trim()) return;
+            setModules([{title:title.trim(), lessons}]);
+            setCompleted([]);
+            setActiveId(lessons[0].id);
+            setRevealed(false);
+            setOrganizing(false);
+          }}>
+            <h1>Organize a sample playlist</h1>
+            <label>Module title<input value={title} required maxLength={200} onChange={e => setTitle(e.target.value)} /></label>
+            {sample.map(l => <label className="row" key={l.id}>
+              <input type="checkbox" checked={selected.includes(l.id)} onChange={e =>
+                setSelected(e.target.checked ? [...selected, l.id] : selected.filter(id => id !== l.id))} />
+              {l.title} · {l.duration}
+            </label>)}
+            <div className="row wrap">
+              <Button disabled={!selected.length || !title.trim()}>Build module and open first lesson</Button>
+              <Button type="button" variant="secondary" onClick={() => setOrganizing(false)}>Cancel</Button>
+            </div>
+          </form>
+        ) : <>
+          <Button onClick={() => setOrganizing(true)}>Organize a sample playlist</Button>
         <div className="row wrap">
           <div className="grow">
             <h1>Example: Python Fundamentals &amp; APIs</h1>
@@ -156,8 +186,11 @@ export default function DemoWorkspace() {
           <Button
             variant="secondary"
             onClick={() => {
-              setCompleted([allLessons[0].id]);
-              setActiveId(allLessons[0].id);
+              setModules(DEMO_MODULES);
+              setSelected(sample.map(l => l.id));
+              setTitle("My Python module");
+              setCompleted([sample[0].id]);
+              setActiveId(sample[0].id);
               setRevealed(false);
               setCardIdx(0);
             }}
@@ -172,7 +205,7 @@ export default function DemoWorkspace() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           <aside className="lg:col-span-4 card stack">
             <h2>Curriculum</h2>
-            {DEMO_MODULES.map((m) => (
+            {modules.map((m) => (
               <div className="stack !gap-1" key={m.title}>
                 <small className="font-medium mt-1">{m.title}</small>
                 {m.lessons.map((l) => {
@@ -296,6 +329,7 @@ export default function DemoWorkspace() {
             </div>
           </div>
         </div>
+        </>}
       </main>
     </div>
   );

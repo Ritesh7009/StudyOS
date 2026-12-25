@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { toast } from "sonner";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { auth, parseFriendlyError } from "../lib/firebase";
-import { ensureUserProfile, firestoreRequest } from "./firestoreApi";
+
 
 export type User = {
   id: string;
@@ -51,7 +51,7 @@ function resolveApiBase(raw?: string): string {
   }
 }
 
-let apiBase = resolveApiBase(import.meta.env.VITE_API_BASE_URL);
+let apiBase = resolveApiBase(import.meta.env?.VITE_API_BASE_URL);
 let integratedProxyConfirmed = false;
 let authSubscribed = false;
 let youtubeEnabled = false;
@@ -87,7 +87,10 @@ export function accept(s?: Session) {
   }
   if (s) localStorage.workspace = s.user.id;
   else localStorage.removeItem("workspace");
-  if (!s || s.user.id !== useAuth.getState().user?.id) qc.clear();
+  if (!s || s.user.id !== useAuth.getState().user?.id) {
+    qc.clear();
+    if (useAuth.getState().user) void import("./firestoreApi").then(m => m.clearStudyCache());
+  }
   useAuth.setState({ user: s?.user, ready: true });
 }
 
@@ -191,6 +194,37 @@ export async function api<T = unknown>(
 ): Promise<T> {
   const clean = path.replace(/^\/+/, "");
 
+  if (clean === "users/me/export") {
+    const user = auth.currentUser;
+    if (!user) throw new Error("Sign in first.");
+    const data = await (await import("./firestoreApi")).firestoreRequest<Record<string, unknown>>(clean);
+    if (user !== auth.currentUser) throw new Error("Account changed. Please retry.");
+    const res = await fetch("/api/v1/account/attempts", {
+      headers: { Authorization: "Bearer " + await user.getIdToken() },
+    });
+    if (!res.ok) throw new Error("Could not verify historical practice attempts. Retry export.");
+    const extra = await res.json();
+    if (user !== auth.currentUser) throw new Error("Account changed. Please retry.");
+    if (extra.available) data.allAttempts = extra.attempts;
+    else {
+      data.exportWarning = "Attempts belonging to previously deleted exercises could not be checked.";
+      toast.warning(String(data.exportWarning));
+    }
+    data.deviceDrafts = Object.keys(localStorage).flatMap(key => {
+      if (!key.startsWith("currio:note-draft:" + user.uid + ":") && !key.startsWith("note:")) return [];
+      const raw = localStorage.getItem(key);
+      let value;
+      try {
+        value = JSON.parse(raw || "null");
+      } catch {
+        if (key.startsWith("note:")) return []; // Cannot attribute corrupt, unscoped entries.
+        value = raw;
+      }
+      return key.startsWith("note:") && value?.uid !== user.uid ? [] : [{key, value}];
+    });
+    return data as T;
+  }
+
   // Handle logout via Firebase Auth
   if (clean === "auth/logout") {
     await signOut(auth);
@@ -208,7 +242,7 @@ export async function api<T = unknown>(
     return fetchYouTubeProxy<T>(clean, method, body, signal);
   }
 
-  return firestoreRequest<T>(clean, method, body);
+  return (await import("./firestoreApi")).firestoreRequest<T>(clean, method, body);
 }
 
 export function refresh(): Promise<boolean> {
@@ -220,7 +254,7 @@ export function refresh(): Promise<boolean> {
     onAuthStateChanged(auth, async (fbUser) => {
       if (fbUser) {
         try {
-          await ensureUserProfile(
+          await (await import("./firestoreApi")).ensureUserProfile(
             fbUser.uid,
             fbUser.displayName || fbUser.email?.split("@")[0] || "Learner",
             fbUser.email || "",
@@ -228,6 +262,7 @@ export function refresh(): Promise<boolean> {
         } catch (e) {
           toast.error(parseFriendlyError(e));
         }
+        if (auth.currentUser !== fbUser) return;
         accept({
           user: {
             id: fbUser.uid,
@@ -267,7 +302,17 @@ export async function save<T = unknown>(
 ) {
   try {
     const out = await api<T>(path, method, body);
-    if (invalidate) await qc.invalidateQueries();
+    if (invalidate) {
+      const domain = path.split("/")[0];
+      const affected: Record<string,string[]> = {
+        cards:["cards","analytics","search"], decks:["decks","cards","analytics"],
+        notes:["notes","analytics","search"], tasks:["tasks","analytics"], planner:["tasks","analytics"],
+        attempts:["practice","attempts","analytics"], practice:["practice","attempts","search","analytics"],
+        sessions:["sessions","analytics"], resources:["resources","analytics","search"], bookmarks:["bookmarks","analytics"],
+      };
+      await qc.invalidateQueries({predicate: q => !affected[domain] ||
+        affected[domain].includes(String(q.queryKey[0]).split(/[/?]/)[0])});
+    }
     return out;
   } catch (e) {
     toast.error(parseFriendlyError(e));
@@ -315,7 +360,7 @@ export function download(name: string, data: unknown) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
-window.addEventListener("storage", (e) => {
+if (typeof window !== "undefined") window.addEventListener("storage", (e) => {
   if (e.key === "workspace" && e.newValue !== useAuth.getState().user?.id)
     location.reload();
 });

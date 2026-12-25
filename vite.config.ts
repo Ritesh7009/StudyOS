@@ -46,12 +46,25 @@ export default defineConfig({
         ],
       },
       workbox: {
+        globIgnores: ["**/Analytics-*.js", "**/Notes-*.js", "**/Builder-*.js", "**/firestore-*.js"],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         globPatterns: ["**/*.{html,js,css,woff2,webp,svg,png}"],
         navigateFallbackDenylist: [/^\/api/, /^\/health/],
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        onlyExplicitManualChunks: true,
+        manualChunks(id) {
+          if (id.includes("/@firebase/firestore/")) return "firestore";
+          if (id.includes("/@firebase/auth/")) return "auth-sdk";
+          if (id.includes("/node_modules/react-dom/")) return "react-dom";
+        },
+      },
+    },
+  },
   server: {
     host: "0.0.0.0",
     port: 3000,

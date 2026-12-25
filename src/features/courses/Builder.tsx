@@ -165,6 +165,7 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
   useEffect(() => {
     if (preview) return;
     function onKey(e: KeyboardEvent) {
+      if (document.querySelector('[role="dialog"], [role="menu"]')) return;
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const k = e.key.toLowerCase();
       if (k === "s") {
@@ -597,7 +598,7 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
         {preview && active && (
           <Button asChild>
             <Link to={path + "/learn/" + active.id}>
-              {active.progress ? "Resume" : "Start learning"}
+              {active.progress?.accessed ? "Resume" : "Start learning"}
             </Link>
           </Button>
         )}

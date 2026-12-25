@@ -82,8 +82,8 @@ export default function Shell({
   const [verifying, setVerifying] = useState(false);
   const user = useAuth((s) => s.user)!;
   const loc = useLocation();
-  const recent = useData<Summary[]>("courses?limit=1");
-  const lastCourse = recent.data?.find((c) => c.accessed && c.count > 0);
+  const recent = useData<Summary[]>("courses");
+  const lastCourse = recent.data?.find((c) => c.lastLessonId && c.count > 0);
   const shortcutHint = formatShortcutHint();
 
   useEffect(() => {
@@ -297,7 +297,7 @@ export default function Shell({
 
           {lastCourse && (
             <Button variant="ghost" asChild className="hidden sm:inline-flex">
-              <Link to={"/courses/" + lastCourse.id + "/learn/current"}>
+              <Link to={"/courses/" + lastCourse.id + "/learn/" + lastCourse.lastLessonId}>
                 <PlayCircle />
                 Resume
               </Link>

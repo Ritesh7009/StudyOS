@@ -49,7 +49,7 @@ function courseMenuItems(
       label: c.accessed ? "Resume learning" : "Start learning",
       icon: <Play />,
       disabled: c.count === 0,
-      onSelect: () => nav("/courses/" + c.id + "/learn/current"),
+      onSelect: () => nav("/courses/" + c.id + "/learn/" + (c.lastLessonId || "current")),
     },
     {
       label: "Edit curriculum",
@@ -149,7 +149,7 @@ export function Courses({
                 variant="secondary"
                 className="!min-h-[30px] !py-1 !px-2.5 !text-xs"
                 disabled={c.count === 0}
-                onClick={() => nav("/courses/" + c.id + "/learn/current")}
+                onClick={() => nav("/courses/" + c.id + "/learn/" + (c.lastLessonId || "current"))}
               >
                 <Play className="w-3.5 h-3.5" />
                 {c.accessed ? "Continue" : "Start"}
@@ -283,9 +283,13 @@ export default function List() {
         status,
         archived: String(status === "archived"),
         offset: String(page * 25),
-        limit: "25",
+        limit: "26",
       }),
   );
+
+  useEffect(() => {
+    if (page > 0 && data?.length === 0) go(page - 1);
+  }, [page, data]);
 
   return (
     <>
@@ -413,7 +417,7 @@ export default function List() {
       {!data ? (
         <Loading error={error} />
       ) : data.length ? (
-        <Courses items={data} view={view} />
+        <Courses items={data.slice(0,25)} view={view} />
       ) : (
         <div className="card stack">
           <h2>{hasFilters ? "No matching courses" : "No courses yet"}</h2>
@@ -445,7 +449,7 @@ export default function List() {
             Previous
           </Button>
         )}
-        {data?.length === 25 && (
+        {data && data.length > 25 && (
           <Button variant="secondary" onClick={() => go(page + 1)}>
             Next
           </Button>

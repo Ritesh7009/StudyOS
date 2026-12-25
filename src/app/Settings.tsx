@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { ShieldCheck, MailCheck, KeyRound, AlertTriangle, RotateCcw } from "lucide-react";
 import {
-  deleteUser,
+  EmailAuthProvider, GoogleAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup, signOut,
   sendEmailVerification,
   sendPasswordResetEmail,
   updateProfile,
@@ -32,7 +32,6 @@ type ActiveSession = {
   id: string;
   current: boolean;
   created_at: string;
-  expires_at: string;
 };
 
 export default function Settings() {
@@ -97,40 +96,41 @@ export default function Settings() {
     }
   }
 
+  const [deletionEnabled, setDeletionEnabled] = useState(false);
+  const [password, setPassword] = useState("");
+  useEffect(() => {
+    void fetch("/health/ready").then(r => r.json()).then(d => setDeletionEnabled(d.deletion_enabled === true)).catch(() => setDeletionEnabled(false));
+  }, []);
+
   async function handleDeleteAccount() {
+    const current = auth.currentUser;
+    if (!current || !deletionEnabled) return;
     await confirmDialog({
       title: "Delete account permanently?",
       itemName: user.email || user.name,
-      description:
-        "This permanently deletes your Currio profile, courses, notes, and learning data, then signs you out.",
-      consequences: [
-        "Export your JSON backup first if you want a copy of your data.",
-        "Immutable audit history logs remain protected by security rules.",
-        "Deleting your Firebase login may require signing in again if your session is old.",
-      ],
-      confirmLabel: "Delete account",
+      description: "After you verify your identity, Currio will remove all workspace data, submitted answers, review history and your login.",
+      consequences: ["Download your export first. This cannot be undone.", "If cleanup stops, return here and retry with the same login."],
+      confirmLabel: "Verify and delete",
       destructive: true,
-      onConfirm: async () => {
+      onConfirm: async report => {
         setBusy(true);
         try {
-          const ok = await save("users/me", undefined, "DELETE", false);
-          if (!ok) throw new Error("Could not delete account data.");
-          if (auth.currentUser) {
-            try {
-              await deleteUser(auth.currentUser);
-            } catch (e) {
-              const code = (e as { code?: string })?.code || "";
-              if (code === "auth/requires-recent-login") {
-                toast.error(
-                  "Profile removed, but deleting your login requires signing in again first.",
-                );
-              } else {
-                toast.error(
-                  (e as Error).message || "Could not remove auth account.",
-                );
-              }
-            }
-          }
+          if (auth.currentUser !== current) throw new Error("Account changed. Reopen Settings.");
+          report("Verifying your identity…", 5);
+          if (hasGoogle) await reauthenticateWithPopup(current, new GoogleAuthProvider());
+          else await reauthenticateWithCredential(current, EmailAuthProvider.credential(user.email, password));
+          const token = await current.getIdToken(true);
+          report("Removing your workspace and login…", 35);
+          const res = await fetch("/api/v1/account", {
+            method: "DELETE",
+            headers: { Authorization: "Bearer " + token, "X-StudyOS": "1" },
+          }).catch(() => { throw new Error("Deletion status unknown. Sign in again and retry if your account remains."); });
+          const result = await res.json();
+          if (!res.ok || !result.ok) throw new Error(result.detail || "Deletion incomplete. Retry from Settings.");
+          localStorage.removeItem("studyos:lastLesson:" + current.uid);
+          localStorage.removeItem("currio:onboarding-dismissed:" + current.uid);
+          sessionStorage.removeItem("studyos:courses-filters:" + current.uid);
+          await signOut(auth);
           accept();
           location.replace("/");
         } finally {
@@ -138,6 +138,7 @@ export default function Settings() {
         }
       },
     });
+    setPassword("");
   }
 
   return (
@@ -325,9 +326,8 @@ export default function Settings() {
             <h2>Active session</h2>
           </div>
         </div>
-        {sessions.error && <p role="alert">{sessions.error.message}</p>}
         {!sessions.data ? (
-          <Loading />
+          <Loading error={sessions.error} />
         ) : (
           <div>
             {sessions.data.map((s) => (
@@ -400,6 +400,10 @@ export default function Settings() {
             Danger zone
           </h2>
         </div>
+        {!deletionEnabled && <p role="status">Account deletion is currently unavailable. You can still export your data.</p>}
+        {deletionEnabled && !hasGoogle && hasPassword && <label>Current password
+          <input autoComplete="current-password" type="password" value={password} onChange={e => setPassword(e.target.value)} />
+        </label>}
         <small>
           Permanently deleting your account removes your profile, courses,
           modules, lessons, notes, flashcards, and progress. Export your JSON
@@ -408,7 +412,7 @@ export default function Settings() {
         <div className="row wrap">
           <Button
             variant="destructive"
-            disabled={busy}
+            disabled={busy || !deletionEnabled || (!hasGoogle && (!hasPassword || !password))}
             onClick={handleDeleteAccount}
           >
             Delete account
