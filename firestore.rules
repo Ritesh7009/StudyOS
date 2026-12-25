@@ -209,6 +209,15 @@ service cloud.firestore {
         && data.kind is string && data.kind.size() >= 1 && data.kind.size() <= 32
         && isOptString(data, 'date', 10)
         && data.minutes is number && data.minutes >= 0 && data.minutes <= 1440
+        && ((!('startMinute' in data) || data.startMinute == null)
+          ? ((!('timeZone' in data) || data.timeZone == null)
+             && (!('reminderMinutes' in data) || data.reminderMinutes == null))
+          : (data.startMinute is int && data.startMinute >= 0 && data.startMinute < 1440
+             && data.minutes is int && data.minutes > 0 && data.startMinute + data.minutes <= 1440
+             && data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+             && data.timeZone is string && data.timeZone.size() >= 1 && data.timeZone.size() <= 64
+             && (!('reminderMinutes' in data) || data.reminderMinutes == null
+                 || (data.reminderMinutes is int && data.reminderMinutes >= 0 && data.reminderMinutes <= 1440))))
         && data.done is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -486,7 +495,7 @@ service cloud.firestore {
         allow create: if isValidId(userId) && isValidId(taskId) && isVerifiedOwner(userId)
           && isValidTask(incoming(), userId)
           && incoming().keys().hasAll(['ownerId', 'title', 'kind', 'minutes', 'done', 'createdAt', 'updatedAt'])
-          && incoming().keys().hasOnly(['ownerId', 'courseId', 'lessonId', 'title', 'kind', 'date', 'minutes', 'done', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'courseId', 'lessonId', 'title', 'kind', 'date', 'minutes', 'done', 'startMinute', 'timeZone', 'reminderMinutes', 'createdAt', 'updatedAt'])
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
         allow update: if isValidId(userId) && isValidId(taskId) && isVerifiedOwner(userId)
@@ -494,7 +503,7 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['courseId', 'lessonId', 'title', 'kind', 'date', 'minutes', 'done', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['courseId', 'lessonId', 'title', 'kind', 'date', 'minutes', 'done', 'startMinute', 'timeZone', 'reminderMinutes', 'updatedAt']);
         allow delete: if isValidId(userId) && isValidId(taskId) && isVerifiedOwner(userId);
       }
 

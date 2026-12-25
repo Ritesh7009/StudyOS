@@ -24,14 +24,13 @@ import { open } from "../../stores/dialog";
 import { onTabKeyDown } from "../../lib/tabs";
 import { save, useData, remove } from "../../services/api";
 import { download } from "../../services/api";
-import { LessonSelect } from "../resources/Resources";
-import type { Item, Path, PlannedItem, PlannerPreview, Summary } from "../../types";
+import type { Full, Item, Path, PlannedItem, PlannerPreview, Summary } from "../../types";
+import { buildStudyCalendar, compareTasks, deviceZone, formatClock, parseClock, timeLabel, validateTiming, type Timing } from "../../lib/studySchedule";
 
 const PLANNER_TABS = ["Today", "Week", "Month", "Upcoming", "Backlog"] as const;
 type PlannerTab = (typeof PLANNER_TABS)[number];
 
-export type Task = Item & {
-  date: string | null;
+export type Task = Item & Timing & {
   lesson_id: string | null;
   generated?: boolean;
   course_id?: string | null;
@@ -60,29 +59,6 @@ export function dates(n: number, start = new Date()) {
   );
 }
 
-function buildIcs(tasks: Task[]): string {
-  const esc = (s: string) => s.replace(/[\\,;]/g, "\\$&").replace(/\n/g, " ");
-  const lines = [
-    "BEGIN:VCALENDAR",
-    "VERSION:2.0",
-    "PRODID:-//Currio//Study Planner//EN",
-  ];
-  for (const t of tasks) {
-    if (!t.date) continue;
-    const d = t.date.replace(/-/g, "");
-    lines.push(
-      "BEGIN:VEVENT",
-      `UID:${t.id}@currio`,
-      `DTSTART;VALUE=DATE:${d}`,
-      `SUMMARY:${esc(t.title)}`,
-      `DESCRIPTION:${esc(`${t.kind} · ${t.minutes} min`)}`,
-      "END:VEVENT",
-    );
-  }
-  lines.push("END:VCALENDAR");
-  return lines.join("\r\n");
-}
-
 function TaskCompletion({task}: {task: Task}) {
   const [pending, setPending] = useState<boolean>();
   return <input type="checkbox" aria-label={"Complete " + task.title}
@@ -106,7 +82,7 @@ export function Tasks({
       {!items.length ? (
         <p className="text-sm">No tasks scheduled.</p>
       ) : (
-        items.map((t) => (
+        [...items].sort(compareTasks).map((t) => (
           <div className="line row" key={t.id}>
             <TaskCompletion task={t} />
             <div className="grow min-w-0">
@@ -122,7 +98,7 @@ export function Tasks({
                 )}
               </div>
               <small className="tabular">
-                {t.kind} · {t.minutes} min{t.date ? " · " + t.date : " · Backlog"}
+                {t.kind} · {t.minutes} min{t.date ? " · " + t.date : " · Backlog"}{timeLabel(t) ? " · " + timeLabel(t) : ""}
               </small>
             </div>
             {edit && (
@@ -177,6 +153,32 @@ export function Tasks({
       )}
     </div>
   );
+}
+
+function TaskLinks({ task }: { task: Task | null }) {
+  const [course, setCourse] = useState(task?.course_id || "");
+  const [lesson, setLesson] = useState(task?.lesson_id || "");
+  const courses = useData<Summary[]>("courses?sort=name");
+  const full = useData<Full>("courses/" + course, !!course);
+  return <div className="pair">
+    <label>Course
+      <select name="course_id" value={course} onChange={e => { setCourse(e.target.value); setLesson(""); }}>
+        <option value="">No course</option>
+        {courses.data?.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
+        {course && !courses.data?.some(c => c.id === course) && <option value={course}>Existing course</option>}
+      </select>
+    </label>
+    <label>Lesson
+      <select name="lesson_id" value={lesson} onChange={e => setLesson(e.target.value)}>
+        <option value="">Any lesson / study topic</option>
+        {lesson && !full.data?.modules.some(m => m.lessons.some(l => l.id === lesson)) &&
+          <option value={lesson}>Current lesson</option>}
+        {full.data?.modules.map(m => <optgroup key={m.id} label={m.title}>
+          {m.lessons.map(l => <option key={l.id} value={l.id}>{l.title}</option>)}
+        </optgroup>)}
+      </select>
+    </label>
+  </div>;
 }
 
 function Generate({ close }: { close: () => void }) {
@@ -432,9 +434,9 @@ export default function Planner() {
               ? (!t.date || t.date < today) && !t.done
               : t.date && range.includes(t.date),
       )
-      .sort((a, b) => (a.date || "").localeCompare(b.date || "")) || [];
+      .sort(compareTasks) || [];
   const overdueCount =
-    data?.filter((t) => t.date && t.date < today && !t.done).length || 0;
+    data?.filter((t) => t.date && t.date < today && !t.done && t.startMinute == null).length || 0;
 
   return (
     <>
@@ -462,7 +464,7 @@ export default function Planner() {
             }}
           >
             <RotateCcw />
-            Recover {overdueCount} missed
+            Recover {overdueCount} untimed
           </Button>
         )}
         <Button
@@ -487,8 +489,11 @@ export default function Planner() {
         </Button>
         <Button
           variant="secondary"
-          disabled={!data?.some((t) => t.date)}
-          onClick={() => download("currio-schedule.ics", buildIcs(data || []))}
+          disabled={!data?.some((t) => t.date && !t.done)}
+          onClick={() => {
+            try { download("currio-schedule.ics", buildStudyCalendar((data || []).filter(t => !t.done))); }
+            catch (e) { toast.error((e as Error).message); }
+          }}
         >
           <Download />
           Export .ics
@@ -639,7 +644,7 @@ export default function Planner() {
                         className="link block text-left text-xs truncate"
                         onClick={() => set(t)}
                       >
-                        {t.done ? "✓ " : ""}
+                        {t.done ? "✓ " : ""}{t.startMinute != null ? formatClock(t.startMinute) + " " : ""}
                         {t.title}
                       </button>
                     ))}
@@ -663,19 +668,22 @@ export default function Planner() {
             onSubmit={async (e) => {
               e.preventDefault();
               const d = values(e.currentTarget);
-              if (
-                await save(
+              try {
+                const timing = validateTiming({
+                  date: d.date || null,
+                  minutes: Number(d.minutes || 0),
+                  startMinute: d.start_time ? parseClock(d.start_time) : null,
+                  timeZone: d.timeZone || null,
+                  reminderMinutes: d.reminderMinutes ? Number(d.reminderMinutes) : null,
+                });
+                if (await save(
                   edit ? "tasks/" + edit.id : "tasks",
-                  {
-                    ...d,
-                    minutes: Number(d.minutes || 0),
-                    date: d.date || null,
-                    lesson_id: d.lesson_id || null,
-                  },
+                  { ...d, ...timing, lesson_id: d.lesson_id || null, course_id: d.course_id || null },
                   edit ? "PATCH" : "POST",
-                )
-              )
-                set(undefined);
+                )) set(undefined);
+              } catch (e) {
+                toast.error((e as Error).message);
+              }
             }}
           >
             <label>
@@ -690,7 +698,7 @@ export default function Planner() {
                 ))}
               </select>
             </label>
-            <LessonSelect initial={edit?.lesson_id || undefined} />
+            <TaskLinks task={edit} />
             <label>
               Date (blank for backlog)
               <input
@@ -699,12 +707,33 @@ export default function Planner() {
                 defaultValue={edit ? edit.date || "" : today}
               />
             </label>
+            <div className="pair">
+              <label>Start time (optional)
+                <input name="start_time" type="time" defaultValue={edit?.startMinute != null ? formatClock(edit.startMinute) : ""} />
+              </label>
+              <label>Time zone
+                <input name="timeZone" maxLength={64} defaultValue={edit?.timeZone || deviceZone()} placeholder="Asia/Kolkata" />
+              </label>
+            </div>
+            <label>Calendar reminder
+              <select name="reminderMinutes" defaultValue={edit?.reminderMinutes ?? ""}>
+                <option value="">None</option>
+                <option value="0">At start</option>
+                <option value="5">5 minutes before</option>
+                <option value="10">10 minutes before</option>
+                <option value="15">15 minutes before</option>
+                <option value="30">30 minutes before</option>
+              </select>
+            </label>
+            <small>Timed tasks keep their selected timezone. Export .ics and import into your calendar to enable calendar alerts; this is not background push.</small>
             <label>
               Planned minutes
               <input
                 name="minutes"
                 type="number"
                 min="0"
+                max="1440"
+                required
                 defaultValue={edit?.minutes ?? 25}
               />
             </label>

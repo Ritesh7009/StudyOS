@@ -26,6 +26,7 @@ import {
 } from "../../types";
 import { Courses, CourseCover, Meter } from "../courses/List";
 import { Tasks, day, dates, type Task } from "../planner/Planner";
+import { compareTasks } from "../../lib/studySchedule";
 
 export default function Home() {
   const user = useAuth((s) => s.user)!;
@@ -62,7 +63,7 @@ export default function Home() {
   )
     return <DashboardSkeleton error={error} />;
   const a = stats.data;
-  const today = tasks.data.filter((t) => t.date === day());
+  const today = tasks.data.filter((t) => t.date === day()).sort(compareTasks);
   const overdue = tasks.data.filter(
     (t) => t.date && t.date < day() && !t.done,
   ).length;
@@ -198,7 +199,7 @@ export default function Home() {
               </Link>
             </div>
             {today.length ? (
-              <Tasks items={today.slice(0, 4)} />
+              <Tasks items={today} />
             ) : (
               <Link to="/planner" className="row">
                 <Plus />

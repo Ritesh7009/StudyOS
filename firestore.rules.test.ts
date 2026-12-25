@@ -229,3 +229,29 @@ test("playlist artwork accepts YouTube images only and preserves ownership", asy
     }),
   );
 });
+
+test("timed tasks preserve owner isolation and reject invalid appointment bounds", async () => {
+  const student = uid + "schedule";
+  const ownDb = env.authenticatedContext(student, { email_verified: true }).firestore();
+  const foreignDb = env.authenticatedContext("other", { email_verified: true }).firestore();
+  const taskPath = "users/" + student + "/tasks/dsa";
+  const task = {
+    ownerId: student, title: "DSA", kind: "Study", date: "2027-01-04",
+    minutes: 120, done: false, startMinute: 540, timeZone: "Asia/Kolkata",
+    reminderMinutes: 10, createdAt: stamp, updatedAt: stamp,
+  };
+  await assertSucceeds(setDoc(doc(ownDb, taskPath), task));
+  await assertFails(getDoc(doc(foreignDb, taskPath)));
+  for (const invalid of [
+    { startMinute: -1 }, { startMinute: 1400 }, { minutes: 0 },
+    { date: null }, { timeZone: null }, { reminderMinutes: -5 },
+    { startMinute: 30.5 }, { ownerId: "other" },
+  ]) await assertFails(updateDoc(doc(ownDb, taskPath), { ...invalid, updatedAt: stamp }));
+  await assertSucceeds(updateDoc(doc(ownDb, taskPath), {
+    date: null, startMinute: null, timeZone: null, reminderMinutes: null, updatedAt: stamp
+  }));
+  await assertSucceeds(setDoc(doc(ownDb, taskPath + "legacy"), {
+    ownerId: student, title: "Legacy", kind: "Study", minutes: 25, done: false,
+    createdAt: stamp, updatedAt: stamp
+  }));
+});

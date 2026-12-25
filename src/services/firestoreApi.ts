@@ -20,6 +20,7 @@ import {
   type QuerySnapshot,
 } from "firebase/firestore";
 import { validateMcqOptions } from "../lib/validation";
+import { overlaps, timingPatch, validateTiming, type Timing } from "../lib/studySchedule";
 import { db } from "../lib/database";
 import { auth, handleFirestoreError, OperationType } from "../lib/firebase";
 
@@ -1903,21 +1904,47 @@ async function request<T>(
     }
   }
 
-  // Tasks & Planner
+  // Tasks & Planner: old undated/all-day tasks remain compatible.
   if (seg[0] === "tasks") {
+    const timingFrom = (v: Record<string, unknown>): Timing => ({
+      date: typeof v.date === "string" && v.date ? v.date : null,
+      minutes: Number(v.minutes ?? 25),
+      startMinute: v.startMinute == null || v.startMinute === "" ? null : Number(v.startMinute),
+      timeZone: typeof v.timeZone === "string" ? v.timeZone : null,
+      reminderMinutes: v.reminderMinutes == null || v.reminderMinutes === "" ? null : Number(v.reminderMinutes),
+    });
+    const ensureNoOverlap = async (next: Timing, skip?: string) => {
+      if (next.startMinute == null) return;
+      const tasks = await listAllCol(userId, "tasks");
+      const conflict = tasks.find(t => t.id !== skip && overlaps(next, timingFrom(t)));
+      if (conflict) throw new Error("This study session overlaps " + String(conflict.title) + ". Choose a different time.");
+    };
+    const resolveCourse = async (lessonId: string | null, courseId: unknown) => {
+      if (lessonId) {
+        const found = await findCourseForLesson(userId, lessonId);
+        if (!found) throw new Error("The selected lesson no longer exists.");
+        return found.courseId;
+      }
+      if (!courseId) return null;
+      const id = String(courseId);
+      const course = await getDoc(userDoc(userId, "courses", id));
+      if (!course.exists()) throw new Error("The selected course no longer exists.");
+      return id;
+    };
     if (seg.length === 1 && method === "GET") return (await view(userId, "tasks")).map(t => ({...t, generated:generatedTask(String(t.id))})) as T;
     if (seg.length === 1 && method === "POST") {
       const id = makeId();
       const lessonId = data.lesson_id ? String(data.lesson_id) : null;
-      const found = lessonId ? await findCourseForLesson(userId, lessonId) : null;
+      const courseId = await resolveCourse(lessonId, data.course_id);
+      const timing = validateTiming(timingFrom(data));
+      await ensureNoOverlap(timing);
       const payload = {
         ownerId: userId,
-        courseId: found?.courseId || null,
+        courseId,
         lessonId,
         title: nonEmptyStr(data.title, 240, "Task title", false),
         kind: clampStr(data.kind, 32, "Study"),
-        date: data.date ? clampStr(data.date, 10) : null,
-        minutes: Math.max(0, Math.min(1440, Number(data.minutes ?? 25))),
+        ...timing,
         done: Boolean(data.done),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -1929,18 +1956,21 @@ async function request<T>(
       const updates: Record<string, unknown> = { updatedAt: serverTimestamp() };
       if ("title" in data) updates.title = nonEmptyStr(data.title, 240, "Task title", false);
       if ("kind" in data) updates.kind = nonEmptyStr(data.kind, 32, "Study");
-      if ("date" in data) updates.date = data.date ? clampStr(data.date, 10) : null;
-      if ("minutes" in data) updates.minutes = Math.max(0, Math.min(1440, Number(data.minutes || 0)));
+      const timingKeys = ["date", "minutes", "startMinute", "timeZone", "reminderMinutes"] as const;
+      if (timingKeys.some(key => key in data)) {
+        const current = await getDoc(userDoc(userId, "tasks", seg[1]));
+        if (!current.exists()) throw new Error("Task not found.");
+        const existing = timingFrom(current.data());
+        const merged = timingFrom({ ...existing, ...data });
+        const timing = timingPatch(existing, merged);
+        await ensureNoOverlap(timing, seg[1]);
+        Object.assign(updates, timing);
+      }
       if ("done" in data) updates.done = Boolean(data.done);
-      if ("lesson_id" in data) {
+      if ("lesson_id" in data || "course_id" in data) {
         const lid = data.lesson_id ? String(data.lesson_id) : null;
         updates.lessonId = lid;
-        if (lid) {
-          const found = await findCourseForLesson(userId, lid);
-          updates.courseId = found?.courseId || null;
-        } else {
-          updates.courseId = null;
-        }
+        updates.courseId = await resolveCourse(lid, data.course_id);
       }
       await updateDoc(userDoc(userId, "tasks", seg[1]), updates);
       return { ok: true } as T;
@@ -2100,7 +2130,7 @@ async function request<T>(
     if (seg[1] === "recover" && method === "POST") {
       const targetStart = String(data.start || todayStr());
       const tasks = await listAllCol(userId, "tasks");
-      const overdue = tasks.filter((t: Record<string, unknown>) => !t.done && t.date && String(t.date) < targetStart);
+      const overdue = tasks.filter((t: Record<string, unknown>) => !t.done && t.date && t.startMinute == null && String(t.date) < targetStart);
       const ops: BatchOp[] = overdue.map((t: Record<string, unknown>, i: number) => ({
         type: "update" as const,
         ref: userDoc(userId, "tasks", String(t.id)),
