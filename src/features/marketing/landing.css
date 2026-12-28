@@ -1,0 +1,135 @@
+.welcome {
+  --page-width: 1120px;
+  background: radial-gradient(ellipse 64% 460px at 50% 485px, var(--accent-soft), transparent), var(--bg);
+}
+.welcome main, .welcome footer {
+  width: min(var(--page-width), 92%);
+  margin-inline: auto;
+}
+.welcome-skip { position: absolute; top: -100px; left: 12px; z-index: 30; }
+.welcome-skip:focus { top: 14px; padding: 8px; background: var(--surface); }
+.welcome .lp-nav-inner { max-width: 1184px; height: 70px; }
+.welcome nav, .welcome-actions, .welcome footer, .welcome-actions a,
+.sample-reader a, .story a, #lesson header, #lesson h2, .sample-editor > div, .sample-list div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.welcome nav, .welcome footer { gap: 28px; font-size: 14px; color: var(--muted); }
+.welcome-actions { gap: 20px; font-weight: 500; }
+.welcome .btn.primary { border-radius: 8px; padding-inline: 17px; }
+.welcome .intro { text-align: center; padding: clamp(44px,5vw,78px) 0 48px; }
+.welcome h1 {
+  font-size: clamp(44px,5.4vw,78px);
+  letter-spacing: -.065em;
+  line-height: 1.05;
+  font-weight: 550;
+}
+.welcome h1 em {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.06em;
+  font-weight: 400;
+  letter-spacing: -.055em;
+  color: var(--accent);
+}
+.intro p { font-size: clamp(16px,1.4vw,19px); margin: 22px auto 26px; text-wrap: balance; }
+.intro .welcome-actions { justify-content: center; gap: 26px; font-size: 15px; }
+.intro .btn.primary { min-height: 46px; padding-inline: 22px; font-size: 15px; }
+.welcome section[id] { scroll-margin-top: 90px; }
+#lesson {
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--side);
+  box-shadow: var(--shadow-md), 0 0 0 6px color-mix(in srgb, var(--accent) 5%, transparent);
+}
+#lesson header { padding: 17px 23px; border-bottom: 1px solid var(--line); font-weight: 600; }
+#lesson header small, .sample-list small { margin-left: auto; font-weight: 400; }
+.sample-grid, .sample-reader { display: grid; min-width: 0; }
+.sample-grid { grid-template-columns: 27% minmax(0,1fr); }
+.sample-reader { grid-template-columns: minmax(0,1.8fr) minmax(215px,1fr); }
+.sample-outline, .sample-reader aside { padding: 24px 16px; }
+#lesson h2 { font-size: 15px; margin: 0 8px 18px; }
+.sample-outline button {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 50px;
+  padding: 9px;
+  text-align: left;
+  border-radius: 7px;
+  line-height: 1.35;
+}
+.sample-outline button:hover { background: var(--surface-2); }
+.sample-outline button[aria-pressed=true] {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 var(--accent);
+  color: var(--accent);
+}
+.sample-outline button svg { width: 15px; }
+.sample-editor {
+  background: #11131d;
+  color: #e7e8f0;
+  padding: 22px;
+  border-inline: 1px solid var(--line);
+  min-width: 0;
+}
+.sample-editor > div { color: #b6b8cc; font: 13px var(--font-mono); }
+.sample-editor > div svg { color: #9dd5fd; }
+.sample-code { padding: 25px 0 0; min-height: 210px; }
+.sample-code code { font: clamp(12px,1vw,15px)/2 var(--font-mono); }
+.sample-line { display: grid; grid-template-columns: 2.4em minmax(0,1fr); }
+.sample-line > span:first-child { color: #81869e; user-select: none; }
+.sample-line > span:last-child { white-space: pre-wrap; overflow-wrap: anywhere; }
+.keyword { color: #c4a7ff; }
+.literal { color: #99debf; }
+.sample-reader aside { padding-inline: 24px; }
+#lesson aside h2 { margin-inline: 0; }
+.sample-reader time { color: var(--accent); background: var(--accent-soft); padding: 3px 6px; border-radius: 4px; }
+.sample-reader p { margin: 14px 0 22px; color: var(--text); line-height: 1.7; }
+.sample-reader a, .story a, .recall button { color: var(--accent); font-weight: 550; width: fit-content; }
+.sample-reader a:hover, .story a:hover, .recall button:hover { text-decoration: underline; }
+#workflow { margin: 88px auto; max-width: 980px; }
+.story { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 9%; padding-block: 50px; }
+.story + .story { border-top: 1px solid var(--line); }
+.story h2 { font-size: clamp(28px,3.2vw,42px); line-height: 1.1; letter-spacing: -.045em; }
+.story p { font-size: 16px; line-height: 1.65; margin: 16px 0; }
+.story h3 { font-size: 18px; }
+.sample-list div { padding-block: 12px; border-bottom: 1px solid var(--line); }
+.sample-list svg { color: var(--green); }
+.recall { background: var(--surface); border-left: 3px solid var(--accent); padding: 28px; }
+.recall h3 { margin: 14px 0 20px; line-height: 1.45; }
+.welcome footer { border-top: 1px solid var(--line); padding: 30px 0; flex-wrap: wrap; }
+.welcome footer .logo { margin-right: auto; }
+@media (max-width: 960px) {
+  .sample-grid { grid-template-columns: 1fr; }
+  .sample-outline { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); padding: 12px; }
+  #lesson .sample-outline h2, .sample-outline small { display: none; }
+  .sample-outline button { grid-template-columns: auto 1fr; }
+  .sample-editor { border-bottom-left-radius: 16px; }
+}
+@media (max-width: 730px) {
+  .welcome nav { display: none; }
+  .welcome .lp-nav-inner { gap: 6px; padding-inline: 12px; height: 60px; }
+  .welcome-actions { gap: 9px; font-size: 13px; }
+  .welcome .lp-nav .primary { padding-inline: 10px; }
+  .welcome .logo { gap: 5px; font-size: 17px; }
+  .welcome h1 { font-size: clamp(32px,7.8vw,49px); }
+  .welcome h1 br { display: none; }
+  .intro .welcome-actions { flex-wrap: wrap; gap: 16px; font-size: 14px; }
+  .intro .btn.primary { padding-inline: 12px; font-size: 14px; }
+  .sample-reader, .story { grid-template-columns: minmax(0,1fr); }
+  .sample-editor { border-radius: 0; padding: 17px 12px; }
+  .sample-code { min-height: 166px; padding-top: 16px; }
+  #lesson header { padding: 14px; font-size: 13px; }
+  .sample-outline { padding: 6px; }
+  .sample-outline button { display: block; text-align: center; font-size: 12px; padding: 6px 3px; }
+  .sample-outline button svg { display: none; }
+  .sample-outline button[aria-pressed=true] { box-shadow: inset 0 -2px var(--accent); }
+  .sample-reader aside { padding: 18px; }
+  #workflow { margin: 26px auto; }
+  .story { gap: 24px; padding-block: 34px; }
+  .welcome footer { gap: 14px; font-size: 13px; }
+  .welcome footer .logo { width: 100%; }
+}

@@ -787,3 +787,51 @@ body:has(.studio) [data-sonner-toaster][data-y-position="bottom"] {
 }
 .desk-column:empty { display: none; }
 .desk:not(:has(.desk-column:nth-child(2) > *)) { grid-template-columns: minmax(0, 1fr); }
+
+/* Keep the course outline, reading area and study tools visually distinct. */
+.room .lesson-heading { display: grid; gap: 5px; }
+.room .lesson-heading small { color: var(--accent); font-weight: 500; }
+.room .lesson-heading h1 { font-size: clamp(22px, 2.1vw, 32px); letter-spacing: -.035em; }
+.room .lesson-reader { gap: 18px; }
+.room .lesson-actions { padding-block: 12px; border-block: 1px solid var(--line); }
+.room .outline a.lesson-nav-row { padding: 11px 9px; align-items: start; line-height: 1.5; }
+.room .outline .active-lesson .lesson-nav-title { color: var(--accent); }
+.room .outline summary { font-weight: 600; }
+.room .lesson-reader article { background: transparent; border: 0; padding: 8px 0; }
+.room .study-pane .tabs button[aria-selected=true] { color: var(--accent); border-bottom: 2px solid; }
+.shell .page > header h1, .shell .page > .row h1 { letter-spacing: -.04em; }
+.shell .course-card { border-radius: 12px; }
+.shell .course-card-body { gap: 12px; padding: 18px; }
+.shell .course-card h3 { font-size: 17px; }
+.shell .course-card-foot { background: transparent; padding-inline: 16px; }
+.shell .calendar > div.is-today { background: var(--accent-soft); box-shadow: inset 0 2px var(--accent); }
+.shell .desk .study-next { background: linear-gradient(110deg, var(--accent-soft), var(--surface)); }
+.shell .desk .agenda h2 { color: var(--accent); }
+@media (max-width: 670px) {
+  .shell .desk-column { display: contents; }
+  .shell .desk .study-next { grid-row: 1; }
+  .shell .desk .agenda { grid-row: 2; }
+  .room .lesson-reader { gap: 12px; }
+}
+.room .lesson-reader .code-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  background: var(--side);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.room .lesson-reader .code-block .btn {
+  position: static;
+  grid-column: 2;
+  grid-row: 1;
+  margin: 6px;
+}
+.room .lesson-reader .code-block pre {
+  grid-column: 1;
+  grid-row: 1;
+  border: none;
+  padding: 12px;
+  margin: 0;
+  overflow-x: auto;
+}

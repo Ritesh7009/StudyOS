@@ -14,72 +14,7 @@ import { Logo, Theme } from "../../components/ui/common";
 import { Button } from "../../components/ui/button";
 import { useAuth } from "../../services/api";
 
-type DemoLesson = {
-  id: string;
-  title: string;
-  duration: string;
-  note: string;
-  timestamp: string;
-  code: string;
-};
-
-type DemoModule = {
-  title: string;
-  lessons: DemoLesson[];
-};
-
-const DEMO_MODULES: DemoModule[] = [
-  {
-    title: "Module 1 — Python Core Foundations",
-    lessons: [
-      {
-        id: "py-1",
-        title: "Functions, scopes, and type hints",
-        duration: "18:40",
-        timestamp: "04:12",
-        note: "Type annotations document contracts for editors and linters without adding runtime overhead by default.",
-        code: `def greet(name: str) -> str:\n    return f"Hello, {name}"`,
-      },
-      {
-        id: "py-2",
-        title: "Iterables, generators, and comprehensions",
-        duration: "24:12",
-        timestamp: "11:05",
-        note: "Prefer generator expressions over list comprehensions when streaming large datasets to keep memory constant.",
-        code: `squares = (n * n for n in range(1000))\nfirst_five = [next(squares) for _ in range(5)]`,
-      },
-      {
-        id: "py-3",
-        title: "Exceptions and context managers",
-        duration: "19:55",
-        timestamp: "08:14",
-        note: "Use `with` blocks for files, locks, and database sessions so cleanup runs reliably even when errors occur.",
-        code: `with open("config.json", encoding="utf-8") as f:\n    config = json.load(f)`,
-      },
-    ],
-  },
-  {
-    title: "Module 2 — Building Reliable Web APIs",
-    lessons: [
-      {
-        id: "py-4",
-        title: "Request validation & schema design",
-        duration: "27:30",
-        timestamp: "09:42",
-        note: "Validate incoming payloads at the boundary before running business logic or writing to the database.",
-        code: `class LessonInput(BaseModel):\n    title: str\n    duration: int = 0`,
-      },
-      {
-        id: "py-5",
-        title: "Testing endpoints and error states",
-        duration: "22:18",
-        timestamp: "13:20",
-        note: "Cover both nominal responses and boundary failures: missing records, invalid inputs, and unauthorized access.",
-        code: `def test_missing_course_returns_404(client):\n    res = client.get("/courses/does-not-exist")\n    assert res.status_code == 404`,
-      },
-    ],
-  },
-];
+import { DEMO_MODULES } from "./sample";
 
 const DEMO_CARDS = [
   {
@@ -96,11 +31,14 @@ export default function DemoWorkspace() {
   const signedIn = useAuth((s) => Boolean(s.user));
   const sample = DEMO_MODULES.flatMap(m => m.lessons);
   const [modules, setModules] = useState(DEMO_MODULES);
-  const [organizing, setOrganizing] = useState(false);
+  const [organizing, setOrganizing] = useState(() => new URLSearchParams(location.search).get("organize") === "1");
   const [selected, setSelected] = useState(sample.map(l => l.id));
   const [title, setTitle] = useState("My Python module");
   const allLessons = modules.flatMap(m => m.lessons);
-  const [activeId, setActiveId] = useState(allLessons[0].id);
+  const [activeId, setActiveId] = useState(() => {
+    const requested = new URLSearchParams(location.search).get("lesson");
+    return sample.find(l => l.id === requested)?.id ?? sample[0].id;
+  });
   const [completed, setCompleted] = useState<string[]>([allLessons[0].id]);
   const [cardIdx, setCardIdx] = useState(0);
   const [revealed, setRevealed] = useState(false);
