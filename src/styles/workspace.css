@@ -1,31 +1,3 @@
-/* Shared workspace surfaces. Public pages keep the existing Currio palette. */
-:where(.shell, .room, .modal, .studio) {
-  --bg: #151620;
-  --side: #191a25;
-  --surface: #1d1f2b;
-  --surface-2: #272937;
-  --line: #333546;
-  --edge: #46495f;
-  --muted: #b2b3c7;
-  --text: #f2f2fa;
-  --accent: #c3b5fd;
-  --on: #17142c;
-  --focus-ring: #a997ec;
-}
-.light :where(.shell, .room, .modal, .studio) {
-  --bg: #f8f8fb;
-  --side: #f2f2f7;
-  --surface: white;
-  --surface-2: #efeff6;
-  --line: #dedee9;
-  --edge: #cbcbdc;
-  --muted: #606276;
-  --text: #202238;
-  --accent: #5947a3;
-  --on: white;
-  --focus-ring: #6250ab;
-  --accent-hover: #453584;
-}
 .shell .page {
   max-width: 1320px;
   gap: 20px;

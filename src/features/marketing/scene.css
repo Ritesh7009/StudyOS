@@ -1,0 +1,51 @@
+.scene {
+  position: relative;
+  background: #171721;
+  overflow: hidden;
+  aspect-ratio: 16/9;
+  width: 100%;
+  margin: 0;
+}
+.scene img { width: 100%; height: 100%; object-fit: cover; }
+.scene-trim img { transform: scale(1.17); transform-origin: 75% 65%; }
+.scene-color img { filter: saturate(1.45) contrast(1.08); }
+.scene-light img { filter: brightness(.83); }
+.scene-depth img { transform: scale(1.18); transform-origin: bottom left; }
+.scene-crop img { transform: scale(1.08); }
+.scene-tones img { filter: contrast(1.13) saturate(1.2); }
+.cut-tracks {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 14px 12px 10px;
+  background: linear-gradient(transparent, #10111be8 23%);
+}
+.frames {
+  height: 27px;
+  border-radius: 3px;
+  background: url(/coast.webp) left center / auto 100% repeat-x;
+  border: 1px solid #f1d7a5;
+}
+.wave {
+  margin-top: 4px;
+  height: 14px;
+  background: repeating-linear-gradient(90deg,#93ecda 0 1px,transparent 1px 3px) #236e68;
+  clip-path: polygon(0 30%,8% 5%,12% 35%,26% 10%,34% 38%,45% 3%,57% 32%,69% 12%,80% 37%,88% 5%,100% 25%,100% 75%,88% 95%,80% 63%,69% 88%,57% 68%,45% 97%,34% 62%,26% 90%,12% 65%,8% 95%,0 70%);
+}
+.cut-tracks i { position: absolute; inset: 7px auto 5px 54%; width: 2px; background: white; }
+.scene-trim i { left: 25%; }
+.scene-color i { left: 37%; }
+.thirds {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to right,transparent calc(100% - 1px),#fff9 0),
+              linear-gradient(to bottom,transparent calc(100% - 1px),#fff9 0);
+  background-size: 33.333% 33.333%;
+}
+.sample-snippet {
+  color: var(--text);
+  background: var(--side);
+  padding: 24px;
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

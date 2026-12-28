@@ -384,7 +384,7 @@ test("public operator details, safe support and local sample organizer", async (
   await button(page, "Organize a sample playlist").click();
   await page.getByRole("checkbox").first().uncheck();
   await button(page, "Build module and open first lesson").click();
-  await expect(page.getByText("My Python module")).toBeVisible();
+  await expect(page.getByText("My video editing module")).toBeVisible();
   await expect(page.getByText(/0 \/ 4 preview lessons/)).toBeVisible();
 });
 
@@ -800,6 +800,11 @@ test("landing preview stays usable at mobile, tablet and desktop widths", async 
   for (const width of [320, 390, 640, 820, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
+    await button(page, "Video editing").click();
+    await expect(page.locator("#lesson time")).toHaveText("06:42");
+    await button(page, "Photography").click();
+    await expect(page.locator("#lesson time")).toHaveText("02:05");
+    await button(page, "Python").click();
     for (const [title, time] of [
       ["Functions and type hints", "04:12"],
       ["Lazy generators", "11:05"],
@@ -817,7 +822,7 @@ test("landing preview stays usable at mobile, tablet and desktop widths", async 
   await button(page, "Toggle theme").click();
   await button(page, "Toggle theme").click();
   await page.getByRole("link", { name: "Interactive demo", exact: true }).first().click();
-  await expect(page.getByRole("heading", { name: "Example: Python Fundamentals & APIs" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Python foundations" })).toBeVisible();
   await page.getByRole("link", { name: "Currio home" }).click();
   await expect(page).toHaveURL(/\/welcome$/);
 });

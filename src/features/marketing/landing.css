@@ -133,3 +133,52 @@
   .welcome footer { gap: 14px; font-size: 13px; }
   .welcome footer .logo { width: 100%; }
 }
+
+.welcome .intro { padding-block: clamp(38px, 4vw, 64px) 32px; }
+.welcome .intro p { max-width: 62ch; margin-block: 18px 24px; }
+.subject-picker, .next-step, .next-step > * {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.subject-picker { margin-bottom: 18px; }
+.subject-picker button {
+  padding: 9px 16px;
+  font-weight: 500;
+  color: var(--muted);
+  border-radius: 30px;
+  transition: color var(--dur-fast), background-color var(--dur-base);
+}
+.subject-picker button:hover { color: var(--text); }
+.subject-picker button[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); }
+.next-step { border-top: 1px solid var(--line); justify-content: flex-end; padding: 0 22px; }
+.next-step > * { min-height: 46px; color: var(--accent); font-weight: 500; }
+.sample-reader .scene { align-self: stretch; height: 100%; min-height: 245px; aspect-ratio: auto; }
+.sample-reader .scene img { position: absolute; inset: 0; }
+.sample-outline button { transition: background-color var(--dur-fast), color var(--dur-fast); }
+@keyframes arrange-course {
+  from { transform: perspective(1400px) rotateX(11deg) translateY(18px) scale(.96); }
+  to { transform: perspective(1400px) rotateX(0deg) translateY(0) scale(1); }
+}
+@keyframes arrange-lesson {
+  from { transform: perspective(850px) translate3d(var(--shift), -16px, 45px) rotateZ(var(--tilt)); background: var(--surface-2); box-shadow: var(--shadow-md); }
+  to { transform: none; }
+}
+@media (min-width: 961px) and (prefers-reduced-motion: no-preference) {
+  #lesson { animation: arrange-course 740ms var(--ease); transform-origin: center bottom; }
+  .sample-outline button { --shift: -20px; --tilt: -4deg; animation: arrange-lesson 700ms var(--ease) both; }
+  .sample-outline button:nth-of-type(2) { --shift: 28px; --tilt: 3deg; animation-delay: 70ms; }
+  .sample-outline button:nth-of-type(3) { --shift: -12px; --tilt: -2deg; animation-delay: 130ms; }
+  #lesson:focus-within, #lesson:focus-within .sample-outline button { animation: none; }
+}
+@media (max-width: 730px) {
+  .sample-reader .scene { min-height: 0; height: auto; aspect-ratio: 16/9; }
+  .subject-picker { gap: 2px; }
+  .subject-picker button { font-size: 13px; padding: 10px 8px; }
+  .next-step { padding-inline: 12px; font-size: 13px; }
+  #lesson header small { display: none; }
+  .sample-reader aside { padding: 14px; }
+  #lesson aside h2 { display: inline-flex; margin: 0 12px 0 0; }
+  .sample-reader p { margin: 8px 0 12px; }
+}

@@ -7,18 +7,18 @@
   color-scheme: dark;
 
   /* Brand & surface colors (Dark) */
-  --bg: #141522;
-  --side: #181a29;
-  --surface: #1c1e2e;
-  --surface-2: #24263a;
-  --line: #303348;
-  --edge: #3e425c;
-  --text: #f4f2ea;
-  --muted: #a1a1b5;
-  --accent: #bfaeed;
+  --bg: #15151c;
+  --side: #1a1b24;
+  --surface: #22232e;
+  --surface-2: #2b2d3a;
+  --line: #383948;
+  --edge: #515262;
+  --text: #f7f4ee;
+  --muted: #b9bac9;
+  --accent: #c4b3ff;
   --accent-hover: #d1c4f4;
-  --accent-soft: color-mix(in srgb, #bfaeed 14%, transparent);
-  --on: #141522;
+  --accent-soft: color-mix(in srgb, #c4b3ff 14%, transparent);
+  --on: #15151c;
 
   /* Semantic colors (Dark) */
   --green: #6ee7b7;
@@ -41,12 +41,12 @@
 
   /* Motion */
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --dur-fast: 140ms;
-  --dur-base: 200ms;
+  --dur-fast: 150ms;
+  --dur-base: 220ms;
   --dur-layout: 260ms;
 
   /* Focus ring */
-  --focus-ring: color-mix(in srgb, #bfaeed 30%, transparent);
+  --focus-ring: color-mix(in srgb, #c4b3ff 30%, transparent);
 
   /* Layout */
   --sidebar-w: 244px;
@@ -58,18 +58,18 @@
   color-scheme: light;
 
   /* Brand & surface colors (Light) */
-  --bg: #f4f2ea;
-  --side: #edebe5;
+  --bg: #f7f4ee;
+  --side: #efebe4;
   --surface: #ffffff;
   --surface-2: #f7f5ef;
   --line: #dddad2;
   --edge: #c9c5bc;
   --text: #202237;
-  --muted: #696b79;
-  --accent: #343653;
+  --muted: #61616f;
+  --accent: #5a3fb5;
   --accent-hover: #24263f;
-  --accent-soft: color-mix(in srgb, #bfaeed 32%, transparent);
-  --on: #f4f2ea;
+  --accent-soft: color-mix(in srgb, #c4b3ff 32%, transparent);
+  --on: #f7f4ee;
 
   /* Semantic colors (Light) */
   --green: #15803d;
@@ -83,7 +83,7 @@
   --shadow-menu: 0 14px 36px rgba(32, 34, 55, 0.14);
 
   /* Focus ring */
-  --focus-ring: color-mix(in srgb, #343653 20%, transparent);
+  --focus-ring: color-mix(in srgb, #5a3fb5 20%, transparent);
 }
 
 /* ── Reset & Base ────────────────────────────────────────────────────────── */
@@ -470,12 +470,12 @@ nav a:hover {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  color: #f4f2ea;
+  color: #f7f4ee;
   padding: clamp(32px, 4.5vw, 64px);
 }
 
 .landscape .logo {
-  color: #f4f2ea;
+  color: #f7f4ee;
   font-size: 22px;
   gap: 12px;
 }
@@ -496,7 +496,7 @@ nav a:hover {
   letter-spacing: -0.04em;
   line-height: 1.06;
   margin: 0 0 14px;
-  color: #f4f2ea;
+  color: #f7f4ee;
 }
 
 .landscape-copy p {
@@ -563,9 +563,9 @@ nav a:hover {
 .formbox .google-btn {
   font-weight: 500;
   gap: 10px;
-  background: #24263a;
+  background: #2b2d3a;
   border: 1px solid #3c405b;
-  color: #f4f2ea;
+  color: #f7f4ee;
 }
 
 .formbox .google-btn:hover:not(:disabled) {
@@ -1256,3 +1256,22 @@ progress + small {
   }
 }
 
+
+@keyframes currio-enter {
+  from { opacity: .4; translate: 0 5px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .shell .page > :first-child, .room .lesson-heading, .room [role="tabpanel"],
+  .studio-main, .modal, .entry-center, .scene, .sample-reader aside,
+  .recall p, .flashcard-stage .markdown {
+    animation: currio-enter var(--dur-base) var(--ease);
+  }
+  .btn, .interactive, .tabs button, .sidebar nav a {
+    transition: background-color var(--dur-fast) var(--ease),
+      color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
+      box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+  }
+  .btn.primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: var(--shadow-sm); }
+  .btn.primary:active:not(:disabled) { transform: translateY(1px); }
+}

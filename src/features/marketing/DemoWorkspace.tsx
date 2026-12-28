@@ -7,45 +7,39 @@ import {
   Circle,
   Layers,
   NotebookPen,
-  PlayCircle,
+
   RotateCcw,
 } from "lucide-react";
 import { Logo, Theme } from "../../components/ui/common";
 import { Button } from "../../components/ui/button";
 import { useAuth } from "../../services/api";
 
-import { DEMO_MODULES } from "./sample";
-
-const DEMO_CARDS = [
-  {
-    q: "Why do context managers improve reliability over manual close() calls?",
-    a: "Python guarantees __exit__ runs when leaving the `with` block, even if an exception is raised or a function returns early.",
-  },
-  {
-    q: "When is a generator preferable to a list comprehension?",
-    a: "When you only iterate once or handle large streams, because generators compute values lazily instead of allocating the full list.",
-  },
-];
+import { courses, courseNames, readSubject, subjects } from "./sample";
+import { Scene } from "./Scene";
 
 export default function DemoWorkspace() {
   const signedIn = useAuth((s) => Boolean(s.user));
-  const sample = DEMO_MODULES.flatMap(m => m.lessons);
-  const [modules, setModules] = useState(DEMO_MODULES);
+  const params = new URLSearchParams(location.search);
+  const subject = readSubject(params.get("subject") ?? (params.get("lesson")?.startsWith("py-") ? "python" : null));
+  const original = courses[subject];
+  const sample = original.flatMap(m => m.lessons);
+  const defaultTitle = subject === "python" ? "My Python module" : "My " + subjects[subject].toLowerCase() + " module";
+  const [modules, setModules] = useState(original);
   const [organizing, setOrganizing] = useState(() => new URLSearchParams(location.search).get("organize") === "1");
   const [selected, setSelected] = useState(sample.map(l => l.id));
-  const [title, setTitle] = useState("My Python module");
+  const [title, setTitle] = useState(defaultTitle);
   const allLessons = modules.flatMap(m => m.lessons);
   const [activeId, setActiveId] = useState(() => {
     const requested = new URLSearchParams(location.search).get("lesson");
     return sample.find(l => l.id === requested)?.id ?? sample[0].id;
   });
   const [completed, setCompleted] = useState<string[]>([allLessons[0].id]);
-  const [cardIdx, setCardIdx] = useState(0);
+  const [cardIdx, setCardIdx] = useState(() => allLessons.findIndex(l => l.id === activeId));
   const [revealed, setRevealed] = useState(false);
 
   const active = allLessons.find((l) => l.id === activeId) || allLessons[0];
   const pct = Math.round((completed.length / allLessons.length) * 100);
-  const card = DEMO_CARDS[cardIdx];
+  const card = allLessons[cardIdx] ?? active;
 
   function toggleComplete(id: string) {
     setCompleted((prev) =>
@@ -57,9 +51,7 @@ export default function DemoWorkspace() {
     <div className="lp-shell">
       <div className="demo row wrap justify-center !gap-3" role="status">
         <span>
-          <strong>Interactive demo</strong> — sample Python curriculum
-          stored temporarily in your browser only. Create an account to save
-          your own courses and progress.
+          <strong>Interactive demo</strong> — Sample progress lasts until you leave this page.
         </span>
         <Button asChild className="!min-h-[30px] !py-1 !text-xs">
           <Link to={signedIn ? "/" : "/signup"}>{signedIn ? "Open workspace" : "Create free account"}</Link>
@@ -96,6 +88,7 @@ export default function DemoWorkspace() {
             const lessons = sample.filter(l => selected.includes(l.id));
             if (!lessons.length || !title.trim()) return;
             setModules([{title:title.trim(), lessons}]);
+            setCardIdx(0);
             setCompleted([]);
             setActiveId(lessons[0].id);
             setRevealed(false);
@@ -117,7 +110,7 @@ export default function DemoWorkspace() {
           <Button onClick={() => setOrganizing(true)}>Organize a sample playlist</Button>
         <div className="row wrap">
           <div className="grow">
-            <h1>Example: Python Fundamentals &amp; APIs</h1>
+            <h1>{courseNames[subject]}</h1>
             <small className="tabular">
               {completed.length} / {allLessons.length} preview lessons checked ·{" "}
               {pct}% · Not saved to any account
@@ -126,9 +119,9 @@ export default function DemoWorkspace() {
           <Button
             variant="secondary"
             onClick={() => {
-              setModules(DEMO_MODULES);
+              setModules(original);
               setSelected(sample.map(l => l.id));
-              setTitle("My Python module");
+              setTitle(defaultTitle);
               setCompleted([sample[0].id]);
               setActiveId(sample[0].id);
               setRevealed(false);
@@ -155,7 +148,11 @@ export default function DemoWorkspace() {
                     <button
                       type="button"
                       key={l.id}
-                      onClick={() => setActiveId(l.id)}
+                      onClick={() => {
+                        setActiveId(l.id);
+                        setCardIdx(allLessons.indexOf(l));
+                        setRevealed(false);
+                      }}
                       className={
                         "row line !py-2 px-2 rounded-md text-left w-full " +
                         (isCurrent ? "bg-[var(--accent-soft)]" : "interactive")
@@ -177,22 +174,12 @@ export default function DemoWorkspace() {
 
           <div className="lg:col-span-8 stack">
             <section className="card stack">
-              <div
-                className="rounded-lg border border-[var(--line)] aspect-video grid place-items-center p-6 text-center"
-                style={{
-                  background:
-                    "linear-gradient(135deg, rgba(30,33,56,0.92), rgba(20,21,34,0.98))",
-                }}
-              >
-                <div className="stack items-center !gap-2 max-w-md">
-                  <PlayCircle className="w-11 h-11 text-[#BFAEED]" />
-                  <h2 className="text-[#F4F2EA]">{active.title}</h2>
-                  <p className="text-sm text-[#A1A1B5]">
-                    Inside a signed-in Currio workspace, real YouTube playlists
-                    play right here with automatic resume checkpoints.
-                  </p>
-                </div>
-              </div>
+              {active.code ? (
+                <pre className="sample-snippet"><code>{active.code}</code></pre>
+              ) : (
+                <Scene key={active.id} subject={subject} lesson={active} />
+              )}
+              {active.practice && <p><strong>Try it yourself</strong> · {active.practice}</p>}
 
               <div className="row wrap">
                 <div className="grow">
@@ -223,9 +210,6 @@ export default function DemoWorkspace() {
                   </span>{" "}
                   {active.note}
                 </p>
-                <pre className="p-3 rounded-md border border-[var(--line)] bg-[var(--side)] overflow-x-auto">
-                  <code className="text-xs">{active.code}</code>
-                </pre>
               </section>
 
               <section className="card stack justify-between">
@@ -235,15 +219,15 @@ export default function DemoWorkspace() {
                     <h3>Sample flashcard</h3>
                     <span className="grow" />
                     <small className="tabular">
-                      {cardIdx + 1} / {DEMO_CARDS.length}
+                      {cardIdx + 1} / {allLessons.length}
                     </small>
                   </div>
                   <p className="text-sm font-medium text-[var(--text)]">
-                    {card.q}
+                    {card.question}
                   </p>
                   {revealed && (
                     <p className="text-sm pt-2 border-t border-[var(--line)]">
-                      {card.a}
+                      {card.note}
                     </p>
                   )}
                 </div>
@@ -257,7 +241,7 @@ export default function DemoWorkspace() {
                   <Button
                     variant="ghost"
                     onClick={() => {
-                      setCardIdx((i) => (i + 1) % DEMO_CARDS.length);
+                      setCardIdx((i) => (i + 1) % allLessons.length);
                       setRevealed(false);
                     }}
                   >

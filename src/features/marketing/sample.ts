@@ -1,4 +1,6 @@
-type DemoLesson = {
+export type DemoLesson = {
+  question?: string;
+  practice?: string;
   id: string;
   title: string;
   duration: string;
@@ -18,6 +20,7 @@ export const DEMO_MODULES: DemoModule[] = [
     lessons: [
       {
         id: "py-1",
+        question: "Does Python enforce type hints at runtime?",
         title: "Functions and type hints",
         duration: "18:40",
         timestamp: "04:12",
@@ -26,6 +29,7 @@ export const DEMO_MODULES: DemoModule[] = [
       },
       {
         id: "py-2",
+        question: "Why use a generator for a large sequence?",
         title: "Lazy generators",
         duration: "24:12",
         timestamp: "11:05",
@@ -34,6 +38,7 @@ export const DEMO_MODULES: DemoModule[] = [
       },
       {
         id: "py-3",
+        question: "What happens if reading the file raises an exception?",
         title: "Context managers",
         duration: "19:55",
         timestamp: "08:14",
@@ -47,6 +52,7 @@ export const DEMO_MODULES: DemoModule[] = [
     lessons: [
       {
         id: "py-4",
+        question: "When should you validate input?",
         title: "Request validation & schema design",
         duration: "27:30",
         timestamp: "09:42",
@@ -55,6 +61,7 @@ export const DEMO_MODULES: DemoModule[] = [
       },
       {
         id: "py-5",
+        question: "Which cases should endpoint tests cover?",
         title: "Testing endpoints and error states",
         duration: "22:18",
         timestamp: "13:20",
@@ -65,3 +72,71 @@ export const DEMO_MODULES: DemoModule[] = [
   },
 ];
 
+
+export const subjects = {
+  editing: "Video editing",
+  photo: "Photography",
+  python: "Python",
+};
+export type Subject = keyof typeof subjects;
+
+export function readSubject(value: string | null): Subject {
+  return value === "photo" || value === "python" ? value : "editing";
+}
+
+export const courseNames = {
+  editing: "Edit your first travel film",
+  photo: "Take better landscape photos",
+  python: "Python foundations",
+};
+
+function tutorial(id: string, title: string, duration: string, timestamp: string,
+  note: string, question: string, practice: string): DemoLesson {
+  return { id, title, duration, timestamp, note, question, practice, code: "" };
+}
+
+export const courses: Record<Subject, DemoModule[]> = {
+  python: DEMO_MODULES,
+  editing: [
+    { title: "Build a rough cut", lessons: [
+      tutorial("trim", "Trim your clips", "09:20", "02:18",
+        "Start on movement. Trim the still frames before the van starts rolling.",
+        "Where should the opening shot begin?", "Cut the first shot down to three seconds."),
+      tutorial("audio", "Blend two shots", "12:30", "06:42",
+        "Let the sound of the waves start just before the cut to the coast. This is called a J-cut.",
+        "How can sound lead into the next shot?", "Start the second clip’s audio half a second early."),
+      tutorial("color", "Match the colors", "08:45", "03:12",
+        "Balance brightness and white balance across shots before adding a warm sunset look.",
+        "What should you match before adding a look?", "Match the brightness of the sky in two shots."),
+    ] },
+    { title: "Finish the film", lessons: [
+      tutorial("sound", "Mix the sound", "07:20", "01:15",
+        "Lower the background track while someone speaks so every word is clear.",
+        "How can you make dialogue clearer?", "Check a voice-over on small speakers."),
+      tutorial("export", "Export and review", "05:00", "02:10",
+        "Watch the exported file from start to finish to catch gaps or missing audio.",
+        "How do you check the final export?", "Review a 30-second export on your phone."),
+    ] },
+  ],
+  photo: [
+    { title: "Compose the shot", lessons: [
+      tutorial("frame", "Frame the subject", "07:34", "02:05",
+        "Place the hiker near the left third. The open space gives their gaze somewhere to go.",
+        "How can placement suggest direction?", "Frame the same subject in the center and off to one side."),
+      tutorial("light", "Expose for the sky", "10:15", "04:20",
+        "Check the brightest clouds. If they lose all detail, lower the exposure slightly and shoot again.",
+        "How can you keep detail in bright clouds?", "Take three shots at different exposures."),
+      tutorial("depth", "Create depth", "06:42", "03:25",
+        "Keep a little foreground in the frame. The shore, lake and distant mountains create three layers.",
+        "Which layers give a landscape depth?", "Include a rock or branch close to the camera."),
+    ] },
+    { title: "Refine the image", lessons: [
+      tutorial("crop", "Straighten the horizon", "04:12", "01:40",
+        "Use a level guide while rotating the frame. Check the corners before cropping.",
+        "How do you straighten a tilted shot?", "Align a lake horizon with a grid line."),
+      tutorial("tones", "Adjust the tones", "08:05", "05:02",
+        "Raise shadows gradually and compare with the original to keep the scene natural.",
+        "How do you preserve natural shadows?", "Compare a subtle edit with the original."),
+    ] },
+  ],
+};
