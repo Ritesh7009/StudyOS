@@ -198,7 +198,14 @@
 .desk-tools > * {
   min-width: 0;
 }
-.desk section:not(:first-child) {
+.desk-column {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+.desk-column > section:not(:first-child),
+.desk > .desk-tools {
   border-top: 1px solid var(--line);
   padding-top: 16px;
 }
@@ -748,3 +755,35 @@ body:has(.studio) [data-sonner-toaster][data-y-position="bottom"] {
   display: flex;
   align-items: center;
 }
+
+/* A cover should never become an invisible empty slot if the image is unavailable. */
+.cover.currio-course-cover {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  isolation: isolate;
+  background-color: #343653;
+  background-image: linear-gradient(135deg, rgba(20,21,34,.18), rgba(20,21,34,.62)), url(/alpine.webp);
+  background-size: cover;
+  background-position: center;
+}
+.currio-course-cover .cover-fallback-icon {
+  width: clamp(20px, 30%, 42px);
+  height: auto;
+  color: #f4f2ea;
+  filter: drop-shadow(0 2px 4px #141522);
+}
+.course-card .cover.currio-course-cover {
+  background-image: linear-gradient(135deg, rgba(20,21,34,.18), rgba(20,21,34,.62)), url(/alpine.webp);
+}
+.desk .study-next > .stack { min-width: 0; }
+.desk .agenda .line > .grow { overflow-wrap: anywhere; }
+.desk .course-row h3 { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 1120px) {
+  .desk-column { gap: 20px; }
+}
+@media (max-width: 670px) {
+  .desk .cover.desk-cover { height: 112px; }
+}
+.desk-column:empty { display: none; }
+.desk:not(:has(.desk-column:nth-child(2) > *)) { grid-template-columns: minmax(0, 1fr); }

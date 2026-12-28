@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { motion } from "motion/react";
 import {
   ArrowRight,
   CheckCircle2,
@@ -17,13 +16,14 @@ import {
 import { Logo, Theme } from "../../components/ui/common";
 import { Button } from "../../components/ui/button";
 import LegalModal, { type LegalTopic } from "./LegalModal";
+import { useAuth } from "../../services/api";
 
 type PreviewTab = "overview" | "builder" | "player" | "revision";
 
 const SAMPLE_MODULES = [
   {
     title: "1. Python Core Foundations",
-    duration: "2h 15m",
+    duration: "1h 3m",
     lessons: [
       { title: "Functions, scopes, and type annotations", duration: "18:40", done: true },
       { title: "Data structures and comprehensions", duration: "24:12", done: true },
@@ -32,7 +32,7 @@ const SAMPLE_MODULES = [
   },
   {
     title: "2. Building HTTP APIs",
-    duration: "3h 05m",
+    duration: "59m",
     lessons: [
       { title: "Routing, validation, and Pydantic models", duration: "27:30", done: false },
       { title: "Async handlers and database sessions", duration: "31:18", done: false },
@@ -74,15 +74,19 @@ const WORKFLOW_STEPS = [
 ];
 
 export default function Landing() {
+  const signedIn = useAuth((s) => Boolean(s.user));
+  const startUrl = signedIn ? "/" : "/signup";
+  const startLabel = signedIn ? "Open workspace" : "Start learning";
   const [previewTab, setPreviewTab] = useState<PreviewTab>("overview");
   const [cardFlipped, setCardFlipped] = useState(false);
   const [legal, setLegal] = useState<LegalTopic | null>(null);
 
   return (
-    <div className="lp-shell">
+    <div className="lp-shell lp-landing">
+      <a className="lp-skip" href="#landing-content">Skip to content</a>
       <header className="lp-nav">
         <div className="lp-nav-inner">
-          <Link to="/" aria-label="Currio home" className="shrink-0">
+          <Link to="/welcome" aria-label="Currio home" className="shrink-0">
             <Logo />
           </Link>
 
@@ -92,32 +96,27 @@ export default function Landing() {
             <Link to="/demo">Interactive demo</Link>
           </nav>
 
-          <div className="row !gap-2 shrink-0">
+          <div className="lp-nav-actions">
             <Theme />
-            <Button variant="ghost" asChild className="hidden sm:inline-flex">
-              <Link to="/login">Sign in</Link>
-            </Button>
+            {!signedIn && (
+              <Button variant="ghost" asChild>
+                <Link to="/login">Sign in</Link>
+              </Button>
+            )}
             <Button asChild>
-              <Link to="/signup">Get started</Link>
+              <Link to={startUrl}>{signedIn ? "Workspace" : "Get started"}</Link>
             </Button>
           </div>
         </div>
       </header>
 
-      <main>
+      <main id="landing-content" tabIndex={-1}>
         <section className="lp-hero">
           <div className="lp-container">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-              <motion.div
-                initial={{ opacity: 0.92, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
-                className="lg:col-span-5"
-              >
+            <div className="lp-hero-grid">
+              <div className="lp-hero-text">
                 <h1>
-                  Turn curiosity
-                  <br />
-                  into curriculum.
+                  Turn curiosity into curriculum.
                 </h1>
                 <p className="lp-hero-copy">
                   Build your own courses from YouTube, documentation and the
@@ -126,8 +125,8 @@ export default function Landing() {
                 </p>
                 <div className="row wrap !gap-3">
                   <Button asChild className="min-h-[42px] px-5">
-                    <Link to="/signup">
-                      Start learning
+                    <Link to={startUrl}>
+                      {startLabel}
                       <ArrowRight />
                     </Link>
                   </Button>
@@ -141,17 +140,11 @@ export default function Landing() {
                     Interactive demo
                   </Link>
                 </div>
-              </motion.div>
-
-              <motion.div
-                initial={{ opacity: 0.9, y: 14 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.3, delay: 0.05, ease: [0.16, 1, 0.3, 1] }}
-                className="lg:col-span-7"
-              >
+              </div>
+              <div className="lp-hero-visual">
                 <div className="lp-preview-frame" aria-label="Currio interface preview">
                   <div className="lp-preview-chrome">
-                    <div className="tabs row !gap-4 border-b-0">
+                    <div className="lp-preview-tabs" role="group" aria-label="Choose example workspace view">
                       {(
                         [
                           ["overview", "Overview"],
@@ -164,7 +157,7 @@ export default function Landing() {
                           key={id}
                           type="button"
                           aria-pressed={previewTab === id}
-                          className="!py-1"
+                          className="lp-preview-tab"
                           onClick={() => {
                             setPreviewTab(id);
                             setCardFlipped(false);
@@ -174,15 +167,15 @@ export default function Landing() {
                         </button>
                       ))}
                     </div>
-                    <small className="hidden sm:inline text-[11px]">
+                    <small className="lp-preview-caption">
                       Example preview
                     </small>
                   </div>
 
-                  <div className="p-5 sm:p-6 bg-[var(--bg)] min-h-[300px]">
+                  <div className="lp-preview-content" aria-live="polite">
                     {previewTab === "overview" && (
                       <div className="stack">
-                        <div className="kpi-strip">
+                        <div className="kpi-strip lp-kpis">
                           <div className="kpi-cell">
                             <small>Curriculum</small>
                             <strong>Python Backend</strong>
@@ -223,7 +216,7 @@ export default function Landing() {
                           <progress value={40} max={100} aria-label="Sample course progress" />
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="lp-preview-cards">
                           <div className="card stack !gap-1.5 !p-4">
                             <small>Today’s plan</small>
                             <div className="text-sm font-medium">
@@ -257,7 +250,7 @@ export default function Landing() {
                                 ) : (
                                   <Circle className="muted shrink-0 w-4 h-4" />
                                 )}
-                                <span className="text-sm grow truncate">
+                                <span className="text-sm grow break-words">
                                   {lesson.title}
                                 </span>
                                 <small className="tabular">{lesson.duration}</small>
@@ -269,10 +262,10 @@ export default function Landing() {
                     )}
 
                     {previewTab === "player" && (
-                      <div className="grid grid-cols-1 sm:grid-cols-5 gap-4">
-                        <div className="sm:col-span-3 stack !gap-3">
+                      <div className="lp-player-preview">
+                        <div className="stack !gap-3 min-w-0">
                           <div
-                            className="rounded-lg border border-[var(--line)] aspect-video grid place-items-center p-4 text-center"
+                            className="lp-video-example rounded-lg border border-[var(--line)] grid place-items-center p-4 text-center"
                             style={{
                               background:
                                 "linear-gradient(135deg, rgba(30,33,56,0.92), rgba(20,21,34,0.98))",
@@ -290,7 +283,7 @@ export default function Landing() {
                           </div>
                           <div className="row">
                             <span className="text-xs muted grow">
-                              Keyboard shortcuts: J/K lesson · F focus · T theater
+                              Preview of the focused lesson player
                             </span>
                             <Button
                               type="button"
@@ -303,7 +296,7 @@ export default function Landing() {
                           </div>
                         </div>
 
-                        <div className="sm:col-span-2 card stack !p-3.5 !gap-2.5">
+                        <div className="card stack !p-3.5 !gap-2.5 min-w-0">
                           <div className="row">
                             <NotebookPen className="w-4 h-4 muted" />
                             <strong className="text-xs">Timestamped note</strong>
@@ -362,7 +355,7 @@ export default function Landing() {
                     )}
                   </div>
                 </div>
-              </motion.div>
+              </div>
             </div>
           </div>
         </section>
@@ -384,8 +377,7 @@ export default function Landing() {
                 return (
                   <div className="lp-step" key={step.num}>
                     <div className="row justify-between">
-                      <small className="mono">{step.num}</small>
-                      <Icon className="w-4 h-4 muted" />
+                      <Icon className="w-5 h-5 text-[var(--accent)]" />
                     </div>
                     <h3 className="mt-1">{step.title}</h3>
                     <p className="text-xs leading-relaxed">{step.desc}</p>
@@ -411,7 +403,7 @@ export default function Landing() {
             <div className="lp-bento">
               <div className="lp-feature lp-bento-wide">
                 <ListVideo className="w-5 h-5 text-[var(--accent)]" />
-                <h3>01. Turn playlists into structured courses</h3>
+                <h3>Turn playlists into structured courses</h3>
                 <p className="text-sm max-w-[60ch]">
                   Import a single YouTube playlist, combine multiple playlists
                   and standalone videos, or build from scratch. Search large
@@ -422,7 +414,7 @@ export default function Landing() {
 
               <div className="lp-feature">
                 <Route className="w-5 h-5 text-[var(--accent)]" />
-                <h3>02. Organize personalized learning paths</h3>
+                <h3>Organize personalized learning paths</h3>
                 <p className="text-sm">
                   Sequence courses into roadmaps with explicit prerequisites,
                   optional stages, milestones, and target deadlines.
@@ -431,7 +423,7 @@ export default function Landing() {
 
               <div className="lp-feature">
                 <PlayCircle className="w-5 h-5 text-[var(--accent)]" />
-                <h3>03. Study with an integrated player</h3>
+                <h3>Study with an integrated player</h3>
                 <p className="text-sm">
                   Keep official YouTube playback front and center with theater
                   mode, distraction-free focus mode, and saved resume positions.
@@ -440,7 +432,7 @@ export default function Landing() {
 
               <div className="lp-feature lp-bento-wide">
                 <NotebookPen className="w-5 h-5 text-[var(--accent)]" />
-                <h3>04. Capture timestamped notes &amp; linked resources</h3>
+                <h3>Capture timestamped notes &amp; linked resources</h3>
                 <p className="text-sm max-w-[60ch]">
                   Write Markdown notes with fenced code blocks, checklists, and
                   clickable video timestamps. Turn any note into a flashcard and
@@ -451,7 +443,7 @@ export default function Landing() {
 
               <div className="lp-feature">
                 <CalendarDays className="w-5 h-5 text-[var(--accent)]" />
-                <h3>05. Plan and track your learning</h3>
+                <h3>Plan and track your learning</h3>
                 <p className="text-sm">
                   Use deterministic scheduling to map remaining lessons into
                   your weekly study capacity, track actual sessions, and export
@@ -461,7 +453,7 @@ export default function Landing() {
 
               <div className="lp-feature lp-bento-wide">
                 <Layers className="w-5 h-5 text-[var(--accent)]" />
-                <h3>06. Reinforce knowledge through revision</h3>
+                <h3>Reinforce knowledge through revision</h3>
                 <p className="text-sm max-w-[60ch]">
                   Review Q&amp;A, concept, and code flashcards one card at a
                   time using SM-2 spaced repetition. Every course, note, plan,
@@ -480,8 +472,7 @@ export default function Landing() {
                   Ready to build your first curriculum?
                 </h2>
                 <p className="text-sm sm:text-base">
-                  Create a free workspace to save your courses, notes, progress,
-                  and study schedule privately. Try building a Python module in the interactive demo first.
+                  {signedIn ? "Return to your courses, study plan, and progress." : "Create your workspace to save courses, notes, progress, and study plans. Or try the demo first."}
                 </p>
               </div>
               <div className="row wrap !gap-3">
@@ -489,8 +480,8 @@ export default function Landing() {
                   <Link to="/demo">Interactive demo</Link>
                 </Button>
                 <Button asChild>
-                  <Link to="/signup">
-                    Start learning
+                  <Link to={startUrl}>
+                    {startLabel}
                     <ArrowRight />
                   </Link>
                 </Button>
@@ -502,11 +493,7 @@ export default function Landing() {
 
       <footer className="lp-footer">
         <div className="lp-container row wrap justify-between !gap-4">
-          <div className="row !gap-3">
-            <Logo />
-            <span aria-hidden="true">·</span>
-            <span>Turn curiosity into curriculum.</span>
-          </div>
+          <Link to="/welcome" aria-label="Currio home"><Logo /></Link>
           <div className="auth-legal !pt-0">
             <button type="button" onClick={() => setLegal("privacy")}>
               Privacy Policy

@@ -74,9 +74,11 @@ function TaskCompletion({task}: {task: Task}) {
 export function Tasks({
   items,
   edit,
+  compact = false,
 }: {
   items: Task[];
   edit?: (t: Task) => void;
+  compact?: boolean;
 }) {
   return (
     <div>
@@ -87,7 +89,7 @@ export function Tasks({
           <div className="line row" key={t.id}>
             <TaskCompletion task={t} />
             <div className="grow min-w-0">
-              <div className={"truncate text-sm " + (t.done ? "line-through" : "")}>
+              <div className={(compact ? "break-words " : "truncate ") + "text-sm " + (t.done ? "line-through" : "")}>
                 {t.course_id ? (
                   <Link
                     to={"/courses/" + t.course_id + (t.lesson_id ? "/learn/" + t.lesson_id : "/learn/current")}
@@ -99,7 +101,7 @@ export function Tasks({
                 )}
               </div>
               <small className="tabular">
-                {t.kind} · {t.minutes} min{t.date ? " · " + t.date : " · Backlog"}{timeLabel(t) ? " · " + timeLabel(t) : ""}
+                {t.kind} · {t.minutes} min{!compact && (t.date ? " · " + t.date : " · Backlog")}{timeLabel(t) ? " · " + timeLabel(t) : ""}
               </small>
             </div>
             {edit && (

@@ -125,157 +125,161 @@ export default function Home() {
         </h1>
       </header>
       <div className="desk">
-        <section className="study-next">
-          {current ? (
-            <>
-              <CourseCover course={current} className="desk-cover" />
-              <div className="stack">
-                <Link className="link text-sm" to={"/courses/" + current.id}>
-                  {current.title}
-                </Link>
-                <div>
-                  {module && <small>{module.title}</small>}
-                  <h2 title={lesson?.title}>
-                    {lesson?.title || "Add your first lesson"}
-                  </h2>
+        <div className="desk-column">
+          <section className="study-next">
+            {current ? (
+              <>
+                <CourseCover course={current} className="desk-cover" />
+                <div className="stack">
+                  <Link className="link text-sm" to={"/courses/" + current.id}>
+                    {current.title}
+                  </Link>
+                  <div>
+                    {module && <small>{module.title}</small>}
+                    <h2 title={lesson?.title}>
+                      {lesson?.title || "Add your first lesson"}
+                    </h2>
+                  </div>
+                  <Meter done={current.done} total={current.total} />
+                  <div className="row wrap">
+                    <Button asChild>
+                      <Link
+                        to={
+                          "/courses/" +
+                          current.id +
+                          (lesson ? "/learn/" + lesson.id : "/build")
+                        }
+                      >
+                        <Play />
+                        {lesson
+                          ? current.accessed
+                            ? "Resume lesson"
+                            : "Start learning"
+                          : "Edit curriculum"}
+                      </Link>
+                    </Button>
+                    <small>
+                      {current.remaining
+                        ? mins(current.remaining) + " left"
+                        : current.count
+                          ? current.done + " of " + current.total + " complete"
+                          : ""}
+                    </small>
+                  </div>
                 </div>
-                <Meter done={current.done} total={current.total} />
+              </>
+            ) : (
+              <div className="stack">
+                <h2>What would you like to learn?</h2>
+                <p>Turn a playlist into a course or build your own curriculum.</p>
                 <div className="row wrap">
                   <Button asChild>
-                    <Link
-                      to={
-                        "/courses/" +
-                        current.id +
-                        (lesson ? "/learn/" + lesson.id : "/build")
-                      }
-                    >
-                      <Play />
-                      {lesson
-                        ? current.accessed
-                          ? "Resume lesson"
-                          : "Start learning"
-                        : "Edit curriculum"}
+                    <Link to="/courses/import">
+                      <ListVideo />
+                      Import course
                     </Link>
                   </Button>
-                  <small>
-                    {current.remaining
-                      ? mins(current.remaining) + " left"
-                      : current.count
-                        ? current.done + " of " + current.total + " complete"
-                        : ""}
-                  </small>
+                  <Button variant="secondary" onClick={() => open("course")}>
+                    <Plus />
+                    Create course
+                  </Button>
                 </div>
+                <Link className="link text-sm" to="/paths">
+                  {path?.title || "Explore learning path templates"}
+                </Link>
               </div>
-            </>
-          ) : (
-            <div className="stack">
-              <h2>What would you like to learn?</h2>
-              <p>Turn a playlist into a course or build your own curriculum.</p>
-              <div className="row wrap">
-                <Button asChild>
-                  <Link to="/courses/import">
-                    <ListVideo />
-                    Import course
-                  </Link>
-                </Button>
-                <Button variant="secondary" onClick={() => open("course")}>
-                  <Plus />
-                  Create course
-                </Button>
+            )}
+          </section>
+          {!current && checklist}
+          {current && (
+            <section className="stack">
+              <div className="row">
+                <h2 className="grow">Active courses</h2>
+                <Link className="link" to="/courses">
+                  View all
+                </Link>
               </div>
-              <Link className="link text-sm" to="/paths">
-                {path?.title || "Explore learning path templates"}
-              </Link>
-            </div>
+              <Courses items={courses.slice(0, 4)} />
+              {path && (
+                <Link className="line row" to="/paths">
+                  <BookOpen />
+                  {path.title}
+                </Link>
+              )}
+            </section>
           )}
-        </section>
-        {!current && checklist}
-        {(current || today.length > 0 || overdue > 0 || a.total_cards > 0) && (
-          <section className="agenda stack">
-            <div className="row">
-              <h2 className="grow">Today</h2>
-              <Link className="link" to="/planner">
-                Planner
+        </div>
+        <div className="desk-column">
+          {(current || today.length > 0 || overdue > 0 || a.total_cards > 0) && (
+            <section className="agenda stack">
+              <div className="row">
+                <h2 className="grow">Today</h2>
+                <Link className="link" to="/planner">
+                  Planner
+                </Link>
+              </div>
+              {today.length ? (
+                <Tasks items={today} compact />
+              ) : (
+                <Link to="/planner" className="row">
+                  <Plus />
+                  Plan a study block
+                </Link>
+              )}
+              {!!overdue && (
+                <Link className="amber" to="/planner">
+                  {overdue} overdue
+                </Link>
+              )}
+              <Link className="line row" to="/revision">
+                <Layers />
+                <strong>Revision</strong>
+                <span className="grow" />
+                <small>
+                  {a.due_cards
+                    ? a.due_cards + " due"
+                    : a.next_review
+                      ? "Next " + a.next_review
+                      : "Create a deck"}
+                </small>
               </Link>
-            </div>
-            {today.length ? (
-              <Tasks items={today} />
-            ) : (
-              <Link to="/planner" className="row">
-                <Plus />
-                Plan a study block
+            </section>
+          )}
+          {(current || a.sessions > 0) && (
+            <section className="stack">
+              <h2>Last seven days</h2>
+              <Link
+                to="/analytics"
+                className="week-plot"
+                aria-label={"Study activity, " + mins(a.weekly_seconds)}
+              >
+                {week.map((d) => (
+                  <div key={d} title={d + " · " + mins(a.days[d] || 0)}>
+                    <i
+                      style={{
+                        height: Math.max(2, (76 * (a.days[d] || 0)) / peak),
+                      }}
+                    />
+                    <small>
+                      {new Date(d + "T12:00").toLocaleDateString(undefined, {
+                        weekday: "short",
+                      })}
+                    </small>
+                  </div>
+                ))}
               </Link>
-            )}
-            {!!overdue && (
-              <Link className="amber" to="/planner">
-                {overdue} overdue
-              </Link>
-            )}
-            <Link className="line row" to="/revision">
-              <Layers />
-              <strong>Revision</strong>
-              <span className="grow" />
               <small>
-                {a.due_cards
-                  ? a.due_cards + " due"
-                  : a.next_review
-                    ? "Next " + a.next_review
-                    : "Create a deck"}
+                {a.weekly_seconds
+                  ? mins(a.weekly_seconds) +
+                    " studied · " +
+                    a.streak_days +
+                    " day streak"
+                  : "Log study time in Analytics or use the lesson timer."}
               </small>
-            </Link>
-          </section>
-        )}
-        {current && (
-          <section className="stack">
-            <div className="row">
-              <h2 className="grow">Active courses</h2>
-              <Link className="link" to="/courses">
-                View all
-              </Link>
-            </div>
-            <Courses items={courses.slice(0, 4)} />
-            {path && (
-              <Link className="line row" to="/paths">
-                <BookOpen />
-                {path.title}
-              </Link>
-            )}
-          </section>
-        )}
-        {(current || a.sessions > 0) && (
-          <section className="stack">
-            <h2>Last seven days</h2>
-            <Link
-              to="/analytics"
-              className="week-plot"
-              aria-label={"Study activity, " + mins(a.weekly_seconds)}
-            >
-              {week.map((d) => (
-                <div key={d} title={d + " · " + mins(a.days[d] || 0)}>
-                  <i
-                    style={{
-                      height: Math.max(2, (76 * (a.days[d] || 0)) / peak),
-                    }}
-                  />
-                  <small>
-                    {new Date(d + "T12:00").toLocaleDateString(undefined, {
-                      weekday: "short",
-                    })}
-                  </small>
-                </div>
-              ))}
-            </Link>
-            <small>
-              {a.weekly_seconds
-                ? mins(a.weekly_seconds) +
-                  " studied · " +
-                  a.streak_days +
-                  " day streak"
-                : "Log study time in Analytics or use the lesson timer."}
-            </small>
-            {checklist && current && checklist}
-          </section>
-        )}
+              {checklist && current && checklist}
+            </section>
+          )}
+        </div>
         {(!current ||
           a.recent_notes.length > 0 ||
           a.recent_bookmarks.length > 0) && (

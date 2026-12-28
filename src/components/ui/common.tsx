@@ -11,7 +11,16 @@ import { Button } from "./button";
 export function Logo() {
   return (
     <div className="logo">
-      <img src="/currio-mark.png" alt="Currio" width="34" height="34" />
+      <img
+        src="/currio-mark.png"
+        alt=""
+        width="34"
+        height="34"
+        onError={(event) => {
+          if (!event.currentTarget.src.endsWith("/logo.svg"))
+            event.currentTarget.src = "/logo.svg";
+        }}
+      />
       <span className="logo-text">Currio</span>
     </div>
   );

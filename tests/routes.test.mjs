@@ -25,6 +25,9 @@ test("production entry, deep links, assets, health, API boundaries and deletion 
   const html = await entry.text();
   assert.match(html, /Currio/);
   assert.doesNotMatch(html, /firestore-.*\.js/);
+  const welcome = await get("/welcome");
+  assert.equal(welcome.status, 200);
+  assert.equal(await welcome.text(), html);
   const deep = await get("/courses/demo/learn/current");
   assert.equal(deep.headers.get("cache-control"), "no-cache");
   assert.equal(await deep.text(), html);

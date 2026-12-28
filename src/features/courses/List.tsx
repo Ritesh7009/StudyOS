@@ -14,6 +14,7 @@ import {
   Download,
   Trash2,
   FolderOpen,
+  BookOpen,
   LayoutGrid,
   List as ListIcon,
 } from "lucide-react";
@@ -113,17 +114,20 @@ export function CourseCover({
 }) {
   const url = course.usePlaylistCover && course.playlistThumbnail;
   const [failed, setFailed] = useState("");
+  const showThumbnail = !!(url && url !== failed && /^https:\/\/i\.ytimg\.com\//.test(url));
   return (
-    <div className={["cover", course.cover, className].join(" ")}>
-      {url && url !== failed && /^https:\/\/i\.ytimg\.com\//.test(url) && (
+    <div className={["cover", "currio-course-cover", course.cover, className].join(" ")} aria-hidden="true">
+      {showThumbnail ? (
         <img
-          src={url}
+          src={url || undefined}
           loading="lazy"
           decoding="async"
           referrerPolicy="no-referrer"
           alt=""
-          onError={() => setFailed(url)}
+          onError={() => setFailed(url || "")}
         />
+      ) : (
+        <BookOpen className="cover-fallback-icon" />
       )}
     </div>
   );

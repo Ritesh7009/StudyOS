@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Logo, Theme } from "../../components/ui/common";
 import { Button } from "../../components/ui/button";
+import { useAuth } from "../../services/api";
 
 type DemoLesson = {
   id: string;
@@ -92,6 +93,7 @@ const DEMO_CARDS = [
 ];
 
 export default function DemoWorkspace() {
+  const signedIn = useAuth((s) => Boolean(s.user));
   const sample = DEMO_MODULES.flatMap(m => m.lessons);
   const [modules, setModules] = useState(DEMO_MODULES);
   const [organizing, setOrganizing] = useState(false);
@@ -122,18 +124,18 @@ export default function DemoWorkspace() {
           your own courses and progress.
         </span>
         <Button asChild className="!min-h-[30px] !py-1 !text-xs">
-          <Link to="/signup">Create free account</Link>
+          <Link to={signedIn ? "/" : "/signup"}>{signedIn ? "Open workspace" : "Create free account"}</Link>
         </Button>
       </div>
 
       <header className="lp-nav">
         <div className="lp-nav-inner">
           <div className="row !gap-4">
-            <Link to="/" aria-label="Currio home">
+            <Link to="/welcome" aria-label="Currio home">
               <Logo />
             </Link>
             <Link
-              to="/"
+              to="/welcome"
               className="hidden sm:inline-flex items-center gap-1.5 text-xs muted hover:text-[var(--text)]"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
@@ -143,7 +145,7 @@ export default function DemoWorkspace() {
           <div className="row !gap-2">
             <Theme />
             <Button variant="secondary" asChild>
-              <Link to="/login">Sign in</Link>
+              <Link to={signedIn ? "/" : "/login"}>{signedIn ? "Workspace" : "Sign in"}</Link>
             </Button>
           </div>
         </div>

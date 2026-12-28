@@ -1390,3 +1390,71 @@ progress + small {
     animation: none !important;
   }
 }
+
+/* Landing page: use component width, not viewport-width utilities, for the preview. */
+.lp-landing .lp-nav-inner { gap: 20px; }
+.lp-nav-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.lp-hero-grid { display: grid; grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr); gap: clamp(28px, 4vw, 56px); align-items: center; }
+.lp-hero-grid > * { min-width: 0; }
+.lp-landing .lp-hero h1 { max-width: 14ch; font-size: clamp(36px, 4.7vw, 64px); overflow-wrap: break-word; }
+.lp-preview-frame { container-type: inline-size; }
+.lp-preview-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; flex: 1; min-width: 0; }
+.lp-preview-tab { padding: 8px 6px; border-radius: 5px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.lp-preview-tab[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); font-weight: 600; }
+.lp-preview-tab:hover { color: var(--text); background: var(--surface-2); }
+.lp-preview-caption { flex: none; white-space: nowrap; font-size: 11px; }
+.lp-preview-content { padding: clamp(12px, 4cqw, 24px); background: var(--bg); min-height: 340px; min-width: 0; }
+.lp-preview-content .lp-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.lp-kpis .kpi-cell { padding: 10px 12px; min-width: 0; }
+.lp-kpis .kpi-cell strong { overflow-wrap: anywhere; font-size: 16px; }
+.lp-kpis .kpi-cell:nth-child(3) { border-left: 0; }
+.lp-kpis .kpi-cell:nth-child(n+3) { border-top: 1px solid var(--line); }
+.lp-preview-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.lp-player-preview { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.lp-video-example { min-height: 146px; }
+.lp-landing section[id] { scroll-margin-top: 85px; }
+.lp-landing .lp-footer { margin-top: 0; }
+.lp-skip { position: absolute; left: 12px; top: -80px; z-index: 30; background: var(--accent); color: var(--on); padding: 12px; border-radius: 6px; }
+.lp-skip:focus { top: 8px; color: var(--on); }
+@container (min-width: 620px) {
+  .lp-preview-content .lp-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .lp-preview-content .lp-kpis .kpi-cell:nth-child(n+3) { border-top: 0; }
+  .lp-preview-content .lp-kpis .kpi-cell:nth-child(3) { border-left: 1px solid var(--line); }
+  .lp-player-preview { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+}
+@container (max-width: 420px) {
+  .lp-preview-chrome { padding: 8px; }
+  .lp-preview-caption { display: none; }
+  .lp-preview-tab { padding-inline: 2px; }
+  .lp-preview-cards { grid-template-columns: minmax(0, 1fr); }
+  .lp-preview-content .row { flex-wrap: wrap; }
+  .lp-preview-content .module .row { flex-wrap: nowrap; }
+}
+@media (max-width: 1000px) {
+  .lp-landing .lp-nav-inner { height: auto; min-height: 62px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; padding-block: 8px; }
+  .lp-landing .lp-links { display: flex; grid-column: 1/-1; grid-row: 2; justify-content: center; flex-wrap: wrap; gap: 4px 20px; padding-top: 8px; }
+  .lp-landing .lp-links a { padding-block: 5px; }
+  .lp-landing .lp-nav-actions { grid-column: 2; grid-row: 1; }
+  .lp-landing section[id] { scroll-margin-top: 124px; }
+  .lp-hero-grid { grid-template-columns: minmax(0, 1fr); }
+  .lp-landing .lp-hero h1 { max-width: 19ch; }
+}
+@media (max-width: 420px) {
+  .lp-landing .lp-nav-inner { padding-inline: 12px; gap: 0 4px; }
+  .lp-landing .logo { font-size: 16px; gap: 6px; }
+  .lp-landing .logo img { width: 25px; height: 25px; }
+  .lp-nav-actions { gap: 3px; }
+  .lp-nav-actions .btn { padding-inline: 7px; font-size: 12px; }
+  .lp-nav-actions .icon { min-width: 32px; }
+  .lp-landing .lp-links { gap: 4px 12px; font-size: 12px; }
+  .lp-landing .lp-links a { white-space: normal; }
+  .lp-landing .lp-hero { padding-block: 36px; }
+}
+.lp-landing section:not(.lp-hero) h2 { font-size: clamp(21px, 2.2vw, 28px); line-height: 1.25; }
+.lp-landing .lp-feature h3 { font-size: 16px; line-height: 1.4; }
+.lp-landing .lp-step h3 { font-size: 15px; }
+.lp-landing .lp-step p { font-size: 13px; }
+.lp-landing .lp-feature p { line-height: 1.65; }
+@media (min-width: 1001px) {
+  .lp-landing .lp-links { flex: 1; justify-content: center; }
+}

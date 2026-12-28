@@ -792,3 +792,39 @@ test("routine editor previews and persists a weekday schedule, and reminder pane
   await expect(dialog(page).getByRole("heading",{name:"Next 24 hours"})).toBeVisible();
   await expect(dialog(page).getByText("No timed study blocks in the next 24 hours.")).toBeVisible();
 });
+
+
+test("landing preview stays usable at mobile, tablet and desktop widths", async ({ page }) => {
+  await page.goto("/welcome");
+  await expect(page.getByRole("heading", { name: "Turn curiosity into curriculum." })).toBeVisible();
+  for (const width of [320, 390, 640, 820, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
+    for (const label of ["Overview", "Builder", "Player", "Revision"]) {
+      const tab = button(page, label);
+      await expect(tab).toBeVisible();
+      await tab.click();
+      await expect(tab).toHaveAttribute("aria-pressed", "true");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
+      const frame = page.locator(".lp-preview-frame");
+      expect(await frame.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    }
+    await button(page, "Show answer").click();
+    await expect(button(page, "Hide answer")).toBeVisible();
+  }
+  await button(page, "Toggle theme").click();
+  await button(page, "Toggle theme").click();
+  await page.getByRole("link", { name: "Interactive demo", exact: true }).first().click();
+  await expect(page.getByRole("heading", { name: "Example: Python Fundamentals & APIs" })).toBeVisible();
+  await page.getByRole("link", { name: "Currio home" }).click();
+  await expect(page).toHaveURL(/\/welcome$/);
+});
+
+test("signed-in users can inspect the public page without losing their workspace", async ({ page }) => {
+  await login(page);
+  await page.goto("/welcome");
+  await expect(page.getByRole("heading", { name: "Turn curiosity into curriculum." })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "Open workspace", exact: true }).first().click();
+  await expect(page.getByRole("heading", { name: /^Welcome,/ })).toBeVisible();
+});

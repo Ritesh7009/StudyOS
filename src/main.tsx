@@ -59,6 +59,7 @@ function App() {
     return (
       <Routes>
         <Route path="/" element={<Landing />} />
+        <Route path="/welcome" element={<Landing />} />
         <Route path="/demo" element={<DemoWorkspace />} />
         <Route path="/login" element={<Auth initialMode="signin" />} />
         <Route path="/signin" element={<Auth initialMode="signin" />} />
@@ -70,6 +71,7 @@ function App() {
   }
   return (
     <Routes>
+      <Route path="/welcome" element={<Landing />} />
       <Route path="/demo" element={<DemoWorkspace />} />
       <Route path="/login" element={<Navigate to="/" replace />} />
       <Route path="/signin" element={<Navigate to="/" replace />} />
