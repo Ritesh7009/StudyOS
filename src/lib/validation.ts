@@ -37,10 +37,6 @@ export function validateSafeUrl(raw: string, required = true): UrlCheck {
   }
 }
 
-export function normalizeText(value: string | undefined | null): string {
-  return (value ?? "").trim();
-}
-
 export function validateMcqOptions(rawLines: string): {
   options: string[];
   error: string | null;

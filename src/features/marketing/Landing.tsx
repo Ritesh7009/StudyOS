@@ -159,6 +159,7 @@ export default function Landing() {
   const lesson = lessons[index] || lessons[0];
   const card = allLessons[deckIdx % allLessons.length] || lesson;
   const demo = "/demo?subject=" + subject + "&lesson=" + lesson.id;
+  const workspaceHref = signedIn ? "/" : "/login";
   const importHref = signedIn
     ? "/courses/import?method=playlist"
     : "/signup?next=" + encodeURIComponent("/courses/import?method=playlist");
@@ -259,7 +260,7 @@ export default function Landing() {
               </Link>
             )}
             <Button asChild className="whitespace-nowrap shrink-0">
-              <Link to={importHref}>
+              <Link to={signedIn ? workspaceHref : importHref}>
                 {signedIn ? "Open workspace" : "Import a playlist"}
               </Link>
             </Button>

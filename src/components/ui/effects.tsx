@@ -139,84 +139,6 @@ export function Magnetic({
   );
 }
 
-/** Motion Primitives-inspired blur-to-crisp word entrance. */
-export function TextReveal({
-  text,
-  className = "",
-  delay = 0,
-}: {
-  text: string;
-  className?: string;
-  delay?: number;
-}) {
-  const reduced = useReducedMotion();
-  const words = text.split(" ");
-  if (reduced) return <span className={className}>{text}</span>;
-  return (
-    <span className={className} aria-label={text}>
-      {words.map((word, i) => (
-        <motion.span
-          key={`${word}-${i}`}
-          aria-hidden="true"
-          className="fx-text-word"
-          initial={{ opacity: 0, y: 10, filter: "blur(6px)" }}
-          animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-          transition={{
-            duration: 0.42,
-            delay: delay + i * 0.045,
-            ease: EASE_CURRIO,
-          }}
-        >
-          {word}
-          {i < words.length - 1 ? " " : ""}
-        </motion.span>
-      ))}
-    </span>
-  );
-}
-
-/** Motion Primitives-inspired rolling verb slot for editorial headlines. */
-export function TextRoll({
-  words,
-  interval = 2800,
-  className = "",
-}: {
-  words: readonly string[];
-  interval?: number;
-  className?: string;
-}) {
-  const reduced = useReducedMotion();
-  const [idx, setIdx] = useState(0);
-
-  useEffect(() => {
-    if (reduced || words.length <= 1) return;
-    const id = window.setInterval(
-      () => setIdx((prev) => (prev + 1) % words.length),
-      interval,
-    );
-    return () => window.clearInterval(id);
-  }, [reduced, words.length, interval]);
-
-  if (reduced) return <em className={className}>{words[0]}</em>;
-
-  return (
-    <span className="fx-text-roll-wrap">
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.em
-          key={words[idx]}
-          className={"fx-text-roll-item " + className}
-          initial={{ y: "55%", opacity: 0, filter: "blur(4px)" }}
-          animate={{ y: "0%", opacity: 1, filter: "blur(0px)" }}
-          exit={{ y: "-55%", opacity: 0, filter: "blur(4px)" }}
-          transition={{ duration: 0.34, ease: EASE_CURRIO }}
-        >
-          {words[idx]}
-        </motion.em>
-      </AnimatePresence>
-    </span>
-  );
-}
-
 /** Motion Primitives-inspired odometer sliding number for timers & KPIs. */
 export function SlidingNumber({
   value,
@@ -290,23 +212,6 @@ export function VoiceWave({
       <i />
       <i />
     </span>
-  );
-}
-
-/** Motion Primitives-inspired animated border trail beam wrapper. */
-export function BorderTrailCard({
-  children,
-  className = "",
-  active = true,
-}: {
-  children: ReactNode;
-  className?: string;
-  active?: boolean;
-}) {
-  return (
-    <div className={"fx-border-trail-wrap" + (active ? " is-active" : "") + (className ? ` ${className}` : "")}>
-      {children}
-    </div>
   );
 }
 

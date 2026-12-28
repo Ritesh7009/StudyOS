@@ -292,18 +292,6 @@ export type QuickStudyStep = {
   href: string;
   done: boolean;
 };
-export type QuickStudyRecord = {
-  id: string;
-  date: string;
-  planned_minutes: number;
-  actual_seconds: number;
-  activities_completed: number;
-  activities_total: number;
-  notes_created: number;
-  exercises_attempted: number;
-  cards_reviewed: number;
-  created_at: string;
-};
 export function safeHref(raw?: string | null): string | undefined {
   if (!raw) return undefined;
   if (raw.startsWith("#") || raw.startsWith("/")) return raw;

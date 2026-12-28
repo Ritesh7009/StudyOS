@@ -393,3 +393,39 @@ test("Paths detects circular prerequisite graphs and surfaces an alert notice", 
   assert.match(paths, /Circular prerequisite detected/);
 });
 
+// 27. Landing CTAs send authenticated "Open workspace" to "/" and keep import/demo targets intact
+test("Landing header Open workspace routes to / while Import and Demo CTAs preserve targets", () => {
+  const landing = read("src/features/marketing/Landing.tsx");
+  assert.match(landing, /const workspaceHref = signedIn \? "\/" : "\/login";/);
+  assert.match(landing, /<Link to=\{signedIn \? workspaceHref : importHref\}>/);
+  assert.match(landing, /\{signedIn \? "Open workspace" : "Import a playlist"\}/);
+  assert.match(landing, /const importHref = signedIn\s*\?\s*"\/courses\/import\?method=playlist"/);
+  assert.match(landing, /const demo = "\/demo\?subject=" \+ subject \+ "&lesson=" \+ lesson\.id;/);
+});
+
+// 28. Verified dead components, unused exports, and unused dependencies stay removed
+test("removed dead code and unused dependencies remain absent", () => {
+  const effects = read("src/components/ui/effects.tsx");
+  for (const dead of ["TextReveal", "TextRoll", "BorderTrailCard"]) {
+    assert.ok(!effects.includes(dead), `Expected ${dead} to stay removed from effects.tsx`);
+  }
+  const primitives = read("src/components/ui/primitives.tsx");
+  for (const dead of ["SelectTrigger", "PopoverContent", "TooltipProvider", "DropdownMenuContent", "export function Kicker"]) {
+    assert.ok(!primitives.includes(dead), `Expected ${dead} to stay removed from primitives.tsx`);
+  }
+  const validation = read("src/lib/validation.ts");
+  assert.ok(!validation.includes("normalizeText"));
+  const types = read("src/types/index.ts");
+  assert.ok(!types.includes("QuickStudyRecord"));
+  const pkg = JSON.parse(read("package.json"));
+  for (const dep of [
+    "@fontsource-variable/geist-mono",
+    "@radix-ui/react-select",
+    "@radix-ui/react-popover",
+    "@radix-ui/react-tooltip",
+    "@radix-ui/react-dropdown-menu",
+  ]) {
+    assert.ok(!(dep in (pkg.dependencies || {})), `Unexpected unused dep: ${dep}`);
+    assert.ok(!(dep in (pkg.devDependencies || {})), `Unexpected unused devDep: ${dep}`);
+  }
+});

@@ -14,3 +14,4 @@ playwright-report/
 .firebase/
 coverage/
 dist-test/
+public/assets/aistudio/

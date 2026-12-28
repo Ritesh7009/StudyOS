@@ -5,6 +5,8 @@
 !server/**
 !src/**
 !public/**
+public/assets/aistudio/
+public/assets/aistudio/**
 !tsconfig*.json
 !index.html
 !vite.config.ts
