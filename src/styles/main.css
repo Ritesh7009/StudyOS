@@ -1515,6 +1515,7 @@ body::before {
   height: 100%;
   display: flex;
   flex-direction: column;
+  gap: inherit;
 }
 
 /* Motion Primitives Magnetic CTA */
@@ -2003,8 +2004,8 @@ input[type="checkbox"]:disabled {
   .shell .page {
     padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px));
   }
-  .dynamic-island {
-    bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
+  .fx-island-anchor {
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
   }
 }
 

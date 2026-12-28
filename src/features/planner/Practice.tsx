@@ -48,6 +48,13 @@ function CodingArea({ item }: { item: PracticeItem }) {
   const [committed, setCommitted] = useState(original);
   const [draftError, setDraftError] = useState(false);
   useEffect(() => {
+    setCommitted((prev) => {
+      if (prev === original) return prev;
+      setCode((cur) => (cur === prev ? original : cur));
+      return original;
+    });
+  }, [original]);
+  useEffect(() => {
     if (!uid || uid !== useAuth.getState().user?.id) return;
     try {
       if (code === committed) localStorage.removeItem(key);

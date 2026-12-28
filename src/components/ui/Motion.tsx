@@ -189,6 +189,23 @@ export function FlipCard({
         animate={{ rotateY: reduced ? 0 : flipped ? 180 : 0 }}
         transition={reduced ? { duration: 0 } : SPRING_CARD}
         onClick={onToggle}
+        role={onToggle ? "button" : undefined}
+        tabIndex={onToggle ? 0 : undefined}
+        aria-pressed={onToggle ? flipped : undefined}
+        onKeyDown={
+          onToggle
+            ? (e) => {
+                if (
+                  e.target === e.currentTarget &&
+                  (e.key === "Enter" || e.key === " ")
+                ) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onToggle();
+                }
+              }
+            : undefined
+        }
       >
         <div
           className={"flip-face flip-front" + (flipped && reduced ? " hidden" : "")}

@@ -2861,8 +2861,9 @@ async function request<T>(
     const validCategories = ["Bug", "Confusing interaction", "Missing feature", "Performance problem", "Visual problem", "General suggestion"];
     const validPriorities = ["low", "medium", "high"];
     const safeRoute = (r: unknown) => {
-      const clean = String(r || "/").split("?")[0].split("#")[0].trim().slice(0, 160);
-      return clean.startsWith("/") ? clean : "/" + clean;
+      const clean = String(r || "/").split("?")[0].split("#")[0].trim();
+      const prefixed = clean ? (clean.startsWith("/") ? clean : "/" + clean) : "/";
+      return prefixed.slice(0, 160);
     };
     if (seg.length === 1 && method === "GET") {
       const rows = [...await view(userId, "feedback")];

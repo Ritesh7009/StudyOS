@@ -224,6 +224,7 @@ test("planner, practice and revision with JSON download", async ({ page }) => {
   await button(page, "Good (3)").click();
   await expect(page.getByText("Session complete")).toBeVisible();
   await page.goto("/settings");
+  await page.getByRole("tab", { name: "Data & Privacy" }).click();
   const pending = page.waitForEvent("download");
   await button(page, "Export personal data (JSON)").click();
   const file = await pending;
@@ -234,12 +235,15 @@ test("planner, practice and revision with JSON download", async ({ page }) => {
   expect(data.card_reviews[0].rating).toBe("good");
   expect(data.tasks[0].done).toBe(true);
   expect(data.tasks[0].title).toBe("Study functions");
+  expect(Array.isArray(data.mistakes)).toBe(true);
+  expect(Array.isArray(data.feedback)).toBe(true);
 });
 test("cancel then reauthenticate and delete disposable account", async ({
   page,
 }) => {
   const { uid, password } = await login(page);
   await page.goto("/settings");
+  await page.getByRole("tab", { name: "Data & Privacy" }).click();
   await page.getByLabel("Current password").fill(password);
   await button(page, "Delete account").click();
   await page.keyboard.press("Escape");
@@ -350,7 +354,8 @@ test("501 cards, multi-page review, search, deck counts and CSV", async ({
   await expect(page.getByText(/501 cards/)).toBeVisible();
   await expect(page.getByText("=Late card")).toBeVisible();
   const pending = page.waitForEvent("download");
-  await button(page, "Export CSV").click();
+  await button(page, "Import or export flashcards").click();
+  await page.getByRole("menuitem", { name: "Export CSV" }).click();
   const csv = (await import("node:fs")).readFileSync(
     await (await pending).path(),
     "utf8",
@@ -376,12 +381,18 @@ test("public operator details, safe support and local sample organizer", async (
   await button(page, "Contact & Feedback").click();
   await expect(dialog(page)).toContainText("Ritesh Kumar Choubey");
   await expect(dialog(page)).toContainText("Never post");
-  await expect(
-    dialog(page).getByRole("link", { name: "GitHub Issues" }),
-  ).toHaveAttribute("href", "https://github.com/Ritesh7009/StudyOS/issues");
+  const trackerLink = dialog(page).getByRole("link", {
+    name: "Currio issue tracker on GitHub",
+  });
+  await expect(trackerLink).toHaveAttribute(
+    "href",
+    "https://github.com/Ritesh7009/StudyOS/issues",
+  );
+  await expect(trackerLink).toHaveAttribute("target", "_blank");
+  await expect(trackerLink).toHaveAttribute("rel", "noopener noreferrer");
   await page.keyboard.press("Escape");
-  await page.getByRole("link", { name: "Interactive demo" }).first().click();
-  await button(page, "Organize a sample playlist").click();
+  await page.getByRole("link", { name: "Try a sample course" }).first().click();
+  await button(page, "Organize playlist").click();
   await page.getByRole("checkbox").first().uncheck();
   await button(page, "Build module and open first lesson").click();
   await expect(page.getByText("My video editing module")).toBeVisible();
@@ -724,7 +735,7 @@ test("phone navigation, focus return and abandoned manual imports", async ({
   await page.keyboard.press("Escape");
   await expect(toggle).toBeFocused();
   await toggle.click();
-  await drawer.getByRole("link", { name: "My Courses" }).click();
+  await drawer.getByRole("link", { name: "Learn" }).click();
   await expect(drawer).toBeHidden();
   await button(page, "Import playlist").click();
   await button(page, "Back").click();
@@ -801,27 +812,31 @@ test("landing preview stays usable at mobile, tablet and desktop widths", async 
     await page.setViewportSize({ width, height: 900 });
     await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
     await button(page, "Video editing").click();
-    await expect(page.locator("#lesson time")).toHaveText("06:42");
+    await expect(page.locator(".lp-frame-note time")).toHaveText("06:42");
     await button(page, "Photography").click();
-    await expect(page.locator("#lesson time")).toHaveText("02:05");
+    await expect(page.locator(".lp-frame-note time")).toHaveText("02:05");
     await button(page, "Python").click();
     for (const [title, time] of [
       ["Functions and type hints", "04:12"],
       ["Lazy generators", "11:05"],
       ["Context managers", "08:14"],
     ]) {
-      const lesson = page.locator(".sample-outline").getByRole("button", { name: new RegExp(title) });
+      const lesson = page.locator(".lp-frame-outline").getByRole("button", { name: new RegExp(title) });
       await lesson.click();
       await expect(lesson).toHaveAttribute("aria-pressed", "true");
-      await expect(page.locator("#lesson time")).toHaveText(time);
+      await expect(page.locator(".lp-frame-note time")).toHaveText(time);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
     }
-    await button(page, "Show answer").click();
-    await expect(button(page, "Hide answer")).toBeVisible();
   }
+  await page.getByRole("tab", { name: "Plan & remember" }).click();
+  const sampleCard = page.locator(".lp-stack-front .flip-inner");
+  await sampleCard.click();
+  await expect(page.getByText("Rate recall below to advance")).toBeVisible();
+  await sampleCard.click();
+  await expect(page.getByText("Click card to flip")).toBeVisible();
   await button(page, "Toggle theme").click();
   await button(page, "Toggle theme").click();
-  await page.getByRole("link", { name: "Interactive demo", exact: true }).first().click();
+  await page.getByRole("link", { name: "Try a sample course", exact: true }).first().click();
   await expect(page.getByRole("heading", { name: "Python foundations" })).toBeVisible();
   await page.getByRole("link", { name: "Currio home" }).click();
   await expect(page).toHaveURL(/\/welcome$/);
@@ -834,4 +849,71 @@ test("signed-in users can inspect the public page without losing their workspace
   await expect(page.getByRole("link", { name: "Sign in", exact: true })).toHaveCount(0);
   await page.getByRole("link", { name: "Open workspace", exact: true }).first().click();
   await expect(page.getByRole("heading", { name: /^Welcome,/ })).toBeVisible();
+});
+
+test("Mistake Notebook persists CRUD, resolve/reopen, and flashcard creation", async ({ page }) => {
+  const { uid } = await login(page);
+  await page.goto("/mistakes");
+  await expect(page.getByRole("heading", { name: "Mistake Notebook" })).toBeVisible();
+  await button(page, "Add mistake").click();
+  await dialog(page).locator("[name=title]").fill("Two Sum duplicate index");
+  await dialog(page).locator("[name=topic]").fill("Arrays");
+  await dialog(page).locator("[name=explanation]").fill("Store value to index after checking complement.");
+  await save(page, "Add mistake");
+  await expect(page.getByText("Two Sum duplicate index")).toBeVisible();
+  await button(page, "Flashcard").click();
+  await expect(page.getByText("Flashcard added to Revision")).toBeVisible();
+  await button(page, "Mark resolved").click();
+  await page.getByLabel("Filter mistake status").selectOption("resolved");
+  await expect(page.getByText("Two Sum duplicate index")).toBeVisible();
+  await button(page, "Reopen").click();
+  await page.reload();
+  await expect(page.getByText("Two Sum duplicate index")).toBeVisible();
+  const root = store.doc("users/" + uid);
+  expect((await root.collection("mistakes").get()).size).toBe(1);
+  expect((await root.collection("cards").get()).size).toBe(1);
+});
+
+test("Beta Feedback sanitizes route query strings and persists resolve/reopen", async ({ page }) => {
+  const { uid } = await login(page);
+  await page.goto("/feedback");
+  await expect(page.getByRole("heading", { name: "Beta feedback" })).toBeVisible();
+  await button(page, "Record issue").click();
+  await dialog(page).locator("[name=title]").fill("Timer alignment check");
+  await dialog(page).locator("[name=route]").fill("/practice?token=secret#section");
+  await dialog(page).locator("[name=description]").fill("Check spacing at 320px.");
+  await save(page, "Save feedback");
+  await expect(page.getByText("Timer alignment check")).toBeVisible();
+  await expect(page.locator("code", { hasText: "/practice" })).toBeVisible();
+  await expect(page.getByText("secret")).toHaveCount(0);
+  await button(page, "Resolve").click();
+  await expect(button(page, "Reopen")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Timer alignment check")).toBeVisible();
+  await expect(button(page, "Reopen")).toBeVisible();
+  const docs = (await store.collection("users/" + uid + "/feedback").get()).docs;
+  expect(docs).toHaveLength(1);
+  expect(docs[0].data().route).toBe("/practice");
+  expect(docs[0].data().resolved).toBe(true);
+});
+
+test("lesson understanding check-in persists independently across reload", async ({ page }) => {
+  const root = await startDemo(page);
+  const group = page.getByRole("group", { name: "Lesson understanding check-in" });
+  const partial = group.getByRole("button", { name: "Partially understood" });
+  await partial.click();
+  await expect(partial).toHaveAttribute("aria-pressed", "true");
+  await expect(button(page, "Mark complete")).toBeVisible();
+  await expect
+    .poll(async () => (await root.collection("progress").get()).docs[0]?.data().understanding)
+    .toBe("partial");
+  await page.reload();
+  await expect(partial).toHaveAttribute("aria-pressed", "true");
+  await expect(button(page, "Mark complete")).toBeVisible();
+  const understood = group.getByRole("button", { name: "Can apply independently" });
+  await understood.click();
+  await expect(understood).toHaveAttribute("aria-pressed", "true");
+  await expect(partial).toHaveAttribute("aria-pressed", "false");
+  await page.reload();
+  await expect(understood).toHaveAttribute("aria-pressed", "true");
 });

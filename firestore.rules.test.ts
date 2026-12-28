@@ -271,3 +271,133 @@ test("routine templates are private, bounded and archivable", async () => {
   await assertSucceeds(updateDoc(doc(ownDb,path),{archived:true,updatedAt:stamp}));
   await assertFails(deleteDoc(doc(ownDb,path)));
 });
+
+test("mistakes allow verified owner CRUD and block foreign, anonymous, unverified, and invalid writes", async () => {
+  const student = uid + "mistakes";
+  const ownDb = env.authenticatedContext(student, { email_verified: true }).firestore();
+  const unvDb = env.authenticatedContext(student, { email_verified: false }).firestore();
+  const foreignDb = env.authenticatedContext("other", { email_verified: true }).firestore();
+  const mPath = "users/" + student + "/mistakes/m1";
+  const mistake = {
+    ownerId: student,
+    title: "Two Sum duplicate index",
+    question: "Return two indices summing to target",
+    attempted_answer: "Reused same index",
+    correct_answer: "Store seen values in hashmap",
+    explanation: "Check before inserting current element",
+    category: "Missed edge case",
+    custom_category: "",
+    courseId: null,
+    lessonId: null,
+    practiceId: null,
+    topic: "Arrays",
+    difficulty: "Easy",
+    confidence: "low",
+    next_review: "2027-01-05",
+    resolved: false,
+    fingerprint: "two sum duplicate index|arrays|missed edge case",
+    createdAt: stamp,
+    updatedAt: stamp,
+  };
+  await assertSucceeds(setDoc(doc(ownDb, mPath), mistake));
+  await assertSucceeds(getDoc(doc(ownDb, mPath)));
+  await assertSucceeds(
+    getDocs(query(collection(ownDb, "users/" + student + "/mistakes"), where("ownerId", "==", student))),
+  );
+  await assertSucceeds(updateDoc(doc(ownDb, mPath), { resolved: true, updatedAt: stamp }));
+  await assertSucceeds(updateDoc(doc(ownDb, mPath), { resolved: false, confidence: "high", updatedAt: stamp }));
+  for (const invalid of [
+    { ownerId: "other" },
+    { category: "Invalid category" },
+    { confidence: "certain" },
+    { resolved: "yes" },
+    { title: "" },
+    { createdAt: new Date(0) },
+    { extraField: true },
+  ]) {
+    await assertFails(updateDoc(doc(ownDb, mPath), { ...invalid, updatedAt: stamp }));
+  }
+  await assertFails(setDoc(doc(unvDb, mPath + "u"), mistake));
+  await assertSucceeds(getDoc(doc(unvDb, mPath)));
+  await assertFails(getDoc(doc(foreignDb, mPath)));
+  await assertFails(
+    getDocs(query(collection(foreignDb, "users/" + student + "/mistakes"), where("ownerId", "==", student))),
+  );
+  await assertFails(updateDoc(doc(foreignDb, mPath), { resolved: true, updatedAt: stamp }));
+  await assertFails(deleteDoc(doc(foreignDb, mPath)));
+  await assertFails(getDoc(doc(signedOut, mPath)));
+  await assertSucceeds(deleteDoc(doc(ownDb, mPath)));
+});
+
+test("private beta feedback enforces sanitized routes and strict owner-only access", async () => {
+  const student = uid + "feedback";
+  const ownDb = env.authenticatedContext(student, { email_verified: true }).firestore();
+  const unvDb = env.authenticatedContext(student, { email_verified: false }).firestore();
+  const foreignDb = env.authenticatedContext("other", { email_verified: true }).firestore();
+  const fPath = "users/" + student + "/feedback/f1";
+  const item = {
+    ownerId: student,
+    title: "Mobile timer placement",
+    description: "Verify spacing above bottom nav on 360px.",
+    category: "Visual problem",
+    priority: "medium",
+    route: "/planner",
+    repro_steps: "Open Quick Study on a narrow screen.",
+    resolved: false,
+    createdAt: stamp,
+    updatedAt: stamp,
+  };
+  await assertSucceeds(setDoc(doc(ownDb, fPath), item));
+  await assertSucceeds(getDoc(doc(ownDb, fPath)));
+  await assertSucceeds(
+    getDocs(query(collection(ownDb, "users/" + student + "/feedback"), where("ownerId", "==", student))),
+  );
+  await assertSucceeds(updateDoc(doc(ownDb, fPath), { resolved: true, priority: "low", updatedAt: stamp }));
+  for (const invalid of [
+    { ownerId: "other" },
+    { route: "/planner?token=secret" },
+    { route: "/planner#frag" },
+    { route: "planner" },
+    { route: "/" + "a".repeat(160) },
+    { category: "Unknown" },
+    { priority: "urgent" },
+    { createdAt: new Date(0) },
+    { unexpected: 1 },
+  ]) {
+    await assertFails(updateDoc(doc(ownDb, fPath), { ...invalid, updatedAt: stamp }));
+  }
+  await assertFails(setDoc(doc(unvDb, fPath + "u"), item));
+  await assertFails(getDoc(doc(foreignDb, fPath)));
+  await assertFails(
+    getDocs(query(collection(foreignDb, "users/" + student + "/feedback"), where("ownerId", "==", student))),
+  );
+  await assertFails(updateDoc(doc(foreignDb, fPath), { resolved: true, updatedAt: stamp }));
+  await assertFails(deleteDoc(doc(foreignDb, fPath)));
+  await assertFails(getDoc(doc(signedOut, fPath)));
+  await assertSucceeds(deleteDoc(doc(ownDb, fPath)));
+});
+
+test("progress understanding validates enum values, supports null, and preserves legacy docs", async () => {
+  const student = uid + "understanding";
+  const ownDb = env.authenticatedContext(student, { email_verified: true }).firestore();
+  const foreignDb = env.authenticatedContext("other", { email_verified: true }).firestore();
+  const pPath = "users/" + student + "/progress/l1";
+  const legacy = {
+    ownerId: student,
+    courseId: "c1",
+    lessonId: "l1",
+    seconds: 42,
+    ended: false,
+    completed: null,
+    accessed: "2027-01-04T09:00:00.000Z",
+    updatedAt: stamp,
+  };
+  await assertSucceeds(setDoc(doc(ownDb, pPath), legacy));
+  for (const level of ["revisit", "partial", "understood", "independent", null]) {
+    await assertSucceeds(updateDoc(doc(ownDb, pPath), { understanding: level, updatedAt: stamp }));
+  }
+  await assertFails(updateDoc(doc(ownDb, pPath), { understanding: "mastered", updatedAt: stamp }));
+  await assertFails(updateDoc(doc(ownDb, pPath), { understanding: 123, updatedAt: stamp }));
+  await assertFails(updateDoc(doc(foreignDb, pPath), { understanding: "understood", updatedAt: stamp }));
+});
+

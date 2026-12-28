@@ -429,3 +429,31 @@ test("removed dead code and unused dependencies remain absent", () => {
     assert.ok(!(dep in (pkg.devDependencies || {})), `Unexpected unused devDep: ${dep}`);
   }
 });
+
+// 29. Feedback safeRoute prepends "/" before clamping to 160 chars so rules never reject a 161-char route
+test("feedback safeRoute prepends leading slash before slicing to 160 characters", () => {
+  const api = read("src/services/firestoreApi.ts");
+  assert.match(api, /safeRoute\s*=[\s\S]{0,220}startsWith\("\/"\)[\s\S]{0,120}\.slice\(0,\s*160\)/);
+  assert.ok(!api.includes('.slice(0, 160);\n      const finalRoute = safeRoute ? (safeRoute.startsWith("/")'));
+});
+
+// 30. Settings JSON export flags export_notes.warnings as incomplete instead of silent success
+test("Settings JSON export checks both routineExportWarning and export_notes.warnings", () => {
+  const settings = read("src/app/Settings.tsx");
+  assert.match(settings, /export_notes\?\.warnings/);
+  assert.match(settings, /currio-personal-incomplete\.json/);
+});
+
+// 31. Paths keeps exact template title option labels inside optgroup, CSS keeps SpotlightCard gap & mobile island offset, and CodingArea syncs external refreshes
+test("Paths optgroup labels, SpotlightCard gap, mobile fx-island-anchor offset, and CodingArea sync stay intact", () => {
+  const paths = read("src/features/learning-paths/Paths.tsx");
+  assert.match(paths, /<optgroup[\s\S]*?>[\s\S]*?<option[\s\S]*?>\s*\{t\.title\}\s*<\/option>/);
+  const css = read("src/styles/main.css");
+  assert.match(css, /\.fx-spotlight-content\s*\{[^}]*gap:\s*inherit;/);
+  assert.match(css, /\.fx-island-anchor\s*\{[^}]*bottom:\s*calc\(74px/);
+  assert.ok(!css.includes(".dynamic-island"));
+  const practice = read("src/features/planner/Practice.tsx");
+  assert.match(practice, /setCommitted\(\(prev\)\s*=>/);
+  assert.match(practice, /setCode\(\(cur\)\s*=>\s*\(cur === prev \? original : cur\)\)/);
+});
+

@@ -426,9 +426,16 @@ export default function Settings() {
                 variant="secondary"
                 onClick={async () => {
                   try {
-                    const exportData = await api<{ routineExportWarning?: string }>("users/me/export");
-                    if (exportData.routineExportWarning) {
-                      toast.warning(exportData.routineExportWarning, { duration: Infinity });
+                    const exportData = await api<{
+                      routineExportWarning?: string;
+                      export_notes?: { warnings?: string[] };
+                    }>("users/me/export");
+                    const warnings = [
+                      exportData.routineExportWarning,
+                      ...(exportData.export_notes?.warnings || []),
+                    ].filter(Boolean);
+                    if (warnings.length) {
+                      toast.warning(warnings.join(" "), { duration: Infinity });
                       download("currio-personal-incomplete.json", exportData);
                     } else download("currio-personal.json", exportData);
                   } catch (e) {

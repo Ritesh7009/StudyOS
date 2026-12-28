@@ -532,10 +532,16 @@ export default function Paths() {
           aria-label="Roadmap template"
           onChange={(e) => setSelected(Number(e.target.value))}
         >
-          {templates.map((t, i) => (
-            <option value={i} key={t.title}>
-              {t.category ? `${t.title} (${t.category})` : t.title}
-            </option>
+          {[...new Set(templates.map((t) => t.category || "General"))].map((cat) => (
+            <optgroup label={cat} key={cat}>
+              {templates.map((t, i) =>
+                (t.category || "General") === cat ? (
+                  <option value={i} key={t.title}>
+                    {t.title}
+                  </option>
+                ) : null,
+              )}
+            </optgroup>
           ))}
         </select>
         <Button
