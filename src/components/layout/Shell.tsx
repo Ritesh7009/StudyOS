@@ -2,7 +2,6 @@ import StudyReminders from "./StudyReminders";
 import { useRef, useState, type ReactNode, useEffect } from "react";
 import { NavLink, Link, useLocation } from "react-router-dom";
 import {
-  LayoutGrid,
   BookOpen,
   Route,
   CalendarDays,
@@ -20,6 +19,8 @@ import {
   CircleHelp,
   PlayCircle,
   ChevronRight,
+  MessageSquarePlus,
+  Home as HomeIcon,
 } from "lucide-react";
 import { sendEmailVerification } from "firebase/auth";
 import { motion, AnimatePresence } from "motion/react";
@@ -33,34 +34,43 @@ import { accept, save, useAuth, useData } from "../../services/api";
 import { formatShortcutHint } from "../../lib/validation";
 import type { Summary } from "../../types";
 
+export const primaryNav = [
+  ["", "Home", HomeIcon, ["/"]],
+  ["courses", "Learn", BookOpen, ["/courses", "/paths"]],
+  ["library", "Library", Library, ["/library", "/notes", "/resources", "/bookmarks"]],
+  ["practice", "Practice", Code2, ["/practice", "/revision", "/mistakes"]],
+  ["planner", "Plan", CalendarDays, ["/planner", "/quick-study"]],
+] as const;
+
 export const navGroups = [
+  {
+    label: "Navigate",
+    items: primaryNav.map(([p, label, I]) => [p, label, I] as const),
+  },
   {
     label: "Workspace",
     items: [
-      ["", "Overview", LayoutGrid],
-      ["courses", "My Courses", BookOpen],
-      ["paths", "Learning Paths", Route],
-      ["planner", "Study Planner", CalendarDays],
+      ["analytics", "Analytics", ChartNoAxesColumn],
+      ["feedback", "Beta Feedback", MessageSquarePlus],
     ],
-  },
-  {
-    label: "Study",
-    items: [
-      ["notes", "Notes", NotebookPen],
-      ["practice", "Practice", Code2],
-      ["revision", "Revision", Layers],
-      ["resources", "Resources", Library],
-      ["bookmarks", "Bookmarks", Bookmark],
-    ],
-  },
-  {
-    label: "Insights",
-    items: [["analytics", "Analytics", ChartNoAxesColumn]],
   },
 ] as const;
 
 export const nav = [
-  ...navGroups.flatMap((g) => g.items.map(([p, t, I]) => [p, t, I] as const)),
+  ["", "Home", HomeIcon] as const,
+  ["courses", "My Courses", BookOpen] as const,
+  ["paths", "Learning Paths", Route] as const,
+  ["library", "Library", Library] as const,
+  ["notes", "Notes", NotebookPen] as const,
+  ["resources", "Resources", Library] as const,
+  ["bookmarks", "Bookmarks", Bookmark] as const,
+  ["practice", "Practice", Code2] as const,
+  ["revision", "Revision", Layers] as const,
+  ["mistakes", "Mistake Notebook", Code2] as const,
+  ["planner", "Plan", CalendarDays] as const,
+  ["quick-study", "Quick Study", PlayCircle] as const,
+  ["analytics", "Analytics", ChartNoAxesColumn] as const,
+  ["feedback", "Beta Feedback", MessageSquarePlus] as const,
   ["settings", "Settings", Settings] as const,
   ["help", "Help & Docs", CircleHelp] as const,
 ];
@@ -221,7 +231,17 @@ export default function Shell({
             <div key={group.label}>
               <small>{group.label}</small>
               {group.items.map(([path, label, I]) => {
-                const isActive = path ? rootSeg === path : rootSeg === "";
+                const matchDef = primaryNav.find((p) => p[0] === path);
+                const isActive = matchDef
+                  ? matchDef[3].some((prefix) =>
+                      prefix === "/"
+                        ? rootSeg === ""
+                        : loc.pathname === prefix ||
+                          loc.pathname.startsWith(prefix + "/"),
+                    )
+                  : path
+                    ? rootSeg === path
+                    : rootSeg === "";
                 return (
                   <NavLink
                     key={path}
@@ -277,6 +297,18 @@ export default function Shell({
                   className="row py-1 px-1.5 rounded interactive"
                 >
                   <Bookmark className="w-3.5 h-3.5" /> Bookmarks
+                </NavLink>
+                <NavLink
+                  to="/analytics"
+                  className="row py-1 px-1.5 rounded interactive"
+                >
+                  <ChartNoAxesColumn className="w-3.5 h-3.5" /> Analytics
+                </NavLink>
+                <NavLink
+                  to="/feedback"
+                  className="row py-1 px-1.5 rounded interactive"
+                >
+                  <MessageSquarePlus className="w-3.5 h-3.5" /> Beta feedback
                 </NavLink>
                 <NavLink
                   to="/help"
@@ -387,6 +419,29 @@ export default function Shell({
         )}
         <main className="page">{children}</main>
       </section>
+
+      <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
+        {primaryNav.map(([path, label, I, prefixes]) => {
+          const isActive = prefixes.some((prefix) =>
+            prefix === "/"
+              ? rootSeg === ""
+              : loc.pathname === prefix ||
+                loc.pathname.startsWith(prefix + "/"),
+          );
+          return (
+            <NavLink
+              key={path || "home"}
+              end={!path}
+              to={"/" + path}
+              className={isActive ? "active" : ""}
+              aria-current={isActive ? "page" : undefined}
+            >
+              <I className="w-5 h-5" />
+              <span>{label}</span>
+            </NavLink>
+          );
+        })}
+      </nav>
     </div>
   );
 }

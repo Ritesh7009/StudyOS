@@ -96,6 +96,7 @@
         "seconds": { "type": "number" },
         "ended": { "type": "boolean" },
         "completed": { "type": "string", "maxLength": 40 },
+        "understanding": { "type": "string", "enum": ["revisit", "partial", "understood", "independent"] },
         "accessed": { "type": "string", "maxLength": 40 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -298,6 +299,51 @@
         "reviewedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "cardId", "deckId", "rating", "previous_interval", "new_interval", "ease_factor", "reviewedAt"]
+    },
+    "Mistake": {
+      "title": "Mistake",
+      "description": "Personal Mistake Notebook entry linked to practice, lessons, or topics.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "question": { "type": "string", "maxLength": 5000 },
+        "attempted_answer": { "type": "string", "maxLength": 20000 },
+        "correct_answer": { "type": "string", "maxLength": 20000 },
+        "explanation": { "type": "string", "maxLength": 5000 },
+        "category": { "type": "string", "enum": ["Conceptual misunderstanding", "Incorrect approach", "Implementation mistake", "Syntax error", "Missed edge case", "Time complexity", "Calculation error", "Other"] },
+        "custom_category": { "type": "string", "maxLength": 80 },
+        "courseId": { "type": "string", "maxLength": 128 },
+        "lessonId": { "type": "string", "maxLength": 128 },
+        "practiceId": { "type": "string", "maxLength": 128 },
+        "topic": { "type": "string", "maxLength": 80 },
+        "difficulty": { "type": "string", "maxLength": 32 },
+        "confidence": { "type": "string", "enum": ["low", "medium", "high"] },
+        "next_review": { "type": "string", "maxLength": 10 },
+        "resolved": { "type": "boolean" },
+        "fingerprint": { "type": "string", "maxLength": 280 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "category", "confidence", "resolved", "createdAt", "updatedAt"]
+    },
+    "BetaFeedback": {
+      "title": "BetaFeedback",
+      "description": "Private owner-only beta feedback entry with sanitized route path.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 5000 },
+        "category": { "type": "string", "enum": ["Bug", "Confusing interaction", "Missing feature", "Performance problem", "Visual problem", "General suggestion"] },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "route": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "^/[^?#]*$" },
+        "repro_steps": { "type": "string", "maxLength": 3000 },
+        "resolved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "category", "priority", "route", "resolved", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -364,6 +410,14 @@
     "/users/{userId}/card_reviews/{reviewId}": {
       "schema": { "$ref": "#/entities/CardReview" },
       "description": "Append-only SM-2 review history."
+    },
+    "/users/{userId}/mistakes/{mistakeId}": {
+      "schema": { "$ref": "#/entities/Mistake" },
+      "description": "Personal Mistake Notebook entries linked to topics, practice, and lessons."
+    },
+    "/users/{userId}/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/BetaFeedback" },
+      "description": "Private owner-only beta feedback entries."
     }
   }
 }

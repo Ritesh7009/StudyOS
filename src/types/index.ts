@@ -4,11 +4,17 @@ export type Item = {
   created_at: string;
   updated_at: string;
 };
+export type UnderstandingLevel =
+  | "revisit"
+  | "partial"
+  | "understood"
+  | "independent";
 export type Progress = {
   seconds: number;
   completed: string | null;
   accessed: string;
   ended: boolean;
+  understanding?: UnderstandingLevel | null;
 };
 export type Lesson = Item & {
   module_id: string;
@@ -228,6 +234,76 @@ export function latest(c: Full) {
       )[0] || lessons[0]
   );
 }
+export type MistakeCategory =
+  | "Conceptual misunderstanding"
+  | "Incorrect approach"
+  | "Implementation mistake"
+  | "Syntax error"
+  | "Missed edge case"
+  | "Time complexity"
+  | "Calculation error"
+  | "Other";
+export type MistakeItem = Item & {
+  question: string;
+  attempted_answer: string;
+  correct_answer: string;
+  explanation: string;
+  category: MistakeCategory;
+  custom_category: string;
+  course_id: string | null;
+  lesson_id: string | null;
+  practice_id: string | null;
+  topic: string;
+  difficulty: string;
+  confidence: "low" | "medium" | "high";
+  next_review: string | null;
+  resolved: boolean;
+  fingerprint: string;
+};
+export type FeedbackCategory =
+  | "Bug"
+  | "Confusing interaction"
+  | "Missing feature"
+  | "Performance problem"
+  | "Visual problem"
+  | "General suggestion";
+export type FeedbackPriority = "low" | "medium" | "high";
+export type BetaFeedbackItem = Item & {
+  description: string;
+  category: FeedbackCategory;
+  priority: FeedbackPriority;
+  route: string;
+  repro_steps: string;
+  resolved: boolean;
+};
+export type QuickStudyActivityKind =
+  | "lesson"
+  | "practice"
+  | "revision"
+  | "mistakes"
+  | "task"
+  | "notes";
+export type QuickStudyStep = {
+  id: string;
+  kind: QuickStudyActivityKind;
+  title: string;
+  subtitle: string;
+  minutes: number;
+  href: string;
+  done: boolean;
+};
+export type QuickStudyRecord = {
+  id: string;
+  date: string;
+  planned_minutes: number;
+  actual_seconds: number;
+  activities_completed: number;
+  activities_total: number;
+  notes_created: number;
+  exercises_attempted: number;
+  cards_reviewed: number;
+  created_at: string;
+};
 export function safeHref(raw?: string | null): string | undefined {
   if (!raw) return undefined;
   if (raw.startsWith("#") || raw.startsWith("/")) return raw;

@@ -1,0 +1,484 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import {
+  CheckCircle2,
+  ExternalLink,
+  Pause,
+  Play,
+  RotateCcw,
+  SkipForward,
+  Square,
+  Timer as TimerIcon,
+  Trash2,
+} from "lucide-react";
+import { toast } from "sonner";
+import { useAuth, useData, save } from "../../services/api";
+import { Button } from "../../components/ui/button";
+import { mins } from "../../components/ui/common";
+import { SpotlightCard } from "../../components/ui/effects";
+import { ListPageSkeleton } from "../../components/ui/Skeletons";
+import { buildQuickStudyPlan, clampStudyMinutes } from "../../lib/quickStudy";
+import { day, type Task } from "./Planner";
+import {
+  latest,
+  type AnalyticsData,
+  type Full,
+  type MistakeItem,
+  type PracticeItem,
+  type QuickStudyStep,
+  type Summary,
+} from "../../types";
+
+type ActiveSession = {
+  id: string;
+  timerId: string;
+  steps: QuickStudyStep[];
+  currentIndex: number;
+  running: boolean;
+  elapsedSeconds: number;
+  startedAt: number | null;
+  plannedMinutes: number;
+};
+
+function storageKey(uid: string) {
+  return `currio:quick-study:${uid}`;
+}
+
+function makeTimerId() {
+  return ("qs_" + crypto.randomUUID().replace(/-/g, "")).slice(0, 40);
+}
+
+export default function QuickStudy() {
+  const user = useAuth((s) => s.user)!;
+  const [params] = useSearchParams();
+  const initialMin = clampStudyMinutes(Number(params.get("minutes") || 30));
+
+  const courses = useData<Summary[]>("courses");
+  const currentCourse =
+    courses.data?.find((c) => c.lastLessonId && !c.archived) ??
+    courses.data?.find((c) => c.count > 0 && !c.archived) ??
+    null;
+  const full = useData<Full>("courses/" + currentCourse?.id, !!currentCourse?.count);
+  const currentLesson = full.data ? latest(full.data) : null;
+  const analytics = useData<AnalyticsData>("analytics");
+  const practice = useData<PracticeItem[]>("practice");
+  const tasks = useData<Task[]>("tasks");
+  const mistakes = useData<MistakeItem[]>("mistakes");
+
+  const [targetMinutes, setTargetMinutes] = useState(initialMin);
+  const [draftSteps, setDraftSteps] = useState<QuickStudyStep[] | null>(null);
+  const [session, setSession] = useState<ActiveSession | null>(() => {
+    try {
+      const raw = localStorage.getItem(storageKey(user.id));
+      if (!raw) return null;
+      return JSON.parse(raw) as ActiveSession;
+    } catch {
+      return null;
+    }
+  });
+  const [summary, setSummary] = useState<{
+    actualSeconds: number;
+    completedCount: number;
+    totalCount: number;
+    logged: boolean;
+  } | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const loggingRef = useRef(false);
+
+  const recommended = useMemo(() => {
+    const today = day();
+    const pendingPractice = (practice.data || [])
+      .filter((p) => !p.done)
+      .map((p) => ({ id: p.id, title: p.title }));
+    const unresolvedMistakes = (mistakes.data || [])
+      .filter((m) => !m.resolved)
+      .map((m) => ({ id: m.id, title: m.title, topic: m.topic }));
+    const todayTasks = (tasks.data || [])
+      .filter((t) => t.date === today && !t.done)
+      .map((t) => ({
+        id: t.id,
+        title: t.title,
+        minutes: t.minutes,
+        course_id: t.course_id,
+        lesson_id: t.lesson_id,
+      }));
+    const revisitLessons = full.data
+      ? full.data.modules
+          .flatMap((m) => m.lessons)
+          .filter(
+            (l) =>
+              l.progress?.understanding === "revisit" ||
+              l.progress?.understanding === "partial",
+          )
+          .map((l) => ({ id: l.id, course_id: full.data!.id, title: l.title }))
+      : [];
+
+    return buildQuickStudyPlan({
+      targetMinutes,
+      currentCourse,
+      currentLesson: currentLesson
+        ? {
+            id: currentLesson.id,
+            title: currentLesson.title,
+            duration: currentLesson.duration,
+            seconds: currentLesson.progress?.seconds || 0,
+          }
+        : null,
+      dueCards: analytics.data?.due_cards || 0,
+      pendingPractice,
+      unresolvedMistakes,
+      revisitLessons,
+      todayTasks,
+    });
+  }, [
+    targetMinutes,
+    currentCourse,
+    currentLesson,
+    analytics.data?.due_cards,
+    practice.data,
+    mistakes.data,
+    tasks.data,
+    full.data,
+  ]);
+
+  const plan = draftSteps ?? recommended;
+
+  useEffect(() => {
+    try {
+      if (session) localStorage.setItem(storageKey(user.id), JSON.stringify(session));
+      else localStorage.removeItem(storageKey(user.id));
+    } catch {
+      // ignore storage errors
+    }
+    window.dispatchEvent(new Event("currio:timer-change"));
+  }, [session, user.id]);
+
+  useEffect(() => {
+    if (!session?.running) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [session?.running]);
+
+  const activeSeconds = session
+    ? session.elapsedSeconds +
+      (session.running && session.startedAt
+        ? Math.max(0, Math.floor((now - session.startedAt) / 1000))
+        : 0)
+    : 0;
+
+  function startSession() {
+    if (!plan.length) return;
+    // Prevent simultaneous study timers by notifying the lesson timer if active
+    const existingTimer = localStorage.getItem(`currio:timer:${user.id}`);
+    if (existingTimer && existingTimer.includes('"running":true')) {
+      toast.info("Pause your lesson timer first to avoid counting study time twice.");
+      return;
+    }
+    const next: ActiveSession = {
+      id: crypto.randomUUID(),
+      timerId: makeTimerId(),
+      steps: plan.map((s) => ({ ...s, done: false })),
+      currentIndex: 0,
+      running: true,
+      elapsedSeconds: 0,
+      startedAt: Date.now(),
+      plannedMinutes: plan.reduce((sum, s) => sum + s.minutes, 0),
+    };
+    setSummary(null);
+    setSession(next);
+  }
+
+  function togglePause() {
+    if (!session) return;
+    if (session.running) {
+      const added = session.startedAt
+        ? Math.max(0, Math.floor((Date.now() - session.startedAt) / 1000))
+        : 0;
+      setSession({
+        ...session,
+        running: false,
+        startedAt: null,
+        elapsedSeconds: session.elapsedSeconds + added,
+      });
+    } else {
+      setSession({
+        ...session,
+        running: true,
+        startedAt: Date.now(),
+      });
+    }
+  }
+
+  function advanceStep(markDone: boolean) {
+    if (!session) return;
+    const nextSteps = session.steps.map((s, idx) =>
+      idx === session.currentIndex ? { ...s, done: markDone || s.done } : s,
+    );
+    const nextIndex = session.currentIndex + 1;
+    if (nextIndex >= nextSteps.length) {
+      void finishSession(nextSteps);
+      return;
+    }
+    setSession({
+      ...session,
+      steps: nextSteps,
+      currentIndex: nextIndex,
+    });
+  }
+
+  async function finishSession(overrideSteps?: QuickStudyStep[]) {
+    if (!session || loggingRef.current) return;
+    loggingRef.current = true;
+    const finalSteps = overrideSteps || session.steps;
+    const totalSec =
+      session.elapsedSeconds +
+      (session.running && session.startedAt
+        ? Math.max(0, Math.floor((Date.now() - session.startedAt) / 1000))
+        : 0);
+    const cappedSec = Math.min(86400, totalSec);
+    let logged = false;
+    if (cappedSec >= 30) {
+      const res = await save("sessions", {
+        timer_id: session.timerId,
+        date: day(),
+        seconds: cappedSec,
+      });
+      logged = Boolean(res);
+    }
+    setSummary({
+      actualSeconds: cappedSec,
+      completedCount: finalSteps.filter((s) => s.done).length,
+      totalCount: finalSteps.length,
+      logged,
+    });
+    setSession(null);
+    loggingRef.current = false;
+  }
+
+  if (!courses.data || !analytics.data || !practice.data || !tasks.data) {
+    return (
+      <ListPageSkeleton
+        kind="planner"
+        error={courses.error || analytics.error || practice.error || tasks.error}
+      />
+    );
+  }
+
+  const fmtClock = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  };
+
+  return (
+    <div className="stack">
+      <header className="row wrap !gap-3">
+        <div className="grow stack !gap-0.5">
+          <h1>Quick Study</h1>
+          <p className="text-sm muted">
+            Deterministic guided sessions built from your current lesson, due
+            reviews, practice items, and Mistake Notebook.
+          </p>
+        </div>
+        <Button variant="ghost" asChild>
+          <Link to="/">Back to Home</Link>
+        </Button>
+      </header>
+
+      {summary && (
+        <SpotlightCard as="section" className="card stack">
+          <div className="row !gap-2">
+            <CheckCircle2 className="w-5 h-5 text-[var(--green)]" />
+            <h2>Session complete</h2>
+          </div>
+          <div className="kpi-strip">
+            <div className="kpi-cell">
+              <small>Active study time</small>
+              <strong className="tabular">{mins(summary.actualSeconds)}</strong>
+            </div>
+            <div className="kpi-cell">
+              <small>Activities completed</small>
+              <strong className="tabular">
+                {summary.completedCount} / {summary.totalCount}
+              </strong>
+            </div>
+            <div className="kpi-cell">
+              <small>Session log</small>
+              <strong>
+                {summary.logged
+                  ? "Saved to Analytics"
+                  : summary.actualSeconds < 30
+                    ? "Under 30s (not logged)"
+                    : "Saved locally"}
+              </strong>
+            </div>
+          </div>
+          <div className="row wrap !gap-2">
+            <Button onClick={() => setSummary(null)}>Plan another session</Button>
+            <Button variant="secondary" asChild>
+              <Link to="/analytics">View Analytics</Link>
+            </Button>
+          </div>
+        </SpotlightCard>
+      )}
+
+      {session ? (
+        <SpotlightCard as="section" className="card stack">
+          <div className="row wrap !gap-3">
+            <TimerIcon className="w-5 h-5 text-[var(--accent)]" />
+            <div className="grow">
+              <small className="uppercase tracking-wider muted">
+                Activity {session.currentIndex + 1} of {session.steps.length}
+              </small>
+              <h2>{session.steps[session.currentIndex]?.title}</h2>
+              <small className="muted">
+                {session.steps[session.currentIndex]?.subtitle} · planned{" "}
+                {session.steps[session.currentIndex]?.minutes} min
+              </small>
+            </div>
+            <div className="text-right">
+              <div className="text-2xl font-mono font-semibold tabular">
+                {fmtClock(activeSeconds)}
+              </div>
+              <small className="muted">
+                {session.running ? "Active (paused time excluded)" : "Paused"}
+              </small>
+            </div>
+          </div>
+
+          <div className="row wrap !gap-2">
+            <Button asChild>
+              <Link to={session.steps[session.currentIndex]?.href || "/"}>
+                Open activity
+                <ExternalLink />
+              </Link>
+            </Button>
+            <Button variant="secondary" onClick={togglePause}>
+              {session.running ? <Pause /> : <Play />}
+              {session.running ? "Pause" : "Resume"}
+            </Button>
+            <Button variant="secondary" onClick={() => advanceStep(true)}>
+              <CheckCircle2 />
+              Mark done &amp; next
+            </Button>
+            <Button variant="ghost" onClick={() => advanceStep(false)}>
+              <SkipForward />
+              Skip
+            </Button>
+            <Button variant="ghost" onClick={() => void finishSession()}>
+              <Square />
+              End session
+            </Button>
+          </div>
+
+          <div className="stack !gap-1.5 pt-2">
+            {session.steps.map((s, idx) => (
+              <div key={s.id} className="line row text-sm !gap-2">
+                <span className="muted font-mono text-xs w-6">{idx + 1}.</span>
+                <span
+                  className={
+                    "grow truncate " +
+                    (idx === session.currentIndex ? "font-semibold" : "") +
+                    (s.done ? " line-through opacity-60" : "")
+                  }
+                >
+                  {s.title}
+                </span>
+                <small className="tabular muted">{s.minutes}m</small>
+              </div>
+            ))}
+          </div>
+        </SpotlightCard>
+      ) : (
+        <section className="card stack">
+          <div className="row wrap !gap-2 items-center">
+            <strong className="text-sm grow">How much time do you have?</strong>
+            <div className="row wrap !gap-1.5" role="group" aria-label="Session duration">
+              {[15, 30, 60].map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={"btn " + (targetMinutes === m ? "default" : "secondary")}
+                  aria-pressed={targetMinutes === m}
+                  onClick={() => {
+                    setTargetMinutes(m);
+                    setDraftSteps(null);
+                  }}
+                >
+                  {m} min
+                </button>
+              ))}
+              <label className="row !gap-1 text-xs">
+                <span className="muted">Custom</span>
+                <input
+                  type="number"
+                  min={5}
+                  max={240}
+                  value={targetMinutes}
+                  aria-label="Custom session minutes"
+                  onChange={(e) => {
+                    setTargetMinutes(clampStudyMinutes(Number(e.target.value)));
+                    setDraftSteps(null);
+                  }}
+                  className="w-20"
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="stack !gap-2">
+            {plan.map((step, idx) => (
+              <div key={step.id} className="line row wrap !gap-2 text-sm">
+                <div className="grow min-w-0">
+                  <div className="font-medium truncate">{step.title}</div>
+                  <small className="muted">{step.subtitle}</small>
+                </div>
+                <label className="row !gap-1 text-xs tabular">
+                  <input
+                    type="number"
+                    min={1}
+                    max={180}
+                    aria-label={`Minutes for ${step.title}`}
+                    value={step.minutes}
+                    onChange={(e) => {
+                      const val = Math.max(1, Math.min(180, Math.round(Number(e.target.value) || 1)));
+                      setDraftSteps(
+                        plan.map((s, i) => (i === idx ? { ...s, minutes: val } : s)),
+                      );
+                    }}
+                    className="w-16"
+                  />
+                  <span>min</span>
+                </label>
+                {plan.length > 1 && (
+                  <Button
+                    variant="ghost"
+                    aria-label={`Remove ${step.title}`}
+                    onClick={() =>
+                      setDraftSteps(plan.filter((_, i) => i !== idx))
+                    }
+                  >
+                    <Trash2 />
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div className="row wrap !gap-2">
+            <Button onClick={startSession}>
+              <Play />
+              Start {plan.reduce((sum, s) => sum + s.minutes, 0)}-minute session
+            </Button>
+            {draftSteps && (
+              <Button variant="ghost" onClick={() => setDraftSteps(null)}>
+                <RotateCcw />
+                Reset recommendation
+              </Button>
+            )}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

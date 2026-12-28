@@ -1,5 +1,6 @@
 import { confirmDialog } from "../../stores/confirm";
 import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
 import {
   Trash2,
   Plus,
@@ -659,6 +660,20 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
           Add practice
         </Button>
       </div>
+
+      {!lesson && (
+        <div className="row wrap !gap-2" role="navigation" aria-label="Practice sections">
+          <Link to="/practice" className="btn secondary !min-h-[34px] text-xs">
+            Exercises
+          </Link>
+          <Link to="/revision" className="btn ghost !min-h-[34px] text-xs">
+            Flashcards &amp; Revision
+          </Link>
+          <Link to="/mistakes" className="btn ghost !min-h-[34px] text-xs">
+            Mistake Notebook
+          </Link>
+        </div>
+      )}
 
       {!lesson && (
         <div className="row wrap">

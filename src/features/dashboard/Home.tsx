@@ -135,30 +135,6 @@ export default function Home() {
           Welcome{current?.accessed ? " back" : ""}, {user.name.split(" ")[0]}
         </h1>
       </header>
-      <section className="kpi-strip" aria-label="Study pulse">
-        <Link to="/analytics" className="kpi-cell">
-          <small>Current streak</small>
-          <strong className="tabular">
-            <SlidingNumber value={a.streak_days} /> {a.streak_days === 1 ? "day" : "days"}
-          </strong>
-        </Link>
-        <Link to="/analytics" className="kpi-cell">
-          <small>Last 7 days</small>
-          <strong className="tabular">{a.weekly_seconds ? mins(a.weekly_seconds) : "0 min"}</strong>
-        </Link>
-        <Link to="/revision" className="kpi-cell">
-          <small>Flashcards due</small>
-          <strong className="tabular">
-            <SlidingNumber value={a.due_cards} />
-          </strong>
-        </Link>
-        <Link to="/courses" className="kpi-cell">
-          <small>Active courses</small>
-          <strong className="tabular">
-            <SlidingNumber value={courses.filter((c) => !c.archived).length} />
-          </strong>
-        </Link>
-      </section>
       <div className="desk">
         <div className="desk-column">
           <SpotlightCard as="section" className="study-next">
@@ -238,6 +214,22 @@ export default function Home() {
               </div>
             )}
           </SpotlightCard>
+          <section className="card row wrap !gap-3 items-center" aria-label="Quick Study">
+            <div className="grow stack !gap-0.5 min-w-[180px]">
+              <strong className="text-sm">How much time do you have?</strong>
+              <small className="muted">Start a focused session from your actual plan.</small>
+            </div>
+            <div className="row wrap !gap-1.5">
+              {[15, 30, 60].map((m) => (
+                <Button key={m} variant="secondary" asChild>
+                  <Link to={`/quick-study?minutes=${m}`}>{m}m</Link>
+                </Button>
+              ))}
+              <Button variant="ghost" asChild>
+                <Link to="/quick-study">Custom</Link>
+              </Button>
+            </div>
+          </section>
           {!current && checklist}
           {current && (
             <section className="stack">
@@ -392,6 +384,30 @@ export default function Home() {
           </section>
         )}
       </div>
+      <section className="kpi-strip" aria-label="Study pulse">
+        <Link to="/analytics" className="kpi-cell">
+          <small>Current streak</small>
+          <strong className="tabular">
+            <SlidingNumber value={a.streak_days} /> {a.streak_days === 1 ? "day" : "days"}
+          </strong>
+        </Link>
+        <Link to="/analytics" className="kpi-cell">
+          <small>Last 7 days</small>
+          <strong className="tabular">{a.weekly_seconds ? mins(a.weekly_seconds) : "0 min"}</strong>
+        </Link>
+        <Link to="/revision" className="kpi-cell">
+          <small>Flashcards due</small>
+          <strong className="tabular">
+            <SlidingNumber value={a.due_cards} />
+          </strong>
+        </Link>
+        <Link to="/courses" className="kpi-cell">
+          <small>Active courses</small>
+          <strong className="tabular">
+            <SlidingNumber value={courses.filter((c) => !c.archived).length} />
+          </strong>
+        </Link>
+      </section>
     </>
   );
 }

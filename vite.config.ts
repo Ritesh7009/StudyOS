@@ -1,3 +1,5 @@
+import { rmSync } from "node:fs";
+import { resolve } from "node:path";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwind from "@tailwindcss/vite";
@@ -5,6 +7,13 @@ import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
   plugins: [
+    {
+      name: "exclude-aistudio-attachments",
+      apply: "build",
+      closeBundle() {
+        rmSync(resolve("dist/assets/aistudio"), { recursive: true, force: true });
+      },
+    },
     {
       name: "disable-hmr-client-connect",
       apply: "serve",
@@ -49,6 +58,7 @@ export default defineConfig({
         // Keep each deployed app shell and its lazy chunks together.
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         globPatterns: ["**/*.{html,js,css,woff2,webp,svg,png}"],
+        globIgnores: ["**/assets/aistudio/**"],
         // Prefer the current HTML online; retain an offline app-shell fallback.
         navigateFallback: null,
         directoryIndex: null,

@@ -1,5 +1,5 @@
-import editingCover from "../../assets/images/course_cover_editing_1798464870876.jpg";
-import photoFallback from "../../assets/images/course_cover_photo_1798464870222.jpg";
+import editingCover from "../../assets/images/course_cover_editing_1798464870876.webp";
+import photoFallback from "../../assets/images/course_cover_photo_1798464870222.webp";
 import type { DemoLesson, Subject } from "./sample";
 import "./scene.css";
 

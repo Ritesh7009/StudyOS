@@ -53,15 +53,19 @@ const List = lazy(() => import("../features/courses/List")),
     })),
   ),
   Resources = lazy(() => import("../features/resources/Resources")),
+  LibraryPage = lazy(() => import("../features/resources/Library")),
   Bookmarks = lazy(() =>
     import("../features/resources/Resources").then((m) => ({
       default: m.Bookmarks,
     })),
   ),
   Planner = lazy(() => import("../features/planner/Planner")),
+  QuickStudy = lazy(() => import("../features/planner/QuickStudy")),
   PracticePage = lazy(() => import("../features/planner/Practice")),
+  MistakeNotebook = lazy(() => import("../features/practice/MistakeNotebook")),
   Revision = lazy(() => import("../features/revision/Revision")),
   Analytics = lazy(() => import("../features/analytics/Analytics")),
+  BetaFeedback = lazy(() => import("../features/feedback/BetaFeedback")),
   Settings = lazy(() => import("./Settings")),
   Help = lazy(() => import("./Settings").then((m) => ({ default: m.Help })));
 
@@ -82,6 +86,7 @@ const GROUP_LABELS: Record<string, string> = {
   resource: "Resources",
   resources: "Resources",
   practice: "Practice",
+  mistakes: "Mistakes",
   flashcard: "Flashcards",
   flashcards: "Flashcards",
 };
@@ -94,6 +99,7 @@ const GROUP_ORDER = [
   "Notes",
   "Resources",
   "Practice",
+  "Mistakes",
   "Flashcards",
 ];
 
@@ -136,8 +142,12 @@ function Palette({ create }: { create: boolean }) {
     ["Create course from multiple playlists & videos", "multi"],
     ["Create learning path", "path"],
     ["Write note", "note"],
+    ["Start Quick Study session", "/quick-study"],
+    ["Open Library", "/library"],
     ["Open Practice workspace", "/practice"],
+    ["Open Mistake Notebook", "/mistakes"],
     ["Open Revision center", "/revision"],
+    ["Record beta feedback", "/feedback"],
   ];
   if (!create) {
     actions.push(
@@ -398,13 +408,17 @@ export default function Workspace() {
                 <Route path="/courses/:id" element={<Builder preview />} />
                 <Route path="/courses/:id/build" element={<Builder />} />
                 <Route path="/paths" element={<Paths />} />
+                <Route path="/library" element={<LibraryPage />} />
                 <Route path="/notes" element={<Notes />} />
                 <Route path="/practice" element={<PracticePage />} />
+                <Route path="/mistakes" element={<MistakeNotebook />} />
                 <Route path="/revision" element={<Revision />} />
                 <Route path="/resources" element={<Resources />} />
                 <Route path="/bookmarks" element={<Bookmarks />} />
                 <Route path="/planner" element={<Planner />} />
+                <Route path="/quick-study" element={<QuickStudy />} />
                 <Route path="/analytics" element={<Analytics />} />
+                <Route path="/feedback" element={<BetaFeedback />} />
                 <Route path="/settings" element={<Settings />} />
                 <Route path="/help" element={<Help />} />
                 <Route path="*" element={<Navigate to="/" replace />} />

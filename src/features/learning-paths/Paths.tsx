@@ -527,14 +527,14 @@ export default function Paths() {
 
       <div className="row wrap">
         <select
-          style={{ maxWidth: 360 }}
+          style={{ maxWidth: 380 }}
           value={selected}
           aria-label="Roadmap template"
           onChange={(e) => setSelected(Number(e.target.value))}
         >
           {templates.map((t, i) => (
             <option value={i} key={t.title}>
-              {t.title}
+              {t.category ? `${t.title} (${t.category})` : t.title}
             </option>
           ))}
         </select>
@@ -544,7 +544,7 @@ export default function Paths() {
         >
           Customize template
         </Button>
-        <small>Outlines only. Attach your own courses.</small>
+        <small>Customizable outlines only. Attach your own courses.</small>
       </div>
       {template && (
         <PathForm template={template} close={() => preview(undefined)} />

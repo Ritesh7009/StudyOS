@@ -61,7 +61,7 @@ test("CSV preserves quotes and newlines and rejects incomplete rows", () => {
     assert.throws(() => readCardsCsv(invalid));
 });
 test("roadmap outlines contain real objectives and milestones", () => {
-  assert.equal(new Set(templates.map((t) => t.title)).size, 8);
+  assert.equal(new Set(templates.map((t) => t.title)).size, 14);
   for (const t of templates)
     assert.ok(
       t.stages.length >= 4 && t.stages.every((stage) => stage.every(Boolean)),

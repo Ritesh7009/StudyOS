@@ -25,7 +25,8 @@ import {
   updateProfile,
 } from "firebase/auth";
 import { toast } from "sonner";
-import authLibraryArch from "../../assets/images/auth_library_arch_1798464867113.jpg";
+import authLibraryArch from "../../assets/images/auth_library_arch_1798464867113.webp";
+import { readSafeNext } from "../../lib/safeRedirect";
 import { auth, googleProvider } from "../../lib/firebase";
 import { Logo, Theme } from "../../components/ui/common";
 import { Button } from "../../components/ui/button";
@@ -118,25 +119,9 @@ export default function Auth({
   } = useForm({ resolver: zodResolver(schema) });
 
   const reduced = useReducedMotion();
-  const nextParam = (() => {
-    try {
-      const raw = new URLSearchParams(window.location.search).get("next") || "";
-      if (
-        raw.startsWith("/") &&
-        !raw.startsWith("//") &&
-        !raw.startsWith("/login") &&
-        !raw.startsWith("/signin") &&
-        !raw.startsWith("/signup") &&
-        !raw.startsWith("/register")
-      ) {
-        return raw;
-      }
-      return "";
-    } catch {
-      return "";
-    }
-  })();
+  const nextParam = readSafeNext();
   const goingToImport = nextParam.startsWith("/courses/import");
+  const hasSpecificDest = nextParam !== "/" && !goingToImport;
   const isSignup = mode === "signup";
   const isReset = mode === "reset";
 
@@ -304,6 +289,11 @@ export default function Auth({
             {!isReset && goingToImport && (
               <p className="text-xs muted" role="status">
                 After signing in, you’ll go straight to Import Studio.
+              </p>
+            )}
+            {!isReset && hasSpecificDest && (
+              <p className="text-xs muted" role="status">
+                After signing in, you’ll return to where you left off.
               </p>
             )}
 

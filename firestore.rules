@@ -135,6 +135,7 @@ service cloud.firestore {
         && data.seconds is number && data.seconds >= 0 && data.seconds <= 604800
         && data.ended is bool
         && isOptString(data, 'completed', 40)
+        && (!('understanding' in data) || data.understanding == null || data.understanding in ['revisit', 'partial', 'understood', 'independent'])
         && data.accessed is string && data.accessed.size() <= 40
         && data.updatedAt is timestamp;
     }
@@ -332,6 +333,45 @@ service cloud.firestore {
         && data.reviewedAt is timestamp;
     }
 
+    function isValidMistake(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && isOptString(data, 'question', 5000)
+        && isOptString(data, 'attempted_answer', 20000)
+        && isOptString(data, 'correct_answer', 20000)
+        && isOptString(data, 'explanation', 5000)
+        && data.category is string && data.category in ['Conceptual misunderstanding', 'Incorrect approach', 'Implementation mistake', 'Syntax error', 'Missed edge case', 'Time complexity', 'Calculation error', 'Other']
+        && isOptString(data, 'custom_category', 80)
+        && isOptString(data, 'courseId', 128)
+        && isOptString(data, 'lessonId', 128)
+        && isOptString(data, 'practiceId', 128)
+        && isOptString(data, 'topic', 80)
+        && isOptString(data, 'difficulty', 32)
+        && data.confidence is string && data.confidence in ['low', 'medium', 'high']
+        && isOptString(data, 'next_review', 10)
+        && data.resolved is bool
+        && isOptString(data, 'fingerprint', 280)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFeedback(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && isOptString(data, 'description', 5000)
+        && data.category is string && data.category in ['Bug', 'Confusing interaction', 'Missing feature', 'Performance problem', 'Visual problem', 'General suggestion']
+        && data.priority is string && data.priority in ['low', 'medium', 'high']
+        && data.route is string && data.route.size() >= 1 && data.route.size() <= 160 && data.route.matches('^/[^?#]*$')
+        && isOptString(data, 'repro_steps', 3000)
+        && data.resolved is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Owner-only user profile and study settings (PII isolated to owner)
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
@@ -422,7 +462,7 @@ service cloud.firestore {
         allow create: if isValidId(userId) && isValidId(lessonId) && isVerifiedOwner(userId)
           && isValidProgress(incoming(), userId, lessonId)
           && incoming().keys().hasAll(['ownerId', 'courseId', 'lessonId', 'seconds', 'ended', 'accessed', 'updatedAt'])
-          && incoming().keys().hasOnly(['ownerId', 'courseId', 'lessonId', 'seconds', 'ended', 'completed', 'accessed', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'courseId', 'lessonId', 'seconds', 'ended', 'completed', 'understanding', 'accessed', 'updatedAt'])
           && incoming().updatedAt == request.time;
         allow update: if isValidId(userId) && isValidId(lessonId) && isVerifiedOwner(userId)
           && isValidProgress(incoming(), userId, lessonId)
@@ -430,7 +470,7 @@ service cloud.firestore {
           && incoming().courseId == existing().courseId
           && incoming().lessonId == existing().lessonId
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['seconds', 'ended', 'completed', 'accessed', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['seconds', 'ended', 'completed', 'understanding', 'accessed', 'updatedAt']);
         allow delete: if isValidId(userId) && isValidId(lessonId) && isVerifiedOwner(userId);
       }
 
@@ -637,6 +677,44 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/users/$(userId)/cards/$(incoming().cardId));
         allow update: if false;
         allow delete: if false;
+      }
+
+      // Mistake Notebook (owner-only)
+      match /mistakes/{mistakeId} {
+        allow get: if isValidId(userId) && isValidId(mistakeId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(mistakeId) && isVerifiedOwner(userId)
+          && isValidMistake(incoming(), userId)
+          && incoming().keys().hasAll(['ownerId', 'title', 'category', 'confidence', 'resolved', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'title', 'question', 'attempted_answer', 'correct_answer', 'explanation', 'category', 'custom_category', 'courseId', 'lessonId', 'practiceId', 'topic', 'difficulty', 'confidence', 'next_review', 'resolved', 'fingerprint', 'createdAt', 'updatedAt'])
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(mistakeId) && isVerifiedOwner(userId)
+          && isValidMistake(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'question', 'attempted_answer', 'correct_answer', 'explanation', 'category', 'custom_category', 'courseId', 'lessonId', 'practiceId', 'topic', 'difficulty', 'confidence', 'next_review', 'resolved', 'fingerprint', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(mistakeId) && isVerifiedOwner(userId);
+      }
+
+      // Private beta feedback (owner-only, sanitized route without query/hash)
+      match /feedback/{feedbackId} {
+        allow get: if isValidId(userId) && isValidId(feedbackId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(feedbackId) && isVerifiedOwner(userId)
+          && isValidFeedback(incoming(), userId)
+          && incoming().keys().hasAll(['ownerId', 'title', 'category', 'priority', 'route', 'resolved', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'title', 'description', 'category', 'priority', 'route', 'repro_steps', 'resolved', 'createdAt', 'updatedAt'])
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(feedbackId) && isVerifiedOwner(userId)
+          && isValidFeedback(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'priority', 'route', 'repro_steps', 'resolved', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(feedbackId) && isVerifiedOwner(userId);
       }
     }
   }

@@ -29,8 +29,8 @@ import {
   Timer,
   X,
 } from "lucide-react";
-import heroStudioDesk from "../../assets/images/hero_studio_desk_1798464866688.jpg";
-import pythonMacro from "../../assets/images/course_cover_python_1798464870647.jpg";
+import heroStudioDesk from "../../assets/images/hero_studio_desk_1798464866688.webp";
+import pythonMacro from "../../assets/images/course_cover_python_1798464870647.webp";
 import { Logo, Theme } from "../../components/ui/common";
 import { Button } from "../../components/ui/button";
 import {

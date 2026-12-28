@@ -942,7 +942,17 @@ async function request<T>(
       throw new Error("Session management is unavailable.");
     }
     if (seg[2] === "export" && method === "GET") {
-      const [rawCourses, progress, paths, notes, bookmarks, resources, tasks, sessions, decks, cards, card_reviews, practice, routines] =
+      const safeOptionalCol = async (name: string) => {
+        try {
+          return { items: await listAllCol(userId, name), warning: "" };
+        } catch (err) {
+          return {
+            items: [] as Record<string, unknown>[],
+            warning: `${name} could not be exported (${(err as Error)?.message || "permission unavailable"}). Deploy updated firestore.rules to include ${name}.`,
+          };
+        }
+      };
+      const [rawCourses, progress, paths, notes, bookmarks, resources, tasks, sessions, decks, cards, card_reviews, practice, routines, mistakesRes, feedbackRes] =
         await Promise.all([
           listAllCol(userId, "courses"),
           listAllCol(userId, "progress"),
@@ -957,6 +967,8 @@ async function request<T>(
           listAllCol(userId, "card_reviews"),
           listAllCol(userId, "practice"),
           readRoutineExport(() => listAllCol(userId, "routines")),
+          safeOptionalCol("mistakes"),
+          safeOptionalCol("feedback"),
         ]);
       const courses = await Promise.all(
         rawCourses.map(async (c) => {
@@ -984,7 +996,33 @@ async function request<T>(
       const withAttempts = await Promise.all(practice.map(async p => ({
         ...p, attempts: await listAllSubCol(userId, "practice", String(p.id), "attempts"),
       })));
-      return { version: 2, profile, preferences, exported_at: nowIso, courses, progress, paths, notes, bookmarks, resources, tasks, ...routines, sessions, decks, cards, card_reviews, practice: withAttempts } as T;
+      const exportWarnings = [mistakesRes.warning, feedbackRes.warning].filter(Boolean);
+      return {
+        version: 3,
+        profile,
+        preferences,
+        exported_at: nowIso,
+        courses,
+        progress,
+        paths,
+        notes,
+        bookmarks,
+        resources,
+        tasks,
+        ...routines,
+        sessions,
+        decks,
+        cards,
+        card_reviews,
+        practice: withAttempts,
+        mistakes: mistakesRes.items,
+        feedback: feedbackRes.items,
+        export_notes: {
+          understanding_check_ins: "Stored on each progress document under the optional understanding field.",
+          quick_study_records: "Active time logs are stored in sessions; ephemeral in-progress runner state is device-local.",
+          ...(exportWarnings.length ? { warnings: exportWarnings } : {}),
+        },
+      } as T;
     }
     if (method === "PATCH") {
       const ref = doc(db, "users", userId);
@@ -1522,11 +1560,31 @@ async function request<T>(
           seconds: data.seconds !== undefined ? Math.max(0, Math.floor(Number(data.seconds))) : Number(cur.seconds || 0),
           ended: data.ended !== undefined ? Boolean(data.ended) : Boolean(cur.ended),
           completed: cur.completed ?? null,
+          understanding: cur.understanding ?? null,
           accessed: data.active || !cur.accessed ? nowIso : cur.accessed,
           updatedAt: serverTimestamp(),
         };
         tx.set(pRef, next);
         return { ...next, updated_at: nowIso } as T;
+      });
+    }
+    if (seg[2] === "understanding" && method === "PUT") {
+      const allowed = ["revisit", "partial", "understood", "independent"];
+      const rawLevel = data.understanding;
+      const level = rawLevel === null || rawLevel === "" ? null : allowed.includes(String(rawLevel)) ? String(rawLevel) : null;
+      return await runTransaction(db, async tx => {
+        const cur = (await tx.get(pRef)).data() || {};
+        const next = {
+          ownerId: userId, courseId: found.courseId, lessonId,
+          seconds: Number(cur.seconds || 0),
+          ended: Boolean(cur.ended),
+          completed: cur.completed ?? null,
+          understanding: level,
+          accessed: String(cur.accessed || nowIso),
+          updatedAt: serverTimestamp(),
+        };
+        tx.set(pRef, next);
+        return { ok: true, understanding: level } as T;
       });
     }
     if (seg[2] === "complete" && method === "POST") {
@@ -1535,7 +1593,8 @@ async function request<T>(
         tx.set(pRef, {
           ownerId: userId, courseId: found.courseId, lessonId,
           seconds: Number(cur.seconds || 0), ended: Boolean(cur.ended),
-          completed: nowIso, accessed: String(cur.accessed || ""), updatedAt: serverTimestamp(),
+          completed: nowIso, understanding: cur.understanding ?? null,
+          accessed: String(cur.accessed || ""), updatedAt: serverTimestamp(),
         });
       });
       return { ok: true } as T;
@@ -2698,7 +2757,152 @@ async function request<T>(
     resources.filter((r: Record<string, unknown>) => `${r.title} ${r.tags}`.toLowerCase().includes(q)).forEach((r: Record<string, unknown>) => hits.push({ id: String(r.id), title: String(r.title), kind: "resources", path: "/resources" }));
     practice.filter((p: Record<string, unknown>) => `${p.title} ${p.topic}`.toLowerCase().includes(q)).forEach((p: Record<string, unknown>) => hits.push({ id: String(p.id), title: String(p.title).slice(0, 80), kind: "practice", path: "/practice" }));
     cards.filter((c: Record<string, unknown>) => `${c.front} ${c.back}`.toLowerCase().includes(q)).forEach((c: Record<string, unknown>) => hits.push({ id: String(c.id), title: String(c.front).slice(0, 80), kind: "flashcards", path: "/revision" }));
+    try {
+      const mistakes = await view(userId, "mistakes");
+      mistakes.filter((m: Record<string, unknown>) => `${m.title} ${m.topic} ${m.question}`.toLowerCase().includes(q)).forEach((m: Record<string, unknown>) => hits.push({ id: String(m.id), title: String(m.title).slice(0, 80), kind: "mistakes", path: "/mistakes" }));
+    } catch {
+      // Mistake rules may not be deployed yet
+    }
     return hits as T;
+  }
+
+  // Mistake Notebook
+  if (seg[0] === "mistakes") {
+    const validCategories = ["Conceptual misunderstanding", "Incorrect approach", "Implementation mistake", "Syntax error", "Missed edge case", "Time complexity", "Calculation error", "Other"];
+    const normalizeMistake = (m: Record<string, unknown>) => ({
+      ...m,
+      course_id: m.courseId || null,
+      lesson_id: m.lessonId || null,
+      practice_id: m.practiceId || null,
+      question: String(m.question || ""),
+      attempted_answer: String(m.attempted_answer || ""),
+      correct_answer: String(m.correct_answer || ""),
+      explanation: String(m.explanation || ""),
+      category: validCategories.includes(String(m.category)) ? String(m.category) : "Other",
+      custom_category: String(m.custom_category || ""),
+      topic: String(m.topic || ""),
+      difficulty: String(m.difficulty || "Medium"),
+      confidence: ["low", "medium", "high"].includes(String(m.confidence)) ? String(m.confidence) : "low",
+      next_review: m.next_review ? String(m.next_review) : null,
+      resolved: Boolean(m.resolved),
+      fingerprint: String(m.fingerprint || ""),
+    });
+    if (seg.length === 1 && method === "GET") {
+      const rows = [...await view(userId, "mistakes")].map(normalizeMistake);
+      rows.sort((a, b) => String((b as Record<string, unknown>).updated_at || "").localeCompare(String((a as Record<string, unknown>).updated_at || "")));
+      return rows as T;
+    }
+    if (seg.length === 1 && method === "POST") {
+      const title = nonEmptyStr(data.title, 240, "Mistake title", false);
+      const category = validCategories.includes(String(data.category)) ? String(data.category) : "Other";
+      const fp = clampStr(data.fingerprint, 280);
+      if (fp) {
+        const existing = await listAllCol(userId, "mistakes");
+        const dup = existing.find((x) => !x.resolved && String(x.fingerprint || "") === fp);
+        if (dup) {
+          throw new Error("An unresolved mistake with this exact title and category already exists.");
+        }
+      }
+      const id = makeId();
+      const payload = {
+        ownerId: userId,
+        title,
+        question: clampStr(data.question, 5000),
+        attempted_answer: clampStr(data.attempted_answer, 20000),
+        correct_answer: clampStr(data.correct_answer, 20000),
+        explanation: clampStr(data.explanation, 5000),
+        category,
+        custom_category: clampStr(data.custom_category, 80),
+        courseId: data.course_id ? clampStr(data.course_id, 128) : null,
+        lessonId: data.lesson_id ? clampStr(data.lesson_id, 128) : null,
+        practiceId: data.practice_id ? clampStr(data.practice_id, 128) : null,
+        topic: clampStr(data.topic, 80),
+        difficulty: clampStr(data.difficulty, 32, "Medium"),
+        confidence: ["low", "medium", "high"].includes(String(data.confidence)) ? String(data.confidence) : "low",
+        next_review: data.next_review ? clampStr(data.next_review, 10) : null,
+        resolved: Boolean(data.resolved),
+        fingerprint: fp,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(userDoc(userId, "mistakes", id), payload);
+      return normalizeMistake({ ...payload, id, created_at: nowIso, updated_at: nowIso }) as T;
+    }
+    if (seg.length === 2 && method === "PATCH") {
+      const ref = userDoc(userId, "mistakes", seg[1]);
+      const patch: Record<string, unknown> = { updatedAt: serverTimestamp() };
+      if (data.title !== undefined) patch.title = nonEmptyStr(data.title, 240, "Mistake title", false);
+      if (data.question !== undefined) patch.question = clampStr(data.question, 5000);
+      if (data.attempted_answer !== undefined) patch.attempted_answer = clampStr(data.attempted_answer, 20000);
+      if (data.correct_answer !== undefined) patch.correct_answer = clampStr(data.correct_answer, 20000);
+      if (data.explanation !== undefined) patch.explanation = clampStr(data.explanation, 5000);
+      if (data.category !== undefined) patch.category = validCategories.includes(String(data.category)) ? String(data.category) : "Other";
+      if (data.custom_category !== undefined) patch.custom_category = clampStr(data.custom_category, 80);
+      if (data.course_id !== undefined) patch.courseId = data.course_id ? clampStr(data.course_id, 128) : null;
+      if (data.lesson_id !== undefined) patch.lessonId = data.lesson_id ? clampStr(data.lesson_id, 128) : null;
+      if (data.practice_id !== undefined) patch.practiceId = data.practice_id ? clampStr(data.practice_id, 128) : null;
+      if (data.topic !== undefined) patch.topic = clampStr(data.topic, 80);
+      if (data.difficulty !== undefined) patch.difficulty = clampStr(data.difficulty, 32, "Medium");
+      if (data.confidence !== undefined) patch.confidence = ["low", "medium", "high"].includes(String(data.confidence)) ? String(data.confidence) : "low";
+      if (data.next_review !== undefined) patch.next_review = data.next_review ? clampStr(data.next_review, 10) : null;
+      if (data.resolved !== undefined) patch.resolved = Boolean(data.resolved);
+      if (data.fingerprint !== undefined) patch.fingerprint = clampStr(data.fingerprint, 280);
+      await updateDoc(ref, patch);
+      return { ok: true } as T;
+    }
+    if (seg.length === 2 && method === "DELETE") {
+      await deleteDoc(userDoc(userId, "mistakes", seg[1]));
+      return { ok: true } as T;
+    }
+  }
+
+  // Private beta feedback (owner-only, sanitized route)
+  if (seg[0] === "feedback") {
+    const validCategories = ["Bug", "Confusing interaction", "Missing feature", "Performance problem", "Visual problem", "General suggestion"];
+    const validPriorities = ["low", "medium", "high"];
+    const safeRoute = (r: unknown) => {
+      const clean = String(r || "/").split("?")[0].split("#")[0].trim().slice(0, 160);
+      return clean.startsWith("/") ? clean : "/" + clean;
+    };
+    if (seg.length === 1 && method === "GET") {
+      const rows = [...await view(userId, "feedback")];
+      rows.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+      return rows as T;
+    }
+    if (seg.length === 1 && method === "POST") {
+      const id = makeId();
+      const payload = {
+        ownerId: userId,
+        title: nonEmptyStr(data.title, 200, "Feedback title", false),
+        description: clampStr(data.description, 5000),
+        category: validCategories.includes(String(data.category)) ? String(data.category) : "General suggestion",
+        priority: validPriorities.includes(String(data.priority)) ? String(data.priority) : "medium",
+        route: safeRoute(data.route),
+        repro_steps: clampStr(data.repro_steps, 3000),
+        resolved: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(userDoc(userId, "feedback", id), payload);
+      return { ...payload, id, created_at: nowIso, updated_at: nowIso } as T;
+    }
+    if (seg.length === 2 && method === "PATCH") {
+      const ref = userDoc(userId, "feedback", seg[1]);
+      const patch: Record<string, unknown> = { updatedAt: serverTimestamp() };
+      if (data.title !== undefined) patch.title = nonEmptyStr(data.title, 200, "Feedback title", false);
+      if (data.description !== undefined) patch.description = clampStr(data.description, 5000);
+      if (data.category !== undefined) patch.category = validCategories.includes(String(data.category)) ? String(data.category) : "General suggestion";
+      if (data.priority !== undefined) patch.priority = validPriorities.includes(String(data.priority)) ? String(data.priority) : "medium";
+      if (data.route !== undefined) patch.route = safeRoute(data.route);
+      if (data.repro_steps !== undefined) patch.repro_steps = clampStr(data.repro_steps, 3000);
+      if (data.resolved !== undefined) patch.resolved = Boolean(data.resolved);
+      await updateDoc(ref, patch);
+      return { ok: true } as T;
+    }
+    if (seg.length === 2 && method === "DELETE") {
+      await deleteDoc(userDoc(userId, "feedback", seg[1]));
+      return { ok: true } as T;
+    }
   }
 
   // YouTube import (manual or previewed metadata written directly to Firestore)

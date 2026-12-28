@@ -130,7 +130,7 @@ test("authenticated playlist preview, player checkpoint, notes autosave and resu
   await button(page, "Next").click();
   await button(page, "Next").click();
   await button(page, "Create course (2 lessons)").click();
-  await save(page, "Start learning");
+  await save(page, "Open first lesson");
   await page
     .getByRole("link", { name: /Lesson 2/ })
     .first()
@@ -644,7 +644,7 @@ async function startDemo(page: Page) {
   await button(page, "Next").click();
   await button(page, "Next").click();
   await button(page, "Create course (1 lesson)").click();
-  await save(page, "Start learning");
+  await save(page, "Open first lesson");
   await expect(button(page, "Start study timer")).toBeVisible();
   return store.doc("users/" + user.uid);
 }

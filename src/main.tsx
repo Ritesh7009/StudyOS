@@ -1,9 +1,10 @@
 import { useConnectivity, Offline } from "./app/Offline";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster, toast } from "sonner";
 import { reloadWorkspace } from "./lib/reloadWorkspace";
+import { buildAuthRedirect, readSafeNext } from "./lib/safeRedirect";
 import { qc, refresh, useAuth } from "./services/api";
 import { lazy, Suspense } from "react";
 import { MotionConfig } from "motion/react";
@@ -51,16 +52,9 @@ function BootScreen() {
   );
 }
 
-function readSafeNext(): string {
-  try {
-    const raw = new URLSearchParams(window.location.search).get("next") || "";
-    if (raw.startsWith("/") && !raw.startsWith("//") && !raw.startsWith("/login") && !raw.startsWith("/signup")) {
-      return raw;
-    }
-  } catch {
-    // ignore malformed URL
-  }
-  return "/";
+function ProtectedRedirect() {
+  const loc = useLocation();
+  return <Navigate to={buildAuthRedirect(loc.pathname, loc.search, loc.hash)} replace />;
 }
 
 function App() {
@@ -78,7 +72,7 @@ function App() {
         <Route path="/signin" element={<Auth initialMode="signin" />} />
         <Route path="/signup" element={<Auth initialMode="signup" />} />
         <Route path="/register" element={<Auth initialMode="signup" />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<ProtectedRedirect />} />
       </Routes>
     );
   }

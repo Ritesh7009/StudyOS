@@ -639,6 +639,41 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
               </Button>
             </div>
 
+            <div
+              className="row wrap !gap-2 items-center text-xs"
+              role="group"
+              aria-label="Lesson understanding check-in"
+            >
+              <span className="muted">How well did you understand this lesson?</span>
+              {(
+                [
+                  ["revisit", "Need to revisit"],
+                  ["partial", "Partially understood"],
+                  ["understood", "Understood"],
+                  ["independent", "Can apply independently"],
+                ] as const
+              ).map(([value, label]) => {
+                const active = l.progress?.understanding === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={active}
+                    className={"btn " + (active ? "secondary" : "ghost") + " !min-h-[28px] !px-2.5 text-xs"}
+                    onClick={() =>
+                      save(
+                        base + "/understanding",
+                        { understanding: active ? null : value },
+                        "PUT",
+                      )
+                    }
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+
             {!focus && (
               <div className="stack">
                 {l.kind === "YouTube" && l.description && (
