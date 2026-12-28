@@ -1,513 +1,134 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import {
-  ArrowRight,
-  CheckCircle2,
-  Circle,
-  Clock3,
-  Layers,
-  ListVideo,
-  NotebookPen,
-  PlayCircle,
-  Route,
-  CalendarDays,
-  Code2,
-} from "lucide-react";
+import { ArrowRight, BookOpen, Check, Circle, FileCode2, NotebookPen, PlayCircle } from "lucide-react";
 import { Logo, Theme } from "../../components/ui/common";
 import { Button } from "../../components/ui/button";
-import LegalModal, { type LegalTopic } from "./LegalModal";
 import { useAuth } from "../../services/api";
+import LegalModal, { type LegalTopic } from "./LegalModal";
+import { DEMO_MODULES } from "./sample";
+import "./landing.css";
 
-type PreviewTab = "overview" | "builder" | "player" | "revision";
-
-const SAMPLE_MODULES = [
-  {
-    title: "1. Python Core Foundations",
-    duration: "1h 3m",
-    lessons: [
-      { title: "Functions, scopes, and type annotations", duration: "18:40", done: true },
-      { title: "Data structures and comprehensions", duration: "24:12", done: true },
-      { title: "Error handling and context managers", duration: "19:55", done: false },
-    ],
-  },
-  {
-    title: "2. Building HTTP APIs",
-    duration: "59m",
-    lessons: [
-      { title: "Routing, validation, and Pydantic models", duration: "27:30", done: false },
-      { title: "Async handlers and database sessions", duration: "31:18", done: false },
-    ],
-  },
+const lessons = DEMO_MODULES[0].lessons;
+const questions = [
+  "Does Python enforce type hints when a function runs?",
+  "Why use a generator for a large sequence?",
+  "What happens to the file if json.load raises an exception?",
 ];
 
-const WORKFLOW_STEPS = [
-  {
-    num: "01",
-    title: "Import",
-    desc: "Bring in YouTube playlists, single videos, documentation, and links.",
-    icon: ListVideo,
-  },
-  {
-    num: "02",
-    title: "Organize",
-    desc: "Group lessons into modules, learning paths, and prerequisite stages.",
-    icon: Route,
-  },
-  {
-    num: "03",
-    title: "Learn",
-    desc: "Study in a calm player with focus mode and timestamped Markdown notes.",
-    icon: PlayCircle,
-  },
-  {
-    num: "04",
-    title: "Practice",
-    desc: "Record quiz attempts, coding drafts, and project milestone checklists.",
-    icon: Code2,
-  },
-  {
-    num: "05",
-    title: "Revise",
-    desc: "Review flashcards on a spaced-repetition schedule built from your notes.",
-    icon: Layers,
-  },
-];
+function CodeSample({ code }: { code: string }) {
+  return (
+    <pre className="sample-code"><code>
+      {code.split("\n").map((line, index) => (
+        <span className="sample-line" key={index}>
+          <span aria-hidden="true">{index + 1}</span>
+          <span>{line.split(/(f?"[^"]*"|\b(?:def|return|with|as|import|for|in|yield|print|open|range|next)\b)/g)
+            .map((token, i) => i % 2 === 0 ? token :
+              <span key={i} className={token.includes('"') ? "literal" : "keyword"}>{token}</span>)}</span>
+        </span>
+      ))}
+    </code></pre>
+  );
+}
 
 export default function Landing() {
-  const signedIn = useAuth((s) => Boolean(s.user));
-  const startUrl = signedIn ? "/" : "/signup";
-  const startLabel = signedIn ? "Open workspace" : "Start learning";
-  const [previewTab, setPreviewTab] = useState<PreviewTab>("overview");
-  const [cardFlipped, setCardFlipped] = useState(false);
+  const signedIn = useAuth(s => Boolean(s.user));
   const [legal, setLegal] = useState<LegalTopic | null>(null);
+  const [index, select] = useState(2);
+  const [revealed, reveal] = useState(false);
+  const lesson = lessons[index];
+  const demo = "/demo?lesson=" + lesson.id;
 
   return (
-    <div className="lp-shell lp-landing">
-      <a className="lp-skip" href="#landing-content">Skip to content</a>
+    <div className="lp-shell welcome">
+      <a className="welcome-skip" href="#content">Skip to content</a>
       <header className="lp-nav">
         <div className="lp-nav-inner">
-          <Link to="/welcome" aria-label="Currio home" className="shrink-0">
-            <Logo />
-          </Link>
-
-          <nav className="lp-links" aria-label="Landing navigation">
-            <a href="#features">Features</a>
-            <a href="#how-it-works">How it works</a>
-            <Link to="/demo">Interactive demo</Link>
+          <Link to="/welcome" aria-label="Currio home"><Logo /></Link>
+          <nav aria-label="Landing navigation">
+            <a href="#lesson">Sample lesson</a>
+            <a href="#workflow">How it works</a>
           </nav>
-
-          <div className="lp-nav-actions">
+          <div className="welcome-actions">
             <Theme />
-            {!signedIn && (
-              <Button variant="ghost" asChild>
-                <Link to="/login">Sign in</Link>
-              </Button>
-            )}
-            <Button asChild>
-              <Link to={startUrl}>{signedIn ? "Workspace" : "Get started"}</Link>
-            </Button>
+            {!signedIn && <Link to="/login">Sign in</Link>}
+            <Button asChild><Link to={signedIn ? "/" : "/signup"}>{signedIn ? "Workspace" : "Get started"}</Link></Button>
           </div>
         </div>
       </header>
+      <main id="content" tabIndex={-1}>
+        <section className="intro">
+          <h1>Turn a YouTube playlist<br /> into a course <em>you can finish.</em></h1>
+          <p>Choose your lessons, take notes as you watch, and pick up where you left off.</p>
+          <div className="welcome-actions">
+            <Button asChild><Link to={signedIn ? "/" : "/signup"}>
+              {signedIn ? "Open workspace" : "Build your course"} <ArrowRight />
+            </Link></Button>
+            <Link to={demo}><PlayCircle /> Interactive demo</Link>
+          </div>
+        </section>
 
-      <main id="landing-content" tabIndex={-1}>
-        <section className="lp-hero">
-          <div className="lp-container">
-            <div className="lp-hero-grid">
-              <div className="lp-hero-text">
-                <h1>
-                  Turn curiosity into curriculum.
-                </h1>
-                <p className="lp-hero-copy">
-                  Build your own courses from YouTube, documentation and the
-                  resources you trust. Organize your learning, stay consistent
-                  and master new skills at your own pace.
-                </p>
-                <div className="row wrap !gap-3">
-                  <Button asChild className="min-h-[42px] px-5">
-                    <Link to={startUrl}>
-                      {startLabel}
-                      <ArrowRight />
-                    </Link>
-                  </Button>
-                  <Button variant="secondary" asChild className="min-h-[42px] px-5">
-                    <a href="#how-it-works">See how it works</a>
-                  </Button>
-                </div>
-                <div className="mt-5 text-xs muted">
-                  Want to look around first?{" "}
-                  <Link to="/demo" className="link font-medium">
-                    Interactive demo
-                  </Link>
-                </div>
+        <section id="lesson" aria-label="Sample Python course">
+          <header><BookOpen /> Python foundations <small>Sample course</small></header>
+          <div className="sample-grid">
+            <div className="sample-outline">
+              <h2>Curriculum</h2>
+              {lessons.map((item, i) => (
+                <button key={item.id} aria-pressed={index === i}
+                  onClick={() => { select(i); reveal(false); }}>
+                  {index === i ? <PlayCircle /> : <Circle />}
+                  <span>{item.title}</span><small>{item.duration}</small>
+                </button>
+              ))}
+            </div>
+            <div className="sample-reader" aria-live="polite">
+              <div className="sample-editor">
+                <div><FileCode2 /> {["greetings", "squares", "config"][index]}.py</div>
+                <CodeSample code={lesson.code} />
               </div>
-              <div className="lp-hero-visual">
-                <div className="lp-preview-frame" aria-label="Currio interface preview">
-                  <div className="lp-preview-chrome">
-                    <div className="lp-preview-tabs" role="group" aria-label="Choose example workspace view">
-                      {(
-                        [
-                          ["overview", "Overview"],
-                          ["builder", "Builder"],
-                          ["player", "Player"],
-                          ["revision", "Revision"],
-                        ] as const
-                      ).map(([id, label]) => (
-                        <button
-                          key={id}
-                          type="button"
-                          aria-pressed={previewTab === id}
-                          className="lp-preview-tab"
-                          onClick={() => {
-                            setPreviewTab(id);
-                            setCardFlipped(false);
-                          }}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                    <small className="lp-preview-caption">
-                      Example preview
-                    </small>
-                  </div>
-
-                  <div className="lp-preview-content" aria-live="polite">
-                    {previewTab === "overview" && (
-                      <div className="stack">
-                        <div className="kpi-strip lp-kpis">
-                          <div className="kpi-cell">
-                            <small>Curriculum</small>
-                            <strong>Python Backend</strong>
-                          </div>
-                          <div className="kpi-cell">
-                            <small>Modules</small>
-                            <strong className="tabular">2</strong>
-                          </div>
-                          <div className="kpi-cell">
-                            <small>Completed</small>
-                            <strong className="tabular">2 / 5</strong>
-                          </div>
-                          <div className="kpi-cell">
-                            <small>Due cards</small>
-                            <strong className="tabular">3</strong>
-                          </div>
-                        </div>
-
-                        <div className="card stack !p-4">
-                          <div className="row wrap">
-                            <div className="grow">
-                              <small>Continue learning</small>
-                              <h3 className="mt-0.5">
-                                Error handling and context managers
-                              </h3>
-                              <small className="tabular">
-                                Module 1 · 19:55 · Example lesson
-                              </small>
-                            </div>
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              onClick={() => setPreviewTab("player")}
-                            >
-                              Open player
-                            </Button>
-                          </div>
-                          <progress value={40} max={100} aria-label="Sample course progress" />
-                        </div>
-
-                        <div className="lp-preview-cards">
-                          <div className="card stack !gap-1.5 !p-4">
-                            <small>Today’s plan</small>
-                            <div className="text-sm font-medium">
-                              Context managers &amp; custom exceptions
-                            </div>
-                            <small className="tabular">30 min · Scheduled</small>
-                          </div>
-                          <div className="card stack !gap-1.5 !p-4">
-                            <small>Linked note</small>
-                            <div className="text-sm font-medium">
-                              Why __exit__ suppresses exceptions
-                            </div>
-                            <small className="tabular">Timestamp 08:14 · Markdown</small>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {previewTab === "builder" && (
-                      <div className="stack">
-                        {SAMPLE_MODULES.map((mod) => (
-                          <div className="module" key={mod.title}>
-                            <div className="row pb-2">
-                              <strong className="text-sm grow">{mod.title}</strong>
-                              <small className="tabular">{mod.duration}</small>
-                            </div>
-                            {mod.lessons.map((lesson) => (
-                              <div className="line row !py-2" key={lesson.title}>
-                                {lesson.done ? (
-                                  <CheckCircle2 className="green shrink-0 w-4 h-4" />
-                                ) : (
-                                  <Circle className="muted shrink-0 w-4 h-4" />
-                                )}
-                                <span className="text-sm grow break-words">
-                                  {lesson.title}
-                                </span>
-                                <small className="tabular">{lesson.duration}</small>
-                              </div>
-                            ))}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {previewTab === "player" && (
-                      <div className="lp-player-preview">
-                        <div className="stack !gap-3 min-w-0">
-                          <div
-                            className="lp-video-example rounded-lg border border-[var(--line)] grid place-items-center p-4 text-center"
-                            style={{
-                              background:
-                                "linear-gradient(135deg, rgba(30,33,56,0.92), rgba(20,21,34,0.98))",
-                            }}
-                          >
-                            <div className="stack items-center !gap-2">
-                              <PlayCircle className="w-9 h-9 text-[#BFAEED]" />
-                              <div className="text-sm font-medium text-[#F4F2EA]">
-                                Error handling and context managers
-                              </div>
-                              <small className="text-[#A1A1B5]">
-                                Official YouTube embed opens here inside your workspace
-                              </small>
-                            </div>
-                          </div>
-                          <div className="row">
-                            <span className="text-xs muted grow">
-                              Preview of the focused lesson player
-                            </span>
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              className="!min-h-[30px] !py-1 !text-xs"
-                              onClick={() => setPreviewTab("revision")}
-                            >
-                              Try revision
-                            </Button>
-                          </div>
-                        </div>
-
-                        <div className="card stack !p-3.5 !gap-2.5 min-w-0">
-                          <div className="row">
-                            <NotebookPen className="w-4 h-4 muted" />
-                            <strong className="text-xs">Timestamped note</strong>
-                          </div>
-                          <div className="text-xs leading-relaxed">
-                            <span className="mono text-[var(--accent)]">08:14</span>{" "}
-                            A context manager guarantees cleanup even when an
-                            exception interrupts execution.
-                          </div>
-                          <pre className="p-2.5 rounded border border-[var(--line)] bg-[var(--side)] overflow-x-auto">
-                            <code className="text-[11px]">{`with open("data.json") as f:\n    payload = json.load(f)`}</code>
-                          </pre>
-                          <div className="row !gap-1.5 text-[11px] muted">
-                            <Clock3 className="w-3.5 h-3.5" />
-                            Saved as Markdown
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {previewTab === "revision" && (
-                      <div className="card stack !p-5 min-h-[248px] justify-between">
-                        <div className="row">
-                          <small>Python Core · Example card</small>
-                          <span className="grow" />
-                          <small className="tabular">SM-2 interval preview</small>
-                        </div>
-                        <div className="stack !gap-2 my-3">
-                          <div className="text-base font-medium">
-                            When should you prefer a context manager over manual{" "}
-                            <code>try / finally</code>?
-                          </div>
-                          {cardFlipped && (
-                            <p className="text-sm pt-3 border-t border-[var(--line)]">
-                              Whenever a resource needs deterministic setup and
-                              teardown across multiple call sites — files,
-                              locks, network sessions, or database transactions.
-                            </p>
-                          )}
-                        </div>
-                        <div className="row wrap !gap-2">
-                          <Button
-                            type="button"
-                            variant={cardFlipped ? "secondary" : "default"}
-                            onClick={() => setCardFlipped((v) => !v)}
-                          >
-                            {cardFlipped ? "Hide answer" : "Show answer"}
-                          </Button>
-                          {cardFlipped && (
-                            <span className="text-xs muted">
-                              Rate Again, Hard, Good, or Easy in your queue.
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
+              <aside>
+                <h2><NotebookPen /> Lesson note</h2>
+                <time dateTime={"PT" + Number(lesson.timestamp.slice(0, 2)) + "M" + lesson.timestamp.slice(3) + "S"}>{lesson.timestamp}</time>
+                <p>{lesson.note}</p>
+                <Link to={demo}>Open in demo <ArrowRight /></Link>
+              </aside>
             </div>
           </div>
         </section>
 
-        <section id="how-it-works" className="py-12 border-t border-[var(--line)]">
-          <div className="lp-container stack !gap-6">
-            <div className="max-w-xl">
-              <h2 className="text-xl sm:text-2xl">
-                A calm workflow from scattered links to lasting mastery
-              </h2>
-              <p className="mt-2 text-sm sm:text-base">
-                Move through every skill with the same predictable rhythm —
-                without tab sprawl or distracting social feeds.
-              </p>
+        <section id="workflow">
+          <div className="story">
+            <div>
+              <h2>Keep the lessons you need.</h2>
+              <p>Combine videos from different playlists, skip repeats, and arrange the rest into modules. Try building your own module from five sample lessons.</p>
+              <Link to="/demo?organize=1">Organize a sample playlist <ArrowRight /></Link>
             </div>
-            <div className="lp-workflow">
-              {WORKFLOW_STEPS.map((step) => {
-                const Icon = step.icon;
-                return (
-                  <div className="lp-step" key={step.num}>
-                    <div className="row justify-between">
-                      <Icon className="w-5 h-5 text-[var(--accent)]" />
-                    </div>
-                    <h3 className="mt-1">{step.title}</h3>
-                    <p className="text-xs leading-relaxed">{step.desc}</p>
-                  </div>
-                );
-              })}
+            <div className="sample-list">
+              <h3>Python foundations</h3>
+              {lessons.map(item => <div key={item.id}><Check />{item.title}<small>{item.duration}</small></div>)}
             </div>
           </div>
-        </section>
-
-        <section id="features" className="py-12 border-t border-[var(--line)]">
-          <div className="lp-container stack !gap-6">
-            <div className="max-w-xl">
-              <h2 className="text-xl sm:text-2xl">
-                Everything a serious self-learner needs
-              </h2>
-              <p className="mt-2 text-sm sm:text-base">
-                Designed for multi-week courses, deep technical study, and
-                consistent daily sessions.
-              </p>
+          <div className="story">
+            <div>
+              <h2>Revisit the tricky parts.</h2>
+              <p>Turn a timestamped note into a flashcard. Try recalling the answer before checking your note.</p>
             </div>
-
-            <div className="lp-bento">
-              <div className="lp-feature lp-bento-wide">
-                <ListVideo className="w-5 h-5 text-[var(--accent)]" />
-                <h3>Turn playlists into structured courses</h3>
-                <p className="text-sm max-w-[60ch]">
-                  Import a single YouTube playlist, combine multiple playlists
-                  and standalone videos, or build from scratch. Search large
-                  previews, exclude duplicates, check embeddability, and divide
-                  lessons into named modules before saving.
-                </p>
-              </div>
-
-              <div className="lp-feature">
-                <Route className="w-5 h-5 text-[var(--accent)]" />
-                <h3>Organize personalized learning paths</h3>
-                <p className="text-sm">
-                  Sequence courses into roadmaps with explicit prerequisites,
-                  optional stages, milestones, and target deadlines.
-                </p>
-              </div>
-
-              <div className="lp-feature">
-                <PlayCircle className="w-5 h-5 text-[var(--accent)]" />
-                <h3>Study with an integrated player</h3>
-                <p className="text-sm">
-                  Keep official YouTube playback front and center with theater
-                  mode, distraction-free focus mode, and saved resume positions.
-                </p>
-              </div>
-
-              <div className="lp-feature lp-bento-wide">
-                <NotebookPen className="w-5 h-5 text-[var(--accent)]" />
-                <h3>Capture timestamped notes &amp; linked resources</h3>
-                <p className="text-sm max-w-[60ch]">
-                  Write Markdown notes with fenced code blocks, checklists, and
-                  clickable video timestamps. Turn any note into a flashcard and
-                  attach documentation, GitHub repos, articles, and PDF links
-                  directly to the lesson.
-                </p>
-              </div>
-
-              <div className="lp-feature">
-                <CalendarDays className="w-5 h-5 text-[var(--accent)]" />
-                <h3>Plan and track your learning</h3>
-                <p className="text-sm">
-                  Use deterministic scheduling to map remaining lessons into
-                  your weekly study capacity, track actual sessions, and export
-                  your schedule as <code>.ics</code>.
-                </p>
-              </div>
-
-              <div className="lp-feature lp-bento-wide">
-                <Layers className="w-5 h-5 text-[var(--accent)]" />
-                <h3>Reinforce knowledge through revision</h3>
-                <p className="text-sm max-w-[60ch]">
-                  Review Q&amp;A, concept, and code flashcards one card at a
-                  time using SM-2 spaced repetition. Every course, note, plan,
-                  and review log stays privately under your own account.
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="py-12 border-t border-[var(--line)]">
-          <div className="lp-container">
-            <div className="card p-7 sm:p-10 row wrap justify-between !gap-6">
-              <div className="max-w-lg stack !gap-2">
-                <h2 className="text-xl sm:text-2xl">
-                  Ready to build your first curriculum?
-                </h2>
-                <p className="text-sm sm:text-base">
-                  {signedIn ? "Return to your courses, study plan, and progress." : "Create your workspace to save courses, notes, progress, and study plans. Or try the demo first."}
-                </p>
-              </div>
-              <div className="row wrap !gap-3">
-                <Button variant="secondary" asChild>
-                  <Link to="/demo">Interactive demo</Link>
-                </Button>
-                <Button asChild>
-                  <Link to={startUrl}>
-                    {startLabel}
-                    <ArrowRight />
-                  </Link>
-                </Button>
-              </div>
+            <div className="recall">
+              <small>{lesson.title} · {lesson.timestamp}</small>
+              <h3>{questions[index]}</h3>
+              {revealed && <p>{lesson.note}</p>}
+              <button aria-expanded={revealed} onClick={() => reveal(!revealed)}>
+                {revealed ? "Hide answer" : "Show answer"}
+              </button>
             </div>
           </div>
         </section>
       </main>
-
-      <footer className="lp-footer">
-        <div className="lp-container row wrap justify-between !gap-4">
-          <Link to="/welcome" aria-label="Currio home"><Logo /></Link>
-          <div className="auth-legal !pt-0">
-            <button type="button" onClick={() => setLegal("privacy")}>
-              Privacy Policy
-            </button>
-            <button type="button" onClick={() => setLegal("terms")}>
-              Terms of Use
-            </button>
-            <button type="button" onClick={() => setLegal("contact")}>
-              Contact &amp; Feedback
-            </button>
-          </div>
-        </div>
+      <footer>
+        <Logo />
+        <button onClick={() => setLegal("privacy")}>Privacy Policy</button>
+        <button onClick={() => setLegal("terms")}>Terms of Use</button>
+        <button onClick={() => setLegal("contact")}>Contact &amp; Feedback</button>
       </footer>
-
       {legal && <LegalModal topic={legal} close={() => setLegal(null)} />}
     </div>
   );

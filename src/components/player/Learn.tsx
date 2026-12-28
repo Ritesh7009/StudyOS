@@ -538,7 +538,23 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
             (theater ? "theater" : "")
           }
         >
-          <div className="stack" key={l.id}>
+          <div className="stack lesson-reader" key={l.id}>
+            <header className="lesson-heading">
+              <small>Lesson {index + 1} of {lessons.length} · {current.title}</small>
+              <div className="row">
+                <h1 className="grow min-w-0">{l.title}</h1>
+                <Icon
+                  title={bookmark ? "Remove bookmark" : "Bookmark lesson"}
+                  onClick={() =>
+                    bookmark
+                      ? save("bookmarks/" + bookmark.id, undefined, "DELETE")
+                      : save("bookmarks", { lesson_id: l.id, title: l.title })
+                  }
+                >
+                  <Bookmark fill={bookmark ? "currentColor" : "none"} />
+                </Icon>
+              </div>
+            </header>
             {l.kind === "YouTube" ? (
               <YouTube
                 key={params.get("t")}
@@ -549,7 +565,6 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
               />
             ) : (
               <article className="card stack">
-                <small>{l.kind}</small>
                 {l.description ? (
                   <Render body={l.description} />
                 ) : (
@@ -571,19 +586,6 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
               </article>
             )}
 
-            <div className="row">
-              <h1 className="grow min-w-0">{l.title}</h1>
-              <Icon
-                title={bookmark ? "Remove bookmark" : "Bookmark lesson"}
-                onClick={() =>
-                  bookmark
-                    ? save("bookmarks/" + bookmark.id, undefined, "DELETE")
-                    : save("bookmarks", { lesson_id: l.id, title: l.title })
-                }
-              >
-                <Bookmark fill={bookmark ? "currentColor" : "none"} />
-              </Icon>
-            </div>
             {(l.creator || l.kind) && (
               <small>
                 {[
@@ -597,7 +599,7 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
                   .join(" · ")}
               </small>
             )}
-            <div className="row wrap">
+            <div className="row wrap lesson-actions">
               <Icon
                 title="Previous lesson (K)"
                 disabled={!index}
