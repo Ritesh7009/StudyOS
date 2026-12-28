@@ -2,6 +2,7 @@ export type IntervalMode = "Stopwatch" | "Focus" | "Break";
 export type StudyInterval = {
   id: string;
   lesson: string;
+  course?: string;
   date: string;
   mode: IntervalMode;
   limit: number;

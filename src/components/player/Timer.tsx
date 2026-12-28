@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
+import { useParams } from "react-router-dom";
 import { Timer as Clock } from "lucide-react";
 import { toast } from "sonner";
 import { save, useAuth } from "../../services/api";
 import { Button } from "../ui/button";
 import { time } from "../ui/common";
+import { ProgressRing } from "../ui/Motion";
+import { VoiceWave } from "../ui/effects";
 import { day } from "../../features/planner/Planner";
 import { confirmDialog } from "../../stores/confirm";
 import {
@@ -33,6 +36,7 @@ function read(key: string): StudyInterval | null {
   return null;
 }
 export default function Timer({ lesson }: { lesson: string }) {
+  const { id: courseId } = useParams();
   const key = useAuth((s) => "currio:timer:" + s.user?.id);
   const [session, set] = useState(() => read(key));
   const [mode, choose] = useState<IntervalMode>("Stopwatch");
@@ -53,6 +57,7 @@ export default function Timer({ lesson }: { lesson: string }) {
     } catch {
       toast.warning("Timer changes are only available on this page.");
     }
+    window.dispatchEvent(new Event("currio:timer-change"));
   }
   useEffect(() => {
     function sync(e: StorageEvent) {
@@ -74,6 +79,7 @@ export default function Timer({ lesson }: { lesson: string }) {
     update({
       id: crypto.randomUUID(),
       lesson,
+      course: courseId,
       date: day(new Date(n)),
       mode,
       limit: duration * 60000,
@@ -122,15 +128,18 @@ export default function Timer({ lesson }: { lesson: string }) {
       <Clock aria-hidden="true" />
       {!session ? (
         <>
-          <select
-            aria-label="Timer mode"
-            value={mode}
-            onChange={(e) => choose(e.target.value as IntervalMode)}
-          >
-            <option>Stopwatch</option>
-            <option>Focus</option>
-            <option>Break</option>
-          </select>
+          <div className="timer-mode-seg" role="group" aria-label="Timer mode">
+            {(["Stopwatch", "Focus", "Break"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={mode === m}
+                onClick={() => choose(m)}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
           {mode !== "Stopwatch" && (
             <label className="row">
               <input
@@ -159,6 +168,20 @@ export default function Timer({ lesson }: { lesson: string }) {
         </>
       ) : (
         <>
+          {session.mode !== "Stopwatch" && (
+            <ProgressRing
+              value={Math.min(ms, session.limit)}
+              max={session.limit}
+              size={30}
+              stroke={3}
+              label={`${session.mode} progress`}
+            >
+              <span className="sr-only">
+                {Math.min(100, Math.round((ms / session.limit) * 100))}%
+              </span>
+            </ProgressRing>
+          )}
+          <VoiceWave active={session.since !== null && !finished} />
           <strong className="tabular" role="timer">
             {session.mode} ·{" "}
             {time(

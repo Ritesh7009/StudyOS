@@ -1079,7 +1079,7 @@ export default function Import({ scratch = false }: { scratch?: boolean }) {
                   nav(startHref, { replace: true });
                 }}
               >
-                Start learning
+                Open first lesson
               </Button>
             )}
             <Button
@@ -1282,11 +1282,27 @@ export default function Import({ scratch = false }: { scratch?: boolean }) {
         )}
         {step === 1 && (
           <div className="stack">
-            <h2>
-              {tab === "playlist"
-                ? "Add a YouTube playlist"
-                : "Add playlists and videos"}
-            </h2>
+            <div className="stack !gap-1">
+              <div className="row wrap !gap-2">
+                <small className="uppercase tracking-wider font-medium">
+                  {tab === "playlist"
+                    ? `YouTube playlist selected — Step 2 of ${stages.length}`
+                    : `Multiple sources selected — Step 2 of ${stages.length}`}
+                </small>
+                <button
+                  type="button"
+                  className="link text-xs"
+                  onClick={() => setStep(0)}
+                >
+                  Change method
+                </button>
+              </div>
+              <h2>
+                {tab === "playlist"
+                  ? "Add a YouTube playlist"
+                  : "Add playlists and videos"}
+              </h2>
+            </div>
             {!youtube && !manualOpen && (
               <div role="alert" className="text-sm">
                 Automatic preview is unavailable. Choose multiple sources, then{" "}
@@ -1432,6 +1448,10 @@ export default function Import({ scratch = false }: { scratch?: boolean }) {
                 {/* URL input step */}
                 {tab === "playlist" ? (
                   <div className="stack">
+                    <p className="text-sm muted">
+                      Preview the playlist, then choose the lessons you want to
+                      keep.
+                    </p>
                     <label>
                       YouTube playlist URL
                       <input

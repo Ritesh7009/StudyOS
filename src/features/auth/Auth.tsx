@@ -11,8 +11,11 @@ import {
   Mail,
   LockKeyhole,
   UserRound,
+  BookOpen,
+  Layers,
+  CheckCircle2,
 } from "lucide-react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import {
   createUserWithEmailAndPassword,
   sendEmailVerification,
@@ -22,9 +25,11 @@ import {
   updateProfile,
 } from "firebase/auth";
 import { toast } from "sonner";
+import authLibraryArch from "../../assets/images/auth_library_arch_1798464867113.jpg";
 import { auth, googleProvider } from "../../lib/firebase";
 import { Logo, Theme } from "../../components/ui/common";
 import { Button } from "../../components/ui/button";
+import { ProgressRing, TiltStage } from "../../components/ui/Motion";
 import LegalModal, { type LegalTopic } from "../marketing/LegalModal";
 
 type AuthMode = "signin" | "signup" | "reset";
@@ -112,6 +117,26 @@ export default function Auth({
     clearErrors,
   } = useForm({ resolver: zodResolver(schema) });
 
+  const reduced = useReducedMotion();
+  const nextParam = (() => {
+    try {
+      const raw = new URLSearchParams(window.location.search).get("next") || "";
+      if (
+        raw.startsWith("/") &&
+        !raw.startsWith("//") &&
+        !raw.startsWith("/login") &&
+        !raw.startsWith("/signin") &&
+        !raw.startsWith("/signup") &&
+        !raw.startsWith("/register")
+      ) {
+        return raw;
+      }
+      return "";
+    } catch {
+      return "";
+    }
+  })();
+  const goingToImport = nextParam.startsWith("/courses/import");
   const isSignup = mode === "signup";
   const isReset = mode === "reset";
 
@@ -193,19 +218,52 @@ export default function Auth({
   return (
     <main className="auth">
       <section className="landscape">
-        <Link to="/" aria-label="Currio home" className="w-fit">
+        <img
+          src={authLibraryArch}
+          alt=""
+          referrerPolicy="no-referrer"
+          className="landscape-img"
+          aria-hidden="true"
+          onError={(e) => {
+            if (!e.currentTarget.src.endsWith("/alpine.webp"))
+              e.currentTarget.src = "/alpine.webp";
+          }}
+        />
+        <div className="landscape-scrim" aria-hidden="true" />
+        <Link to="/" aria-label="Currio home" className="w-fit relative z-10">
           <Logo />
         </Link>
-        <div className="landscape-copy">
+        <div className="landscape-copy relative z-10">
           <h1>
             Turn curiosity
             <br />
             into curriculum.
           </h1>
           <p>
-            Build your own courses, organize your knowledge and learn at your own
-            pace.
+            Build your own courses, capture timestamped notes, and retain what
+            you study with calm spaced repetition.
           </p>
+          <TiltStage maxRotate={5} perspective={1200} className="mt-6">
+            <div className="landscape-preview" aria-hidden="true">
+              <ProgressRing value={68} size={42} stroke={3.5}>
+                <span className="text-[10px] font-mono text-white">68%</span>
+              </ProgressRing>
+              <div className="min-w-0 grow">
+                <div className="row !gap-2">
+                  <BookOpen className="w-3.5 h-3.5 text-[#a5b4fc]" />
+                  <strong className="text-xs text-white truncate">
+                    Python Foundations
+                  </strong>
+                  <span className="grow" />
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[#a5b4fc]" />
+                </div>
+                <div className="row !gap-2 text-[11px] text-white/75 mt-1">
+                  <Layers className="w-3 h-3" />
+                  <span>Timestamped notes · 12 cards ready</span>
+                </div>
+              </div>
+            </div>
+          </TiltStage>
         </div>
       </section>
 
@@ -224,9 +282,9 @@ export default function Auth({
         <div className="entry-center">
           <motion.div
             key={mode}
-            initial={{ opacity: 0.9, y: 5 }}
+            initial={reduced ? false : { opacity: 0.9, y: 5 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: reduced ? 0 : 0.18, ease: [0.16, 1, 0.3, 1] }}
             className="formbox"
           >
             <h1>
@@ -243,6 +301,11 @@ export default function Auth({
                   ? "Start building your personal learning workspace."
                   : "Sign in to your Currio workspace."}
             </p>
+            {!isReset && goingToImport && (
+              <p className="text-xs muted" role="status">
+                After signing in, you’ll go straight to Import Studio.
+              </p>
+            )}
 
             {!isReset && (
               <>

@@ -14,7 +14,6 @@ import {
   Download,
   Trash2,
   FolderOpen,
-  BookOpen,
   LayoutGrid,
   List as ListIcon,
 } from "lucide-react";
@@ -23,6 +22,7 @@ import type { Summary, Course } from "../../types";
 import { Button } from "../../components/ui/button";
 import { Icon, mins } from "../../components/ui/common";
 import ActionMenu from "../../components/ui/ActionMenu";
+import { SpotlightCard } from "../../components/ui/effects";
 import { api, download, save, useAuth, useData } from "../../services/api";
 import { confirmDeleteCourse } from "../../services/actions";
 import { open } from "../../stores/dialog";
@@ -105,6 +105,17 @@ function courseMenuItems(c: Summary, nav: ReturnType<typeof useNavigate>) {
   ];
 }
 
+function courseMonogram(title: string): string {
+  const words = title
+    .replace(/[^\p{L}\p{N}\s]+/gu, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!words.length) return "C";
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[1][0]).toUpperCase();
+}
+
 export function CourseCover({
   course,
   className = "",
@@ -116,7 +127,18 @@ export function CourseCover({
   const [failed, setFailed] = useState("");
   const showThumbnail = !!(url && url !== failed && /^https:\/\/i\.ytimg\.com\//.test(url));
   return (
-    <div className={["cover", "currio-course-cover", course.cover, className].join(" ")} aria-hidden="true">
+    <div
+      className={[
+        "cover",
+        "currio-course-cover",
+        course.cover,
+        showThumbnail ? "has-thumb" : "",
+        className,
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      aria-hidden="true"
+    >
       {showThumbnail ? (
         <img
           src={url || undefined}
@@ -124,10 +146,20 @@ export function CourseCover({
           decoding="async"
           referrerPolicy="no-referrer"
           alt=""
+          onLoad={(e) => {
+            const img = e.currentTarget;
+            // YouTube returns a 120x90 grey placeholder when a thumbnail is missing
+            if (img.naturalWidth > 0 && img.naturalWidth <= 120) {
+              setFailed(url || "");
+            }
+          }}
           onError={() => setFailed(url || "")}
         />
       ) : (
-        <BookOpen className="cover-fallback-icon" />
+        <span className="cover-monogram">
+          <span>{courseMonogram(course.title)}</span>
+          {course.difficulty && <small>{course.difficulty}</small>}
+        </span>
       )}
     </div>
   );
@@ -167,7 +199,7 @@ export function Courses({
     return (
       <div className="course-grid">
         {items.map((c) => (
-          <article key={c.id} className="course-card">
+          <SpotlightCard key={c.id} as="article" className="course-card">
             <Link
               to={"/courses/" + c.id}
               aria-label={"View " + c.title}
@@ -209,7 +241,7 @@ export function Courses({
                 items={courseMenuItems(c, nav)}
               />
             </div>
-          </article>
+          </SpotlightCard>
         ))}
       </div>
     );
@@ -352,40 +384,59 @@ export default function List() {
     if (page > 0 && data?.length === 0) go(page - 1);
   }, [page, data]);
 
+  const [importing, setImporting] = useState(false);
+
   return (
     <>
       <div className="row wrap">
         <div className="grow">
           <h1>My Courses</h1>
         </div>
-        <label className="btn secondary row cursor-pointer">
-          <Upload />
-          Import JSON
-          <input
-            type="file"
-            className="sr-only"
-            accept=".json"
-            onChange={async (e) => {
-              const file = e.target.files?.[0];
-              if (!file) return;
-              if (file.size > 2000000)
-                return void toast.error("Maximum size is 2 MB");
-              try {
-                const c = await save<Course>(
-                  "courses/import",
-                  JSON.parse(await file.text()),
-                );
-                if (c) nav("/courses/" + c.id);
-              } catch {
-                toast.error("Invalid JSON");
-              }
-            }}
-          />
-        </label>
+        <input
+          id="currio-course-json-input"
+          type="file"
+          className="sr-only"
+          accept=".json"
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            if (file.size > 2000000)
+              return void toast.error("Maximum size is 2 MB");
+            setImporting(true);
+            try {
+              const c = await save<Course>(
+                "courses/import",
+                JSON.parse(await file.text()),
+              );
+              if (c) nav("/courses/" + c.id);
+            } catch {
+              toast.error("Invalid JSON");
+            } finally {
+              setImporting(false);
+            }
+          }}
+        />
         <Button variant="secondary" onClick={() => open("playlist")}>
           <ListVideo />
           Import playlist
         </Button>
+        <ActionMenu
+          label={importing ? "Importing course…" : "More import options"}
+          items={[
+            {
+              label: "Import playlist URL",
+              icon: <ListVideo />,
+              onSelect: () => open("playlist"),
+            },
+            {
+              label: "Import JSON backup",
+              icon: <Upload />,
+              onSelect: () =>
+                document.getElementById("currio-course-json-input")?.click(),
+            },
+          ]}
+        />
         <Button onClick={() => open("course")}>
           <Plus />
           New course

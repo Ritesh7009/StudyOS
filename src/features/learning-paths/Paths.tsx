@@ -19,6 +19,7 @@ import { Button } from "../../components/ui/button";
 import { Icon, Modal, values, mins } from "../../components/ui/common";
 import ActionMenu from "../../components/ui/ActionMenu";
 import { Meter } from "../courses/List";
+import { SpotlightCard } from "../../components/ui/effects";
 import type { Summary, Path, PathEntryMeta, MilestoneItem } from "../../types";
 
 function hasPrerequisiteCycle(entries: PathEntryMeta[] | undefined): boolean {
@@ -610,7 +611,7 @@ export default function Paths() {
           const sum = (k: "done" | "total" | "remaining") =>
             items.reduce((n, c) => n + c[k], 0);
           return (
-            <section className="card stack" key={p.id}>
+            <SpotlightCard className="card stack" key={p.id}>
               <div className="row wrap">
                 <div className="grow">
                   <h2>
@@ -860,7 +861,7 @@ export default function Paths() {
                   </div>
                 )}
               {p.milestones && <small>Notes · {p.milestones}</small>}
-            </section>
+            </SpotlightCard>
           );
         })
       )}

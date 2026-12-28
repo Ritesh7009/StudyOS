@@ -22,10 +22,13 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { sendEmailVerification } from "firebase/auth";
+import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { auth } from "../../lib/firebase";
 import { Icon, Logo, Theme } from "../ui/common";
 import { Button } from "../ui/button";
+import { EASE_CURRIO, SPRING_SNAPPY } from "../ui/Motion";
+import { DynamicIsland } from "../ui/effects";
 import { accept, save, useAuth, useData } from "../../services/api";
 import { formatShortcutHint } from "../../lib/validation";
 import type { Summary } from "../../types";
@@ -47,6 +50,7 @@ export const navGroups = [
       ["practice", "Practice", Code2],
       ["revision", "Revision", Layers],
       ["resources", "Resources", Library],
+      ["bookmarks", "Bookmarks", Bookmark],
     ],
   },
   {
@@ -58,7 +62,6 @@ export const navGroups = [
 export const nav = [
   ...navGroups.flatMap((g) => g.items.map(([p, t, I]) => [p, t, I] as const)),
   ["settings", "Settings", Settings] as const,
-  ["bookmarks", "Bookmarks", Bookmark] as const,
   ["help", "Help & Docs", CircleHelp] as const,
 ];
 
@@ -182,6 +185,7 @@ export default function Shell({
         "shell" + (mobileOpen ? " toggle" : "") + (compact ? " is-compact" : "")
       }
     >
+      <DynamicIsland uid={user.id} fallbackCourseId={lastCourse?.id} />
       {mobileOpen && (
         <button
           className="shade"
@@ -212,22 +216,34 @@ export default function Shell({
           <kbd>{shortcutHint}</kbd>
         </Button>
 
-        <nav>
+        <nav className="fx-edge-scroll">
           {navGroups.map((group) => (
             <div key={group.label}>
               <small>{group.label}</small>
-              {group.items.map(([path, label, I]) => (
-                <NavLink
-                  key={path}
-                  end={!path}
-                  to={"/" + path}
-                  title={compact ? label : undefined}
-                  aria-label={compact ? label : undefined}
-                >
-                  <I />
-                  <span className="nav-label">{label}</span>
-                </NavLink>
-              ))}
+              {group.items.map(([path, label, I]) => {
+                const isActive = path ? rootSeg === path : rootSeg === "";
+                return (
+                  <NavLink
+                    key={path}
+                    end={!path}
+                    to={"/" + path}
+                    title={compact ? label : undefined}
+                    aria-label={compact ? label : undefined}
+                    className={isActive ? "nav-item active" : "nav-item"}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="sidebar-active-bg"
+                        className="sidebar-active-pill"
+                        transition={SPRING_SNAPPY}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <I />
+                    <span className="nav-label">{label}</span>
+                  </NavLink>
+                );
+              })}
             </div>
           ))}
         </nav>
@@ -246,35 +262,43 @@ export default function Shell({
             <Theme />
           </div>
 
-          {profile && (
-            <div className="stack card !p-2.5 !gap-1.5 text-xs">
-              <small className="truncate font-medium px-1">{user.email}</small>
-              <NavLink
-                to="/bookmarks"
-                className="row py-1 px-1.5 rounded interactive"
+          <AnimatePresence>
+            {profile && (
+              <motion.div
+                initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                transition={{ duration: 0.14, ease: EASE_CURRIO }}
+                className="profile-popover stack card !p-2.5 !gap-1.5 text-xs"
               >
-                <Bookmark className="w-3.5 h-3.5" /> Bookmarks
-              </NavLink>
-              <NavLink
-                to="/help"
-                className="row py-1 px-1.5 rounded interactive"
-              >
-                <CircleHelp className="w-3.5 h-3.5" /> Help &amp; docs
-              </NavLink>
-              <button
-                type="button"
-                className="row py-1 px-1.5 rounded interactive text-left text-[var(--danger)]"
-                onClick={async () => {
-                  if (await save("auth/logout", {}, "POST", false)) {
-                    accept();
-                    location.replace("/");
-                  }
-                }}
-              >
-                <LogOut className="w-3.5 h-3.5" /> Sign out
-              </button>
-            </div>
-          )}
+                <small className="truncate font-medium px-1">{user.email}</small>
+                <NavLink
+                  to="/bookmarks"
+                  className="row py-1 px-1.5 rounded interactive"
+                >
+                  <Bookmark className="w-3.5 h-3.5" /> Bookmarks
+                </NavLink>
+                <NavLink
+                  to="/help"
+                  className="row py-1 px-1.5 rounded interactive"
+                >
+                  <CircleHelp className="w-3.5 h-3.5" /> Help &amp; docs
+                </NavLink>
+                <button
+                  type="button"
+                  className="row py-1 px-1.5 rounded interactive text-left text-[var(--danger)]"
+                  onClick={async () => {
+                    if (await save("auth/logout", {}, "POST", false)) {
+                      accept();
+                      location.replace("/");
+                    }
+                  }}
+                >
+                  <LogOut className="w-3.5 h-3.5" /> Sign out
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           <div className="row !gap-1">
             <button

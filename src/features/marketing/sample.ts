@@ -7,6 +7,7 @@ export type DemoLesson = {
   note: string;
   timestamp: string;
   code: string;
+  file?: string;
 };
 
 type DemoModule = {
@@ -25,6 +26,8 @@ export const DEMO_MODULES: DemoModule[] = [
         duration: "18:40",
         timestamp: "04:12",
         note: "No. Type hints help editors and type checkers catch mistakes. Python does not enforce them at runtime.",
+        practice: "Add type hints to a function that formats a learner's full name.",
+        file: "greetings.py",
         code: `def greet(name: str) -> str:\n    return f"Hello, {name}"\n\nprint(greet("Maya"))`,
       },
       {
@@ -34,6 +37,8 @@ export const DEMO_MODULES: DemoModule[] = [
         duration: "24:12",
         timestamp: "11:05",
         note: "Prefer generator expressions over list comprehensions when streaming large datasets to keep memory constant.",
+        practice: "Yield even numbers from 0 to 100 and print the first three values.",
+        file: "squares.py",
         code: `def squares():\n    for n in range(1000):\n        yield n * n\n\nvalues = squares()\nprint(next(values))`,
       },
       {
@@ -43,6 +48,8 @@ export const DEMO_MODULES: DemoModule[] = [
         duration: "19:55",
         timestamp: "08:14",
         note: "The file closes when the with block ends, even if reading the file raises an exception.",
+        practice: "Open a JSON file with a context manager and read a fallback key safely.",
+        file: "config.py",
         code: `import json\n\nwith open("config.json") as file:\n    config = json.load(file)\n\nprint(config["name"])`,
       },
     ],
@@ -57,6 +64,8 @@ export const DEMO_MODULES: DemoModule[] = [
         duration: "27:30",
         timestamp: "09:42",
         note: "Validate incoming payloads at the boundary before running business logic or writing to the database.",
+        practice: "Add a constraint rejecting negative lesson durations in your schema.",
+        file: "schemas.py",
         code: `class LessonInput(BaseModel):\n    title: str\n    duration: int = 0`,
       },
       {
@@ -66,6 +75,8 @@ export const DEMO_MODULES: DemoModule[] = [
         duration: "22:18",
         timestamp: "13:20",
         note: "Cover both nominal responses and boundary failures: missing records, invalid inputs, and unauthorized access.",
+        practice: "Write one assertion verifying a bad lesson payload returns status 400.",
+        file: "test_api.py",
         code: `def test_missing_course_returns_404(client):\n    res = client.get("/courses/does-not-exist")\n    assert res.status_code == 404`,
       },
     ],

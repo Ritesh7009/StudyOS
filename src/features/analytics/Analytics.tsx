@@ -14,6 +14,7 @@ import { useData, save, remove } from "../../services/api";
 import { mins, values, Icon } from "../../components/ui/common";
 import { AnalyticsSkeleton } from "../../components/ui/Skeletons";
 import { Button } from "../../components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "../../components/ui/primitives";
 import ConsistencyHeatmap from "../../components/ui/ConsistencyHeatmap";
 import { day, dates } from "../planner/Planner";
 import type { AnalyticsData, Summary, Item } from "../../types";
@@ -33,73 +34,119 @@ export function Activity({ compact = false }: { compact?: boolean }) {
   }));
 
   const hasChartData = chart.some((x) => x.actual > 0 || x.planned > 0);
+  const totalActualMin = chart.reduce((sum, x) => sum + x.actual, 0);
+  const totalPlannedMin = chart.reduce((sum, x) => sum + x.planned, 0);
+  const activeDaysInRange = chart.filter((x) => x.actual > 0).length;
 
   return (
     <section className="stack">
       <div className="row wrap">
-        <h2 className="grow">Learning activity</h2>
-        <button className="link text-sm" onClick={() => setN(n === 7 ? 30 : 7)}>
-          Last {n} days ▾
-        </button>
+        <div className="grow stack !gap-0.5">
+          <small className="uppercase tracking-wider">
+            How much did I study?
+          </small>
+          <h2>Learning activity</h2>
+        </div>
+        <Tabs value={String(n)} onValueChange={(v) => setN(Number(v))}>
+          <TabsList variant="segmented" aria-label="Activity range">
+            <TabsTrigger value="7">7 days</TabsTrigger>
+            <TabsTrigger value="30">30 days</TabsTrigger>
+          </TabsList>
+        </Tabs>
       </div>
       <p className="text-sm tabular">
         {data.sessions} sessions · {data.lessons} completed lessons ·{" "}
         {data.practice}/{data.practice_total} practice done
       </p>
+      <p className="text-xs muted tabular" aria-live="polite">
+        Past {n} days: {totalActualMin} min studied across {activeDaysInRange}{" "}
+        {activeDaysInRange === 1 ? "day" : "days"} vs. {totalPlannedMin} min
+        planned.
+      </p>
 
       {hasChartData ? (
-        <div className="h-52">
+        <div className="h-56">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chart}>
+            <BarChart data={chart} barGap={4}>
+              <defs>
+                <linearGradient id="currioActualGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.98} />
+                  <stop offset="100%" stopColor="var(--accent)" stopOpacity={0.55} />
+                </linearGradient>
+                <linearGradient id="currioPlannedGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--edge)" stopOpacity={0.7} />
+                  <stop offset="100%" stopColor="var(--line)" stopOpacity={0.35} />
+                </linearGradient>
+              </defs>
               <XAxis
                 dataKey="date"
                 fontSize={11}
-                stroke="var(--line)"
+                tickLine={false}
+                axisLine={{ stroke: "var(--line)" }}
                 tick={{ fill: "var(--muted)", fontFamily: "var(--font-mono)" }}
               />
               <YAxis
                 width={38}
                 fontSize={11}
                 unit="m"
-                stroke="var(--line)"
+                tickLine={false}
+                axisLine={false}
                 tick={{ fill: "var(--muted)", fontFamily: "var(--font-mono)" }}
               />
               <Tooltip
                 cursor={{
-                  fill: "color-mix(in srgb, var(--text) 4%, transparent)",
+                  fill: "color-mix(in srgb, var(--accent) 7%, transparent)",
+                  radius: 4,
                 }}
                 contentStyle={{
                   background: "var(--surface)",
                   border: "1px solid var(--edge)",
-                  borderRadius: "var(--radius-sm)",
+                  borderRadius: "var(--radius-md)",
+                  boxShadow: "var(--shadow-md)",
                   fontSize: "12px",
                   fontFamily: "var(--font-mono)",
                   color: "var(--text)",
                 }}
+                labelStyle={{ color: "var(--muted)", marginBottom: 4 }}
               />
-              <Legend wrapperStyle={{ fontSize: "12px" }} />
+              <Legend wrapperStyle={{ fontSize: "12px", paddingTop: 6 }} />
               <Bar
                 name="Actual (min)"
                 dataKey="actual"
-                fill="var(--accent)"
-                radius={[3, 3, 0, 0]}
+                fill="url(#currioActualGrad)"
+                radius={[4, 4, 0, 0]}
+                maxBarSize={30}
               />
               <Bar
                 name="Planned (min)"
                 dataKey="planned"
-                fill="var(--line)"
-                radius={[3, 3, 0, 0]}
+                fill="url(#currioPlannedGrad)"
+                radius={[4, 4, 0, 0]}
+                maxBarSize={30}
               />
             </BarChart>
           </ResponsiveContainer>
         </div>
       ) : (
-        <p className="text-sm">
-          No recorded or planned study minutes in this range.{" "}
-          <Link to="/analytics#log-session" className="link">
-            Log study time
-          </Link>
-        </p>
+        <div className="ghost-chart" role="status">
+          <div className="ghost-chart-bars" aria-hidden="true">
+            {[28, 52, 36, 74, 48, 62, 42].map((pct, i) => (
+              <span key={i} style={{ height: pct + "%" }} />
+            ))}
+          </div>
+          <div className="ghost-chart-overlay">
+            <strong className="text-sm text-[var(--text)]">
+              No study minutes logged yet
+            </strong>
+            <p className="text-xs max-w-[38ch]">
+              Record a quick session or use the lesson timer to see actual vs.
+              planned study time here.
+            </p>
+            <Link to="/analytics#log-session" className="link text-xs font-medium mt-1">
+              Log your first session
+            </Link>
+          </div>
+        </div>
       )}
 
       {!compact && (
@@ -185,6 +232,7 @@ export function Activity({ compact = false }: { compact?: boolean }) {
 
 export default function Analytics() {
   const [shown, setShown] = useState(6);
+  const [logMinutes, setLogMinutes] = useState("");
   const { data, error } = useData<AnalyticsData>("analytics");
   const courses = useData<Summary[]>("courses");
   const sessions =
@@ -247,6 +295,7 @@ export default function Analytics() {
                 })
               ) {
                 f.reset();
+                setLogMinutes("");
               }
             }}
           >
@@ -261,15 +310,43 @@ export default function Analytics() {
                 max={day()}
               />
             </label>
-            <label>
-              Minutes studied
-              <input name="minutes" required type="number" min="1" max="1440" />
-            </label>
+            <div className="stack !gap-2">
+              <label>
+                Minutes studied
+                <input
+                  name="minutes"
+                  required
+                  type="number"
+                  min="1"
+                  max="1440"
+                  placeholder="30"
+                  value={logMinutes}
+                  onChange={(e) => setLogMinutes(e.target.value)}
+                />
+              </label>
+              <div className="quick-dur-chips" role="group" aria-label="Quick duration presets">
+                {[15, 30, 45, 60].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    aria-pressed={logMinutes === String(m)}
+                    onClick={() => setLogMinutes(String(m))}
+                  >
+                    +{m}m
+                  </button>
+                ))}
+              </div>
+            </div>
             <Button>Record session</Button>
           </form>
 
           <section className="card stack">
-            <h3>Revision &amp; mastery</h3>
+            <div className="stack !gap-0.5">
+              <small className="uppercase tracking-wider">
+                What needs review?
+              </small>
+              <h3>Revision &amp; mastery</h3>
+            </div>
             <div className="line row">
               <span className="grow text-sm">Due flashcards</span>
               <strong className="tabular">{data.due_cards}</strong>
@@ -359,7 +436,12 @@ export default function Analytics() {
 
       {data.difficult_lessons.length > 0 && (
         <section className="card stack">
-          <h2>Lessons needing attention</h2>
+          <div className="stack !gap-0.5">
+            <small className="uppercase tracking-wider">
+              What needs review?
+            </small>
+            <h2>Lessons needing attention</h2>
+          </div>
           <div>
             {data.difficult_lessons.map((dl) => (
               <Link
@@ -404,7 +486,12 @@ export default function Analytics() {
 
       <section className="stack">
         <div className="row wrap">
-          <h2 className="grow">Course completion</h2>
+          <div className="grow stack !gap-0.5">
+            <small className="uppercase tracking-wider">
+              Which courses did I work on?
+            </small>
+            <h2>Course completion</h2>
+          </div>
           <Link to="/courses" className="link text-sm">
             Manage courses
           </Link>
@@ -416,7 +503,7 @@ export default function Analytics() {
               track completion progress here.
             </p>
             <div className="row">
-              <Link to="/import" className="link text-sm">
+              <Link to="/courses/import" className="link text-sm">
                 Open Import Studio
               </Link>
             </div>

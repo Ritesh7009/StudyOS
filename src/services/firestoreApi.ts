@@ -2333,11 +2333,10 @@ async function request<T>(
   if (seg[0] === "attempts") {
     if (seg.length === 1 && method === "GET") {
       const items = await view(userId, "practice");
-      const all: Record<string, unknown>[] = [];
-      for (const p of items) {
-        const atts = await attemptView(userId, String(p.id));
-        for (const attempt of atts) all.push(attempt);
-      }
+      const batches = await Promise.all(
+        items.map((p) => attemptView(userId, String(p.id)).catch(() => [])),
+      );
+      const all: Record<string, unknown>[] = batches.flat();
       all.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
       return all as T;
     }

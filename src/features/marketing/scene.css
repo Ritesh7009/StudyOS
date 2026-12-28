@@ -1,45 +1,160 @@
 .scene {
   position: relative;
-  background: #171721;
+  background: #0e0f14;
   overflow: hidden;
-  aspect-ratio: 16/9;
+  aspect-ratio: 16 / 9;
   width: 100%;
   margin: 0;
 }
-.scene img { width: 100%; height: 100%; object-fit: cover; }
-.scene-trim img { transform: scale(1.17); transform-origin: 75% 65%; }
-.scene-color img { filter: saturate(1.45) contrast(1.08); }
-.scene-light img { filter: brightness(.83); }
-.scene-depth img { transform: scale(1.18); transform-origin: bottom left; }
-.scene-crop img { transform: scale(1.08); }
-.scene-tones img { filter: contrast(1.13) saturate(1.2); }
-.cut-tracks {
+.scene img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.scene-trim img {
+  transform: scale(1.12);
+  transform-origin: 72% 62%;
+}
+.scene-color img {
+  filter: saturate(1.28) contrast(1.06);
+}
+.scene-light img {
+  filter: brightness(0.86) contrast(1.05);
+}
+.scene-depth img {
+  transform: scale(1.14);
+  transform-origin: bottom left;
+}
+.scene-crop img {
+  transform: scale(1.06);
+}
+.scene-tones img {
+  filter: contrast(1.1) saturate(1.14);
+}
+
+/* Minimalist NLE timeline overlay */
+.nle-timeline {
   position: absolute;
   inset: auto 0 0;
-  padding: 14px 12px 10px;
-  background: linear-gradient(transparent, #10111be8 23%);
+  padding: 18px 14px 12px;
+  background: linear-gradient(180deg, transparent 0%, rgba(10, 12, 18, 0.88) 38%, rgba(10, 12, 18, 0.96) 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-family: var(--font-mono);
 }
-.frames {
-  height: 27px;
-  border-radius: 3px;
-  background: url(/coast.webp) left center / auto 100% repeat-x;
-  border: 1px solid #f1d7a5;
+.nle-ruler {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 9.5px;
+  color: rgba(243, 244, 248, 0.58);
+  letter-spacing: 0.02em;
+  padding-bottom: 2px;
 }
-.wave {
-  margin-top: 4px;
-  height: 14px;
-  background: repeating-linear-gradient(90deg,#93ecda 0 1px,transparent 1px 3px) #236e68;
-  clip-path: polygon(0 30%,8% 5%,12% 35%,26% 10%,34% 38%,45% 3%,57% 32%,69% 12%,80% 37%,88% 5%,100% 25%,100% 75%,88% 95%,80% 63%,69% 88%,57% 68%,45% 97%,34% 62%,26% 90%,12% 65%,8% 95%,0 70%);
+.nle-timecode {
+  color: #a5b4fc;
+  font-weight: 500;
 }
-.cut-tracks i { position: absolute; inset: 7px auto 5px 54%; width: 2px; background: white; }
-.scene-trim i { left: 25%; }
-.scene-color i { left: 37%; }
+.nle-track {
+  display: grid;
+  grid-template-columns: 1.45fr 1fr 0.72fr;
+  gap: 3px;
+  height: 20px;
+}
+.nle-audio-row {
+  grid-template-columns: 2.1fr 1.07fr;
+  height: 11px;
+}
+.nle-clip {
+  border-radius: 4px;
+  padding: 0 7px;
+  display: flex;
+  align-items: center;
+  font-size: 9.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: rgba(248, 250, 252, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.nle-v1 {
+  background: linear-gradient(90deg, rgba(79, 70, 229, 0.85), rgba(129, 140, 248, 0.65));
+}
+.nle-v2 {
+  background: linear-gradient(90deg, rgba(67, 56, 202, 0.64), rgba(165, 180, 252, 0.42));
+}
+.nle-v3 {
+  background: linear-gradient(90deg, rgba(217, 119, 6, 0.65), rgba(251, 191, 36, 0.42));
+}
+.nle-a1 {
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(165, 180, 252, 0.72) 0 1px,
+      transparent 1px 4px
+    ),
+    rgba(129, 140, 248, 0.22);
+  border-color: rgba(165, 180, 252, 0.36);
+}
+.nle-a2 {
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(199, 210, 254, 0.68) 0 1px,
+      transparent 1px 4px
+    ),
+    rgba(99, 102, 241, 0.2);
+  border-color: rgba(199, 210, 254, 0.34);
+}
+.nle-playhead {
+  position: absolute;
+  top: 22px;
+  bottom: 8px;
+  left: 52%;
+  width: 1.5px;
+  background: #f8fafc;
+  box-shadow: 0 0 10px rgba(165, 180, 252, 0.8);
+}
+.nle-playhead::before {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: -3.25px;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: #a5b4fc;
+}
+.scene-trim .nle-playhead {
+  left: 28%;
+}
+.scene-color .nle-playhead {
+  left: 66%;
+}
+
+/* Photography rule-of-thirds overlay */
 .thirds {
   position: absolute;
   inset: 0;
-  background: linear-gradient(to right,transparent calc(100% - 1px),#fff9 0),
-              linear-gradient(to bottom,transparent calc(100% - 1px),#fff9 0);
+  background:
+    linear-gradient(to right, transparent calc(100% - 1px), rgba(255, 255, 255, 0.42) 0),
+    linear-gradient(to bottom, transparent calc(100% - 1px), rgba(255, 255, 255, 0.42) 0);
   background-size: 33.333% 33.333%;
+  pointer-events: none;
+}
+.thirds-badge {
+  position: absolute;
+  bottom: 10px;
+  right: 12px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: rgba(14, 15, 20, 0.72);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font: 500 10.5px var(--font-mono);
+  color: #f3f4f8;
 }
 .sample-snippet {
   color: var(--text);

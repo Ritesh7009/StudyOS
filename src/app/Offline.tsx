@@ -4,6 +4,7 @@ import { api, download, qc, useAuth } from "../services/api";
 import type { Note } from "../types";
 import { Logo } from "../components/ui/common";
 import { Button } from "../components/ui/button";
+import { StripeGuides } from "../components/ui/effects";
 type Cached = { note: Note; uid: string; draft?: string };
 function cached(): Cached[] {
   const out: Cached[] = [];
@@ -21,30 +22,37 @@ function cached(): Cached[] {
 export function Offline() {
   const [items, set] = useState(cached);
   return (
-    <main className="page">
-      <Logo />
-      <h1>Offline notes</h1>
-      <p>
-        Only notes saved on this device are available. Edits sync after you
-        reconnect and sign in.
-      </p>
-      {items.map((c) => (
-        <label key={c.note.id}>
-          {c.note.title}
-          <textarea
-            rows={8}
-            value={c.draft ?? c.note.body}
-            onChange={(e) => {
-              localStorage.setItem(
-                "note:" + c.note.id,
-                JSON.stringify({ ...c, draft: e.target.value }),
-              );
-              set(cached());
-            }}
-          />
-        </label>
-      ))}
-      <Button onClick={() => location.reload()}>Try reconnecting</Button>
+    <main className="offline-shell">
+      <StripeGuides />
+      <div className="offline-card">
+        <Logo />
+        <div className="stack !gap-2">
+          <h1>Offline notes</h1>
+          <p className="text-sm muted">
+            Only notes saved on this device are available. Edits sync automatically
+            after you reconnect and sign in.
+          </p>
+        </div>
+        {items.map((c) => (
+          <label key={c.note.id} className="stack !gap-1.5">
+            <span className="text-sm font-medium">{c.note.title}</span>
+            <textarea
+              rows={8}
+              value={c.draft ?? c.note.body}
+              onChange={(e) => {
+                localStorage.setItem(
+                  "note:" + c.note.id,
+                  JSON.stringify({ ...c, draft: e.target.value }),
+                );
+                set(cached());
+              }}
+            />
+          </label>
+        ))}
+        <Button onClick={() => location.reload()} className="w-fit">
+          Try reconnecting
+        </Button>
+      </div>
     </main>
   );
 }

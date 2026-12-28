@@ -30,6 +30,7 @@ import { Button } from "../../components/ui/button";
 import { Icon, Modal, values } from "../../components/ui/common";
 import { ListPageSkeleton } from "../../components/ui/Skeletons";
 import ActionMenu from "../../components/ui/ActionMenu";
+import { CopyConfirmButton } from "../../components/ui/effects";
 import {
   safeHref,
   type Full,
@@ -103,23 +104,29 @@ function safeHost(raw: string): string {
 }
 
 function kindIcon(kind: string) {
+  let glyph = <Link2 aria-hidden="true" />;
   switch (kind) {
     case "YouTube video":
-      return <Video className="w-4 h-4 shrink-0 muted-icon" aria-hidden="true" />;
+      glyph = <Video aria-hidden="true" />;
+      break;
     case "YouTube playlist":
-      return <ListVideo className="w-4 h-4 shrink-0 muted-icon" aria-hidden="true" />;
+      glyph = <ListVideo aria-hidden="true" />;
+      break;
     case "Documentation":
-      return <BookOpen className="w-4 h-4 shrink-0 muted-icon" aria-hidden="true" />;
+      glyph = <BookOpen aria-hidden="true" />;
+      break;
     case "GitHub":
-      return <Code2 className="w-4 h-4 shrink-0 muted-icon" aria-hidden="true" />;
+      glyph = <Code2 aria-hidden="true" />;
+      break;
     case "PDF":
     case "Article":
-      return <FileText className="w-4 h-4 shrink-0 muted-icon" aria-hidden="true" />;
+      glyph = <FileText aria-hidden="true" />;
+      break;
     case "External course":
-      return <Globe className="w-4 h-4 shrink-0 muted-icon" aria-hidden="true" />;
-    default:
-      return <Link2 className="w-4 h-4 shrink-0 muted-icon" aria-hidden="true" />;
+      glyph = <Globe aria-hidden="true" />;
+      break;
   }
+  return <span className="resource-icon-tile">{glyph}</span>;
 }
 
 function ResourceModal({
@@ -446,18 +453,22 @@ export default function Resources({ lesson }: { lesson?: string }) {
                 e.target.value = "";
               }}
             />
-            <Button variant="secondary" onClick={() => fileRef.current?.click()}>
-              <Upload />
-              Import JSON
-            </Button>
-            <Button
-              variant="secondary"
-              disabled={!data?.length}
-              onClick={() => download("currio-resources.json", data || [])}
-            >
-              <Download />
-              Export JSON
-            </Button>
+            <ActionMenu
+              label="Import or export resources"
+              items={[
+                {
+                  label: "Import JSON",
+                  icon: <Upload />,
+                  onSelect: () => fileRef.current?.click(),
+                },
+                {
+                  label: "Export JSON",
+                  icon: <Download />,
+                  disabled: !data?.length,
+                  onSelect: () => download("currio-resources.json", data || []),
+                },
+              ]}
+            />
           </>
         )}
         {!lesson && (
@@ -623,7 +634,18 @@ export default function Resources({ lesson }: { lesson?: string }) {
                 {isGrid && r.description && (
                   <p className="text-sm line-clamp-2 grow">{r.description}</p>
                 )}
-                <div className={"row !gap-0" + (isGrid ? " justify-end pt-1 border-t border-[var(--line)]" : "")}>
+                <div className={"row !gap-1" + (isGrid ? " justify-end pt-1 border-t border-[var(--line)]" : "")}>
+                  {href && (
+                    <CopyConfirmButton
+                      label="Copy"
+                      copiedLabel="Copied"
+                      onCopy={() => {
+                        void navigator.clipboard.writeText(href).catch(() => {
+                          toast.error("Could not copy link");
+                        });
+                      }}
+                    />
+                  )}
                   <Icon
                     title={r.favorite ? "Remove favorite" : "Favorite resource"}
                     onClick={() =>
@@ -748,28 +770,51 @@ export function Bookmarks() {
     useData<(Item & { course_id: string; lesson_id: string })[]>("bookmarks");
   return (
     <>
-      <h1>Bookmarks</h1>
+      <div>
+        <h1>Bookmarks</h1>
+        <p className="text-sm">
+          Quickly jump back to lessons you saved while studying.
+        </p>
+      </div>
       {!data ? (
         <ListPageSkeleton section kind="bookmarks" error={error} />
       ) : !data.length ? (
-        <p>Bookmark a lesson from the learning workspace to revisit it here.</p>
-      ) : (
-        data.map((b) => (
-          <div key={b.id} className="line row">
-            <Link
-              className="grow"
-              to={"/courses/" + b.course_id + "/learn/" + b.lesson_id}
-            >
-              {b.title}
-            </Link>
-            <Icon
-              title="Remove bookmark"
-              onClick={() => remove("bookmarks/" + b.id, b.title)}
-            >
-              <Trash2 />
-            </Icon>
+        <div className="card stack">
+          <h2>No bookmarks yet</h2>
+          <p className="text-sm">
+            Bookmark a lesson from the learning workspace to revisit it here.
+          </p>
+          <div className="row">
+            <Button asChild variant="secondary">
+              <Link to="/courses">Browse courses</Link>
+            </Button>
           </div>
-        ))
+        </div>
+      ) : (
+        <div className="lines">
+          {data.map((b) => (
+            <div key={b.id} className="line row wrap">
+              <BookOpen className="w-4 h-4 muted shrink-0" aria-hidden="true" />
+              <Link
+                className="grow font-medium text-sm truncate"
+                to={"/courses/" + b.course_id + "/learn/" + b.lesson_id}
+              >
+                {b.title}
+              </Link>
+              <Button variant="ghost" asChild className="!min-h-[30px] !py-1 !text-xs">
+                <Link to={"/courses/" + b.course_id + "/learn/" + b.lesson_id}>
+                  Open lesson
+                </Link>
+              </Button>
+              <Icon
+                title="Remove bookmark"
+                onClick={() => remove("bookmarks/" + b.id, b.title)}
+              >
+                <Trash2 />
+              </Icon>
+            </div>
+          ))}
+        </div>
       )}
     </>
   );

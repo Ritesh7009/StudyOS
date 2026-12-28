@@ -21,10 +21,16 @@ import {
 import { Button } from "../components/ui/button";
 import {
   values,
-  Theme,
   applyThemeMode,
   type ThemeMode,
 } from "../components/ui/common";
+import {
+  Switch,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "../components/ui/primitives";
 import { confirmDialog } from "../stores/confirm";
 import type { Prefs } from "../features/planner/Planner";
 
@@ -141,288 +147,343 @@ export default function Settings() {
     setPassword("");
   }
 
+  const [autoComplete, setAutoComplete] = useState(true);
+  const [autoNext, setAutoNext] = useState(true);
+  useEffect(() => {
+    if (data) {
+      setAutoComplete(Boolean(data.auto_complete));
+      setAutoNext(Boolean(data.auto_next));
+    }
+  }, [data]);
+
   return (
     <>
-      <div>
+      <div className="stack !gap-1.5">
         <h1>Settings</h1>
-        <p>Manage your account, study preferences, active session, and data exports.</p>
+        <p className="muted">
+          Manage your profile, appearance, study schedule, shortcuts, and data exports.
+        </p>
       </div>
-      <div className="pair">
-        <form
-          className="stack card"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const d = values(e.currentTarget);
-            if (auth.currentUser && d.name) {
-              try {
-                await updateProfile(auth.currentUser, { displayName: d.name.trim() });
-              } catch (err) {
-                toast.error((err as Error).message);
-                return;
-              }
-            }
-            const out = await save<Session>("users/me", { name: d.name }, "PATCH");
-            if (out) {
-              accept({
-                user: {
-                  ...out.user,
-                  youtube: user.youtube,
-                  emailVerified: auth.currentUser?.emailVerified ?? user.emailVerified,
-                },
-              });
-              toast.success("Profile updated");
-            }
-          }}
-        >
-          <h2>Profile</h2>
-          <div className="stack !gap-1">
-            <p className="text-sm">{user.email}</p>
-            {providerSummary && (
-              <small>Signed in with {providerSummary}</small>
-            )}
-          </div>
-          <label>
-            Name
-            <input name="name" defaultValue={user.name} required />
-          </label>
-          <div className="row wrap">
-            <Button>Update profile</Button>
-            {hasPassword && (
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={busy}
-                onClick={handlePasswordReset}
-              >
-                <KeyRound />
-                Send password reset
-              </Button>
-            )}
-          </div>
-          {hasGoogle && !hasPassword && (
-            <small>
-              Password management is handled by your Google account.
-            </small>
+
+      <Tabs defaultValue="appearance" className="stack !gap-5">
+        <TabsList variant="segmented" aria-label="Settings sections" className="w-fit flex-wrap">
+          <TabsTrigger value="appearance">Appearance &amp; Study</TabsTrigger>
+          <TabsTrigger value="account">Profile &amp; Session</TabsTrigger>
+          <TabsTrigger value="shortcuts">Shortcuts</TabsTrigger>
+          <TabsTrigger value="data">Data &amp; Privacy</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="appearance" className="stack">
+          {data ? (
+            <form
+              className="stack card max-w-2xl"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const f = new FormData(e.currentTarget);
+                if (
+                  await save(
+                    "preferences",
+                    {
+                      theme: localStorage.theme || "dark",
+                      daily: Number(f.get("daily")),
+                      days: f.getAll("days").map(Number),
+                      auto_complete: autoComplete,
+                      auto_next: autoNext,
+                    },
+                    "PATCH",
+                  )
+                )
+                  toast.success("Preferences saved");
+              }}
+            >
+              <h2>Appearance</h2>
+              <div className="settings-theme-cards" role="group" aria-label="Theme mode">
+                {([
+                  ["dark", "Obsidian Dark", "Deep charcoal with indigo glow"],
+                  ["light", "Studio Light", "Clean architectural neutral"],
+                  ["system", "System", "Follow device appearance"],
+                ] as const).map(([val, title, desc]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    className="settings-theme-opt"
+                    aria-pressed={themeMode === val}
+                    onClick={() => {
+                      setThemeMode(val);
+                      applyThemeMode(val);
+                    }}
+                  >
+                    <span>{title}</span>
+                    <small>{desc}</small>
+                  </button>
+                ))}
+              </div>
+
+              <div className="stack !gap-3 pt-2 border-t border-[var(--line)]">
+                <h2>Study schedule</h2>
+                <label className="max-w-xs">
+                  Daily study minutes
+                  <input
+                    name="daily"
+                    type="number"
+                    min="1"
+                    max="1440"
+                    defaultValue={data.daily}
+                  />
+                </label>
+                <div className="stack !gap-1.5">
+                  <span className="text-sm font-medium">Active study days</span>
+                  <fieldset className="settings-days" aria-label="Active study days">
+                    {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d, i) => (
+                      <label key={d} className="settings-day-pill">
+                        <input
+                          name="days"
+                          value={i}
+                          type="checkbox"
+                          defaultChecked={data.days.includes(i)}
+                        />
+                        <span>{d}</span>
+                      </label>
+                    ))}
+                  </fieldset>
+                </div>
+              </div>
+
+              <div className="stack !gap-0">
+                <div className="settings-switch-row">
+                  <div className="stack !gap-0.5">
+                    <span className="text-sm font-medium">Complete lessons at video end</span>
+                    <small>
+                      Reaching the end records completion. It does not assess mastery.
+                    </small>
+                  </div>
+                  <Switch
+                    checked={autoComplete}
+                    onCheckedChange={setAutoComplete}
+                    aria-label="Complete lessons at video end"
+                  />
+                </div>
+                <div className="settings-switch-row">
+                  <div className="stack !gap-0.5">
+                    <span className="text-sm font-medium">Advance to the next lesson</span>
+                    <small>Automatically open the next lesson after finishing.</small>
+                  </div>
+                  <Switch
+                    checked={autoNext}
+                    onCheckedChange={setAutoNext}
+                    aria-label="Advance to the next lesson"
+                  />
+                </div>
+              </div>
+
+              <div className="row wrap pt-1">
+                <Button>Save preferences</Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={resetOnboardingChecklist}
+                >
+                  <RotateCcw />
+                  Show getting-started checklist
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <ListPageSkeleton section kind="settings" error={error} />
           )}
-          {user.emailVerified === false && (
-            <div className="row wrap">
-              <small className="grow">Email not yet verified.</small>
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={busy}
-                onClick={handleResendVerification}
-              >
-                <MailCheck />
-                Resend verification
-              </Button>
-            </div>
-          )}
-        </form>
-        {data ? (
+        </TabsContent>
+
+        <TabsContent value="account" className="stack max-w-2xl">
           <form
             className="stack card"
             onSubmit={async (e) => {
               e.preventDefault();
-              const f = new FormData(e.currentTarget);
-              if (
-                await save(
-                  "preferences",
-                  {
-                    theme: localStorage.theme || "dark",
-                    daily: Number(f.get("daily")),
-                    days: f.getAll("days").map(Number),
-                    auto_complete: f.has("complete"),
-                    auto_next: f.has("next"),
+              const d = values(e.currentTarget);
+              if (auth.currentUser && d.name) {
+                try {
+                  await updateProfile(auth.currentUser, { displayName: d.name.trim() });
+                } catch (err) {
+                  toast.error((err as Error).message);
+                  return;
+                }
+              }
+              const out = await save<Session>("users/me", { name: d.name }, "PATCH");
+              if (out) {
+                accept({
+                  user: {
+                    ...out.user,
+                    youtube: user.youtube,
+                    emailVerified: auth.currentUser?.emailVerified ?? user.emailVerified,
                   },
-                  "PATCH",
-                )
-              )
-                toast.success("Preferences saved");
-            }}
-          >
-            <div className="row">
-              <h2 className="grow">Preferences</h2>
-              <Theme />
-            </div>
-            <label>
-              Appearance
-              <select
-                value={themeMode}
-                onChange={(e) => {
-                  const next = e.target.value as ThemeMode;
-                  setThemeMode(next);
-                  applyThemeMode(next);
-                }}
-              >
-                <option value="dark">Dark</option>
-                <option value="light">Light</option>
-                <option value="system">System default</option>
-              </select>
-            </label>
-            <label>
-              Daily study minutes
-              <input
-                name="daily"
-                type="number"
-                min="1"
-                max="1440"
-                defaultValue={data.daily}
-              />
-            </label>
-            <fieldset className="row wrap">
-              {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d, i) => (
-                <label key={d}>
-                  {d}
-                  <input
-                    name="days"
-                    value={i}
-                    type="checkbox"
-                    defaultChecked={data.days.includes(i)}
-                  />
-                </label>
-              ))}
-            </fieldset>
-            <label className="row">
-              <input
-                type="checkbox"
-                name="complete"
-                defaultChecked={data.auto_complete}
-              />
-              Complete lessons at video end
-            </label>
-            <small>
-              Reaching the end records completion. It does not assess mastery.
-            </small>
-            <label className="row">
-              <input
-                type="checkbox"
-                name="next"
-                defaultChecked={data.auto_next}
-              />
-              Advance to the next lesson
-            </label>
-            <div className="row wrap">
-              <Button>Save preferences</Button>
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={resetOnboardingChecklist}
-              >
-                <RotateCcw />
-                Show getting-started checklist
-              </Button>
-            </div>
-          </form>
-        ) : (
-          <ListPageSkeleton section kind="settings" error={error} />
-        )}
-      </div>
-
-      <section className="card stack">
-        <div className="row wrap">
-          <div className="row grow">
-            <ShieldCheck className="w-4 h-4" />
-            <h2>Active session</h2>
-          </div>
-        </div>
-        {!sessions.data ? (
-          <ListPageSkeleton section kind="settings" error={sessions.error} />
-        ) : (
-          <div>
-            {sessions.data.map((s) => (
-              <div className="line row wrap" key={s.id}>
-                <div className="grow">
-                  <div className="text-sm font-medium">
-                    Firebase Authentication session
-                  </div>
-                  <small className="tabular">
-                    Signed in {new Date(s.created_at).toLocaleString()} · Token refreshes automatically
-                  </small>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section className="card stack">
-        <h2>Keyboard shortcuts</h2>
-        <div className="stack !gap-1 text-sm">
-          {[
-            ["Ctrl / Cmd + K", "Open global search & command palette"],
-            ["Ctrl / Cmd + S", "Save current note or course outline"],
-            ["Ctrl / Cmd + Z", "Undo last outline change in Course Builder"],
-            ["J / K", "Next or previous lesson in learning workspace"],
-            ["F / T", "Toggle focus mode or theater mode while learning"],
-            ["Escape", "Close active dialog or menu"],
-          ].map(([keys, desc]) => (
-            <div className="line row wrap" key={keys}>
-              <kbd className="font-mono text-xs shrink-0 w-36">{keys}</kbd>
-              <span className="grow">{desc}</span>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="card stack">
-        <h2>Storage & privacy</h2>
-        <small>
-          Your learning data is stored privately under your Firebase account and
-          protected by owner-only Firestore security rules. PDFs and external
-          study files are linked via URL rather than uploaded to server storage.
-          Notes marked for offline reading are cached in browser local storage
-          and cleared on sign-out.
-        </small>
-        <div className="row wrap">
-          <Button
-            variant="secondary"
-            onClick={async () => {
-              try {
-                const data = await api<{routineExportWarning?: string}>("users/me/export");
-                if (data.routineExportWarning) {
-                  toast.warning(data.routineExportWarning, { duration: Infinity });
-                  download("currio-personal-incomplete.json", data);
-                } else download("currio-personal.json", data);
-              } catch (e) {
-                toast.error(String(e));
+                });
+                toast.success("Profile updated");
               }
             }}
           >
-            Export personal data (JSON)
-          </Button>
-        </div>
-      </section>
+            <h2>Profile</h2>
+            <div className="stack !gap-1">
+              <p className="text-sm">{user.email}</p>
+              {providerSummary && <small>Signed in with {providerSummary}</small>}
+            </div>
+            <label>
+              Name
+              <input name="name" defaultValue={user.name} required />
+            </label>
+            <div className="row wrap">
+              <Button>Update profile</Button>
+              {hasPassword && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={handlePasswordReset}
+                >
+                  <KeyRound />
+                  Send password reset
+                </Button>
+              )}
+            </div>
+            {hasGoogle && !hasPassword && (
+              <small>Password management is handled by your Google account.</small>
+            )}
+            {user.emailVerified === false && (
+              <div className="row wrap">
+                <small className="grow">Email not yet verified.</small>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={handleResendVerification}
+                >
+                  <MailCheck />
+                  Resend verification
+                </Button>
+              </div>
+            )}
+          </form>
 
-      <section
-        className="card stack border-[color-mix(in_srgb,var(--danger)_38%,var(--line))]"
-        aria-labelledby="danger-zone-heading"
-      >
-        <div className="row">
-          <AlertTriangle className="w-4 h-4 text-[var(--danger)] shrink-0" />
-          <h2 id="danger-zone-heading" className="text-[var(--danger)]">
-            Danger zone
-          </h2>
-        </div>
-        {!deletionEnabled && <p role="status">Account deletion is currently unavailable. You can still export your data.</p>}
-        {deletionEnabled && !hasGoogle && hasPassword && <label>Current password
-          <input autoComplete="current-password" type="password" value={password} onChange={e => setPassword(e.target.value)} />
-        </label>}
-        <small>
-          Permanently deleting your account removes your profile, courses,
-          modules, lessons, notes, flashcards, and progress. Export your JSON
-          backup above first if you want a copy.
-        </small>
-        <div className="row wrap">
-          <Button
-            variant="destructive"
-            disabled={busy || !deletionEnabled || (!hasGoogle && (!hasPassword || !password))}
-            onClick={handleDeleteAccount}
+          <section className="card stack">
+            <div className="row wrap">
+              <div className="row grow">
+                <ShieldCheck className="w-4 h-4 text-[var(--accent)]" />
+                <h2>Active session</h2>
+              </div>
+            </div>
+            {!sessions.data ? (
+              <ListPageSkeleton section kind="settings" error={sessions.error} />
+            ) : (
+              <div>
+                {sessions.data.map((s) => (
+                  <div className="line row wrap" key={s.id}>
+                    <div className="grow">
+                      <div className="text-sm font-medium">
+                        Firebase Authentication session
+                      </div>
+                      <small className="tabular">
+                        Signed in {new Date(s.created_at).toLocaleString()} · Token refreshes automatically
+                      </small>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </TabsContent>
+
+        <TabsContent value="shortcuts" className="stack max-w-2xl">
+          <section className="card stack">
+            <h2>Keyboard shortcuts</h2>
+            <div className="stack !gap-1 text-sm">
+              {[
+                ["Ctrl / Cmd + K", "Open global search & command palette"],
+                ["Ctrl / Cmd + S", "Save current note or course outline"],
+                ["Ctrl / Cmd + Z", "Undo last outline change in Course Builder"],
+                ["J / K", "Next or previous lesson in learning workspace"],
+                ["F / T", "Toggle focus mode or theater mode while learning"],
+                ["Escape", "Close active dialog or menu"],
+              ].map(([keys, desc]) => (
+                <div className="line row wrap" key={keys}>
+                  <kbd className="font-mono text-xs shrink-0 w-36">{keys}</kbd>
+                  <span className="grow">{desc}</span>
+                </div>
+              ))}
+            </div>
+          </section>
+        </TabsContent>
+
+        <TabsContent value="data" className="stack max-w-2xl">
+          <section className="card stack">
+            <h2>Storage &amp; privacy</h2>
+            <small>
+              Your learning data is stored privately under your Firebase account and
+              protected by owner-only Firestore security rules. PDFs and external
+              study files are linked via URL rather than uploaded to server storage.
+              Notes marked for offline reading are cached in browser local storage
+              and cleared on sign-out.
+            </small>
+            <div className="row wrap">
+              <Button
+                variant="secondary"
+                onClick={async () => {
+                  try {
+                    const exportData = await api<{ routineExportWarning?: string }>("users/me/export");
+                    if (exportData.routineExportWarning) {
+                      toast.warning(exportData.routineExportWarning, { duration: Infinity });
+                      download("currio-personal-incomplete.json", exportData);
+                    } else download("currio-personal.json", exportData);
+                  } catch (e) {
+                    toast.error(String(e));
+                  }
+                }}
+              >
+                Export personal data (JSON)
+              </Button>
+            </div>
+          </section>
+
+          <section
+            className="card stack border-[color-mix(in_srgb,var(--danger)_38%,var(--line))]"
+            aria-labelledby="danger-zone-heading"
           >
-            Delete account
-          </Button>
-        </div>
-      </section>
+            <div className="row">
+              <AlertTriangle className="w-4 h-4 text-[var(--danger)] shrink-0" />
+              <h2 id="danger-zone-heading" className="text-[var(--danger)]">
+                Danger zone
+              </h2>
+            </div>
+            {!deletionEnabled && (
+              <p role="status">
+                Account deletion is currently unavailable. You can still export your data.
+              </p>
+            )}
+            {deletionEnabled && !hasGoogle && hasPassword && (
+              <label>
+                Current password
+                <input
+                  autoComplete="current-password"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </label>
+            )}
+            <small>
+              Permanently deleting your account removes your profile, courses,
+              modules, lessons, notes, flashcards, and progress. Export your JSON
+              backup above first if you want a copy.
+            </small>
+            <div className="row wrap">
+              <Button
+                variant="destructive"
+                disabled={busy || !deletionEnabled || (!hasGoogle && (!hasPassword || !password))}
+                onClick={handleDeleteAccount}
+              >
+                Delete account
+              </Button>
+            </div>
+          </section>
+        </TabsContent>
+      </Tabs>
     </>
   );
 }

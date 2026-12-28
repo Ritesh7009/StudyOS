@@ -12,10 +12,13 @@ import {
   X,
 } from "lucide-react";
 import { useState } from "react";
+import { motion } from "motion/react";
 import { useAuth, useData } from "../../services/api";
 import { open } from "../../stores/dialog";
 import { Button } from "../../components/ui/button";
 import { mins, Icon } from "../../components/ui/common";
+import { EASE_CURRIO, ProgressRing } from "../../components/ui/Motion";
+import { SlidingNumber, SpotlightCard } from "../../components/ui/effects";
 import { DashboardSkeleton } from "../../components/ui/Skeletons";
 import {
   latest,
@@ -112,26 +115,58 @@ export default function Home() {
   );
   return (
     <>
-      <header>
+      <header className="stack !gap-1.5">
         <small>
           {new Date().toLocaleDateString(undefined, {
             weekday: "long",
             month: "long",
             day: "numeric",
           })}
+          {(today.length > 0 || a.due_cards > 0) &&
+            " · " +
+              [
+                today.length > 0 && `${today.length} task${today.length === 1 ? "" : "s"} today`,
+                a.due_cards > 0 && `${a.due_cards} card${a.due_cards === 1 ? "" : "s"} due`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
         </small>
         <h1>
           Welcome{current?.accessed ? " back" : ""}, {user.name.split(" ")[0]}
         </h1>
       </header>
+      <section className="kpi-strip" aria-label="Study pulse">
+        <Link to="/analytics" className="kpi-cell">
+          <small>Current streak</small>
+          <strong className="tabular">
+            <SlidingNumber value={a.streak_days} /> {a.streak_days === 1 ? "day" : "days"}
+          </strong>
+        </Link>
+        <Link to="/analytics" className="kpi-cell">
+          <small>Last 7 days</small>
+          <strong className="tabular">{a.weekly_seconds ? mins(a.weekly_seconds) : "0 min"}</strong>
+        </Link>
+        <Link to="/revision" className="kpi-cell">
+          <small>Flashcards due</small>
+          <strong className="tabular">
+            <SlidingNumber value={a.due_cards} />
+          </strong>
+        </Link>
+        <Link to="/courses" className="kpi-cell">
+          <small>Active courses</small>
+          <strong className="tabular">
+            <SlidingNumber value={courses.filter((c) => !c.archived).length} />
+          </strong>
+        </Link>
+      </section>
       <div className="desk">
         <div className="desk-column">
-          <section className="study-next">
+          <SpotlightCard as="section" className="study-next">
             {current ? (
               <>
                 <CourseCover course={current} className="desk-cover" />
                 <div className="stack">
-                  <Link className="link text-sm" to={"/courses/" + current.id}>
+                  <Link className="link text-sm font-medium" to={"/courses/" + current.id}>
                     {current.title}
                   </Link>
                   <div>
@@ -141,7 +176,7 @@ export default function Home() {
                     </h2>
                   </div>
                   <Meter done={current.done} total={current.total} />
-                  <div className="row wrap">
+                  <div className="row wrap !gap-3">
                     <Button asChild>
                       <Link
                         to={
@@ -158,6 +193,19 @@ export default function Home() {
                           : "Edit curriculum"}
                       </Link>
                     </Button>
+                    {current.total > 0 && (
+                      <ProgressRing
+                        value={current.done}
+                        max={current.total}
+                        size={42}
+                        stroke={3.5}
+                        label="Course progress"
+                      >
+                        <span className="text-[10px] font-mono">
+                          {Math.round((100 * current.done) / current.total)}%
+                        </span>
+                      </ProgressRing>
+                    )}
                     <small>
                       {current.remaining
                         ? mins(current.remaining) + " left"
@@ -189,7 +237,7 @@ export default function Home() {
                 </Link>
               </div>
             )}
-          </section>
+          </SpotlightCard>
           {!current && checklist}
           {current && (
             <section className="stack">
@@ -253,20 +301,33 @@ export default function Home() {
                 className="week-plot"
                 aria-label={"Study activity, " + mins(a.weekly_seconds)}
               >
-                {week.map((d) => (
-                  <div key={d} title={d + " · " + mins(a.days[d] || 0)}>
-                    <i
-                      style={{
-                        height: Math.max(2, (76 * (a.days[d] || 0)) / peak),
-                      }}
-                    />
-                    <small>
-                      {new Date(d + "T12:00").toLocaleDateString(undefined, {
-                        weekday: "short",
-                      })}
-                    </small>
-                  </div>
-                ))}
+                {week.map((d, idx) => {
+                  const secs = a.days[d] || 0;
+                  const ghostH = [18, 30, 14, 24, 20, 34, 22][idx % 7];
+                  return (
+                    <div key={d} title={d + " · " + mins(secs)}>
+                      <motion.i
+                        className={secs > 0 ? "" : "is-empty"}
+                        initial={{ scaleY: 0 }}
+                        animate={{ scaleY: 1 }}
+                        transition={{
+                          duration: 0.42,
+                          delay: idx * 0.04,
+                          ease: EASE_CURRIO,
+                        }}
+                        style={{
+                          height: secs > 0 ? Math.max(6, (76 * secs) / peak) : ghostH,
+                          transformOrigin: "bottom",
+                        }}
+                      />
+                      <small>
+                        {new Date(d + "T12:00").toLocaleDateString(undefined, {
+                          weekday: "short",
+                        })}
+                      </small>
+                    </div>
+                  );
+                })}
               </Link>
               <small>
                 {a.weekly_seconds

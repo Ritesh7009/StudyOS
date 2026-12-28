@@ -6,6 +6,7 @@ import { Toaster, toast } from "sonner";
 import { reloadWorkspace } from "./lib/reloadWorkspace";
 import { qc, refresh, useAuth } from "./services/api";
 import { lazy, Suspense } from "react";
+import { MotionConfig } from "motion/react";
 import { Logo } from "./components/ui/common";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import "./styles/main.css";
@@ -50,6 +51,18 @@ function BootScreen() {
   );
 }
 
+function readSafeNext(): string {
+  try {
+    const raw = new URLSearchParams(window.location.search).get("next") || "";
+    if (raw.startsWith("/") && !raw.startsWith("//") && !raw.startsWith("/login") && !raw.startsWith("/signup")) {
+      return raw;
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return "/";
+}
+
 function App() {
   const online = useConnectivity();
   const { user, ready } = useAuth();
@@ -69,13 +82,15 @@ function App() {
       </Routes>
     );
   }
+  const dest = readSafeNext();
   return (
     <Routes>
       <Route path="/welcome" element={<Landing />} />
       <Route path="/demo" element={<DemoWorkspace />} />
-      <Route path="/login" element={<Navigate to="/" replace />} />
-      <Route path="/signin" element={<Navigate to="/" replace />} />
-      <Route path="/signup" element={<Navigate to="/" replace />} />
+      <Route path="/login" element={<Navigate to={dest} replace />} />
+      <Route path="/signin" element={<Navigate to={dest} replace />} />
+      <Route path="/signup" element={<Navigate to={dest} replace />} />
+      <Route path="/register" element={<Navigate to={dest} replace />} />
       <Route path="/*" element={<Workspace />} />
     </Routes>
   );
@@ -83,13 +98,15 @@ function App() {
 
 createRoot(document.getElementById("root")!).render(
   <ErrorBoundary>
-    <QueryClientProvider client={qc}>
-      <BrowserRouter>
-        <Suspense fallback={<BootScreen />}>
-          <App />
-        </Suspense>
-        <Toaster richColors />
-      </BrowserRouter>
-    </QueryClientProvider>
+    <MotionConfig reducedMotion="user">
+      <QueryClientProvider client={qc}>
+        <BrowserRouter>
+          <Suspense fallback={<BootScreen />}>
+            <App />
+          </Suspense>
+          <Toaster richColors />
+        </BrowserRouter>
+      </QueryClientProvider>
+    </MotionConfig>
   </ErrorBoundary>,
 );

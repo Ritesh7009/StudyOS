@@ -1,5 +1,7 @@
 import { LearnSkeleton } from "../ui/Skeletons";
 import { onTabKeyDown } from "../../lib/tabs";
+import { motion } from "motion/react";
+import { SPRING_SNAPPY } from "../ui/Motion";
 import Timer from "./Timer";
 import Resources from "../../features/resources/Resources";
 import Practice from "../../features/planner/Practice";
@@ -335,6 +337,7 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
           <button
             key={t}
             role="tab"
+            className="tab-motion-btn"
             id={"tool-" + t}
             aria-controls="study-tool"
             tabIndex={t === tab ? 0 : -1}
@@ -342,6 +345,14 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
             onClick={() => choose(t)}
           >
             {t}
+            {t === tab && (
+              <motion.span
+                layoutId="learn-pane-tab-indicator"
+                className="tab-motion-line"
+                transition={SPRING_SNAPPY}
+                aria-hidden="true"
+              />
+            )}
           </button>
         ))}
       </div>
@@ -429,7 +440,7 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
             />
             <aside
               aria-label="Curriculum"
-              className="outline stack"
+              className="outline stack fx-edge-scroll"
               style={{ ["--outline-w" as string]: `${outlineWidth}px` }}
             >
               <div className="row">
@@ -669,7 +680,7 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
               }}
             />
             <aside
-              className="study-pane"
+              className="study-pane fx-edge-scroll"
               style={{ ["--study-pane-w" as string]: `${paneWidth}px` }}
             >
               {studyContent}

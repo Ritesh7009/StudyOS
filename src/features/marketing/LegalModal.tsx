@@ -112,7 +112,7 @@ export default function LegalModal({
       )}
       {topic === "contact" && (
         <div className="stack text-sm">
-          <p>Use <a className="link" href="https://github.com/Ritesh7009/StudyOS/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a> for general feedback, feature requests and non-sensitive bug reports.</p>
+          <p>Use the <a className="link" href="https://github.com/Ritesh7009/StudyOS/issues" target="_blank" rel="noopener noreferrer">Currio issue tracker on GitHub</a> for general feedback, feature requests, and non-sensitive bug reports.</p>
           <p>Issues are public. Never post account details, private notes or privacy requests there.</p>
           {supportEmail && <a className="link" href={"mailto:" + supportEmail}>Email support</a>}
           {privacyEmail && <a className="link" href={"mailto:" + privacyEmail}>Private privacy requests</a>}

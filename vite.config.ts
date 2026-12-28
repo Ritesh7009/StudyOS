@@ -28,8 +28,8 @@ export default defineConfig({
           "A personal learning workspace that transforms scattered educational content into structured courses, personalized learning paths, study plans and measurable progress.",
         start_url: "/",
         display: "standalone",
-        theme_color: "#1E2138",
-        background_color: "#1E2138",
+        theme_color: "#080a0d",
+        background_color: "#080a0d",
         icons: [
           {
             src: "/icon-192.png",

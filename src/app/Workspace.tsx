@@ -21,7 +21,9 @@ import {
   SunMoon,
   ArrowRight,
 } from "lucide-react";
+import { motion } from "motion/react";
 import Shell, { nav } from "../components/layout/Shell";
+import { EASE_CURRIO } from "../components/ui/Motion";
 import {
   Modal,
   Loading,
@@ -363,6 +365,7 @@ export default function Workspace() {
   }, []);
   const studio = useMatch("/courses/import");
   const learning = useMatch("/courses/:id/learn/:lid");
+  const loc = useLocation();
   return (
     <>
       <ConfirmDialog />
@@ -382,23 +385,31 @@ export default function Workspace() {
       ) : (
         <Shell command={open}>
           <Suspense fallback={<RouteSkeleton />}>
-            <Routes>
-              <Route path="/" element={<Home />} />
-              <Route path="/courses" element={<List />} />
-              <Route path="/courses/:id" element={<Builder preview />} />
-              <Route path="/courses/:id/build" element={<Builder />} />
-              <Route path="/paths" element={<Paths />} />
-              <Route path="/notes" element={<Notes />} />
-              <Route path="/practice" element={<PracticePage />} />
-              <Route path="/revision" element={<Revision />} />
-              <Route path="/resources" element={<Resources />} />
-              <Route path="/bookmarks" element={<Bookmarks />} />
-              <Route path="/planner" element={<Planner />} />
-              <Route path="/analytics" element={<Analytics />} />
-              <Route path="/settings" element={<Settings />} />
-              <Route path="/help" element={<Help />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
+            <motion.div
+              key={loc.pathname}
+              className="route-transition stack"
+              initial={{ opacity: 0.72, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.18, ease: EASE_CURRIO }}
+            >
+              <Routes>
+                <Route path="/" element={<Home />} />
+                <Route path="/courses" element={<List />} />
+                <Route path="/courses/:id" element={<Builder preview />} />
+                <Route path="/courses/:id/build" element={<Builder />} />
+                <Route path="/paths" element={<Paths />} />
+                <Route path="/notes" element={<Notes />} />
+                <Route path="/practice" element={<PracticePage />} />
+                <Route path="/revision" element={<Revision />} />
+                <Route path="/resources" element={<Resources />} />
+                <Route path="/bookmarks" element={<Bookmarks />} />
+                <Route path="/planner" element={<Planner />} />
+                <Route path="/analytics" element={<Analytics />} />
+                <Route path="/settings" element={<Settings />} />
+                <Route path="/help" element={<Help />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </motion.div>
           </Suspense>
         </Shell>
       )}

@@ -117,6 +117,9 @@ const DIRTY_GUARDED_TITLES = [
   "Generate study plan",
   "Attach selected resources",
   "Import cards",
+  "Study routines",
+  "Edit study routine",
+  "Create calendar schedule",
 ];
 
 function snapshot(node: HTMLElement) {

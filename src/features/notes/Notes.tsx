@@ -41,6 +41,7 @@ import { Button } from "../../components/ui/button";
 import { confirmDialog } from "../../stores/confirm";
 import { safeHref, type Deck, type Note, type Summary } from "../../types";
 import useDebounce from "../../hooks/useDebounce";
+import { CopyConfirmButton } from "../../components/ui/effects";
 
 type Props = {
   lesson?: string;
@@ -384,7 +385,7 @@ export function Editor({
   }
 
   return (
-    <Modal title={note ? "Edit note" : "New note"} close={finish} wide>
+    <Modal title={note ? "Edit note" : "New note"} close={finish} xl>
       {hasDraftNotice && (
         <div className="practice-notice row wrap">
           <span className="grow">
@@ -841,7 +842,7 @@ export default function Notes({ lesson, position, seek }: Props) {
         ))
       ) : (
         <div className="notes-split">
-          <aside className="notes-list-pane" aria-label="Notes list">
+          <aside className="notes-list-pane fx-edge-scroll" aria-label="Notes list">
             {data.map((n) => {
               const selected = activeNote?.id === n.id;
               return (
@@ -859,10 +860,9 @@ export default function Notes({ lesson, position, seek }: Props) {
                       {n.title}
                     </span>
                   </div>
-                  <small className="truncate">
+                  <small className="truncate opacity-80">
                     {n.body.replace(/[#*`>\[\]()]/g, "").trim() || "Empty note"}
                   </small>
-                  {n.tags && <small className="truncate">{n.tags}</small>}
                 </button>
               );
             })}
@@ -895,6 +895,17 @@ export default function Notes({ lesson, position, seek }: Props) {
                   <Layers />
                   Create flashcard
                 </Button>
+                <CopyConfirmButton
+                  label="Copy Markdown"
+                  copiedLabel="Copied"
+                  onCopy={() => {
+                    void navigator.clipboard
+                      .writeText(`# ${activeNote.title}\n\n${activeNote.body}`)
+                      .catch(() =>
+                        toast.error("Could not copy to clipboard"),
+                      );
+                  }}
+                />
               </div>
             </article>
           )}

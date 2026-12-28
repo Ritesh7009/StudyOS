@@ -17,8 +17,15 @@ import { useData, save, remove, download } from "../../services/api";
 import { Button } from "../../components/ui/button";
 import { Icon, Modal, values } from "../../components/ui/common";
 import ActionMenu from "../../components/ui/ActionMenu";
+import { motion, AnimatePresence } from "motion/react";
 import { Render } from "../notes/Notes";
+import { EASE_CURRIO, FlipCard, ProgressRing } from "../../components/ui/Motion";
+import { SlidingNumber, SpotlightCard, StripeGuides } from "../../components/ui/effects";
+import { onTabKeyDown } from "../../lib/tabs";
 import type { CardReview, Deck, Flashcard, Summary } from "../../types";
+
+const REVISION_TABS = ["queue", "decks", "cards", "history"] as const;
+type RevisionTab = (typeof REVISION_TABS)[number];
 
 function csvCell(value: string | number | boolean | null | undefined): string {
   const s = String(value ?? "");
@@ -60,9 +67,7 @@ function buildCardsCsv(cards: Flashcard[], decks: Deck[]): string {
 }
 
 export default function Revision() {
-  const [tab, setTab] = useState<"queue" | "decks" | "cards" | "history">(
-    "queue",
-  );
+  const [tab, setTab] = useState<RevisionTab>("queue");
   const [csv, setCsv] = useState<ReturnType<typeof readCardsCsv>>([]);
   const [deckFilter, setDeckFilter] = useState("");
   const [search, setSearch] = useState("");
@@ -228,39 +233,45 @@ export default function Revision() {
             {totalInDeck} cards · {decks.data?.length || 0} decks
           </p>
         </div>
-        <Button
-          variant="secondary"
-          disabled={!allCards.data?.length}
-          onClick={() =>
-            download(
-              "currio-flashcards.csv",
-              buildCardsCsv(allCards.data || [], decks.data || []),
-            )
-          }
-        >
-          <Download />
-          Export CSV
-        </Button>
-        <label className="btn secondary cursor-pointer">
-          Import CSV
-          <input
-            type="file"
-            className="sr-only"
-            accept=".csv,text/csv"
-            onChange={async (e) => {
-              const file = e.target.files?.[0];
-              e.target.value = "";
-              if (!file) return;
-              try {
-                if (file.size > 2_000_000)
-                  throw Error("Choose a CSV under 2 MB.");
-                setCsv(readCardsCsv(await file.text()));
-              } catch (err) {
-                toast.error((err as Error).message);
-              }
-            }}
-          />
-        </label>
+        <input
+          id="currio-cards-csv-input"
+          type="file"
+          className="sr-only"
+          accept=".csv,text/csv"
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            try {
+              if (file.size > 2_000_000)
+                throw Error("Choose a CSV under 2 MB.");
+              setCsv(readCardsCsv(await file.text()));
+            } catch (err) {
+              toast.error((err as Error).message);
+            }
+          }}
+        />
+        <ActionMenu
+          label="Import or export flashcards"
+          items={[
+            {
+              label: "Import CSV",
+              icon: <Layers />,
+              onSelect: () =>
+                document.getElementById("currio-cards-csv-input")?.click(),
+            },
+            {
+              label: "Export CSV",
+              icon: <Download />,
+              disabled: !allCards.data?.length,
+              onSelect: () =>
+                download(
+                  "currio-flashcards.csv",
+                  buildCardsCsv(allCards.data || [], decks.data || []),
+                ),
+            },
+          ]}
+        />
         {csv.length > 0 && (
           <Modal title="Import cards" lockClose={busy} close={() => setCsv([])}>
             <p>
@@ -352,7 +363,17 @@ export default function Revision() {
       </div>
 
       <div className="row wrap">
-        <div className="tabs row wrap grow">
+        <div
+          className="tabs row wrap grow"
+          role="tablist"
+          aria-label="Revision views"
+          onKeyDown={(e) =>
+            onTabKeyDown(e, REVISION_TABS, tab, (next) => {
+              setTab(next);
+              setSearch("");
+            })
+          }
+        >
           {(
             [
               ["queue", "Due Today"],
@@ -363,7 +384,10 @@ export default function Revision() {
           ).map(([id, label]) => (
             <button
               key={id}
-              aria-pressed={tab === id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              tabIndex={tab === id ? 0 : -1}
               onClick={() => {
                 setTab(id);
                 setSearch("");
@@ -406,24 +430,30 @@ export default function Revision() {
           {!due.data ? (
             <ListPageSkeleton kind="revision" section error={due.error} />
           ) : !current ? (
-            <div className="card stack">
-              <div className="row">
-                <Layers className="w-5 h-5" />
-                <h2>
-                  {totalInDeck === 0
-                    ? "No flashcards yet"
-                    : reviewedCount > 0
-                      ? "Session complete"
-                      : "No cards due today"}
-                </h2>
+            <div className="card stack items-start">
+              <div className="row wrap !gap-4">
+                {reviewedCount > 0 ? (
+                  <ProgressRing value={100} size={60} stroke={5} label="Review session complete" />
+                ) : (
+                  <Layers className="w-6 h-6 text-[var(--accent)]" />
+                )}
+                <div className="stack !gap-1">
+                  <h2>
+                    {totalInDeck === 0
+                      ? "No flashcards yet"
+                      : reviewedCount > 0
+                        ? "Session complete"
+                        : "No cards due today"}
+                  </h2>
+                  <p>
+                    {totalInDeck === 0
+                      ? "Create a deck and add Q&A, concept, or code flashcards — or generate cards directly from your notes."
+                      : reviewedCount > 0
+                        ? `You reviewed ${reviewedCount} card${reviewedCount === 1 ? "" : "s"} in this session. No more cards are due right now.`
+                        : "All active flashcards are scheduled for future review dates. Add new cards or switch decks to keep studying."}
+                  </p>
+                </div>
               </div>
-              <p>
-                {totalInDeck === 0
-                  ? "Create a deck and add Q&A, concept, or code flashcards — or generate cards directly from your notes."
-                  : reviewedCount > 0
-                    ? `You reviewed ${reviewedCount} card${reviewedCount === 1 ? "" : "s"} in this session. No more cards are due right now.`
-                    : "All active flashcards are scheduled for future review dates. Add new cards or switch decks to keep studying."}
-              </p>
               <div className="row wrap">
                 <Button onClick={() => setDeckEdit(null)}>Create deck</Button>
                 {!!decks.data?.length && (
@@ -439,53 +469,87 @@ export default function Revision() {
               </div>
             </div>
           ) : (
-            <div className="flashcard-stage stack">
-              <div className="stack !gap-2">
-                <div className="row">
-                  <small className="capitalize">
-                    {current.kind} ·{" "}
-                    {decks.data?.find((d) => d.id === current.deck_id)?.title ||
-                      "Deck"}
-                  </small>
-                  <span className="grow" />
-                  <small className="tabular">
-                    {reviewedCount > 0 ? `${reviewedCount} reviewed · ` : ""}
-                    {due.data.length} left · Ease{" "}
-                    {current.ease_factor.toFixed(2)} · Interval{" "}
-                    {current.interval}d
-                  </small>
-                </div>
-                <progress
-                  value={reviewedCount}
-                  max={reviewedCount + due.data.length}
-                  aria-label="Review session progress"
-                />
-              </div>
-              <div className="card stack min-h-[14rem] justify-between">
-                <div className="stack">
-                  <small>Prompt</small>
-                  {current.kind === "code" ? (
-                    <pre className="text-sm font-mono overflow-x-auto p-3 border rounded">
-                      <code>{current.front}</code>
-                    </pre>
-                  ) : (
-                    <Render body={current.front} />
-                  )}
+            <div className="rev-zen-stage">
+              <StripeGuides />
+              <div className="flashcard-stage stack">
+                <div className="stack !gap-2">
+                  <div className="row wrap">
+                    <small className="capitalize">
+                      {current.kind} ·{" "}
+                      {decks.data?.find((d) => d.id === current.deck_id)?.title ||
+                        "Deck"}
+                    </small>
+                    <span className="grow" />
+                    <small className="tabular">
+                      {reviewedCount > 0 ? `${reviewedCount} reviewed · ` : ""}
+                      <SlidingNumber value={due.data.length} /> left · Ease{" "}
+                      {current.ease_factor.toFixed(2)} · Interval{" "}
+                      {current.interval}d
+                    </small>
+                  </div>
+                  <progress
+                    value={reviewedCount}
+                    max={reviewedCount + due.data.length}
+                    aria-label="Review session progress"
+                  />
                 </div>
 
-                {revealed && (
-                  <div className="stack pt-4 border-t border-[var(--line)]">
-                    <small>Answer</small>
-                    <Render body={current.back} />
-                  </div>
-                )}
+                <div className="deck-3d-wrap">
+                  {due.data.length > 2 && <div className="deck-stack-layer deck-stack-2" aria-hidden="true" />}
+                {due.data.length > 1 && <div className="deck-stack-layer deck-stack-1" aria-hidden="true" />}
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={current.id}
+                    initial={{ opacity: 0, y: 12, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, x: -24, scale: 0.97 }}
+                    transition={{ duration: 0.22, ease: EASE_CURRIO }}
+                  >
+                    <FlipCard
+                      flipped={revealed}
+                      onToggle={() => setRevealed((v) => !v)}
+                      front={
+                        <div className="flip-card-surface stack justify-between">
+                          <div className="row">
+                            <small>Prompt · Front</small>
+                            <span className="grow" />
+                            <small className="muted">Click or press Space to flip</small>
+                          </div>
+                          <div className="flip-card-body">
+                            {current.kind === "code" ? (
+                              <pre className="text-sm font-mono overflow-x-auto p-3 border border-[var(--line)] rounded bg-[var(--side)]">
+                                <code>{current.front}</code>
+                              </pre>
+                            ) : (
+                              <Render body={current.front} />
+                            )}
+                          </div>
+                          <small className="muted">Recall the answer before revealing</small>
+                        </div>
+                      }
+                      back={
+                        <div className="flip-card-surface flip-card-surface-back stack justify-between">
+                          <div className="row">
+                            <small className="text-[var(--accent)]">Answer · Back</small>
+                            <span className="grow" />
+                            <small className="muted">Click to view prompt</small>
+                          </div>
+                          <div className="flip-card-body">
+                            <Render body={current.back} />
+                          </div>
+                          <small className="muted">Rate how easily you recalled this card</small>
+                        </div>
+                      }
+                    />
+                  </motion.div>
+                </AnimatePresence>
               </div>
 
               {!revealed ? (
                 <div className="stack !gap-2">
                   <Button onClick={() => setRevealed(true)}>Show answer</Button>
-                  <small className="text-center">
-                    Shortcut: Space to reveal · 1–4 to rate
+                  <small className="text-center flex items-center justify-center gap-1.5 flex-wrap">
+                    <kbd>Space</kbd> to flip · <kbd>1–4</kbd> to rate recall
                   </small>
                 </div>
               ) : (
@@ -519,6 +583,7 @@ export default function Revision() {
                   </div>
                 </div>
               )}
+              </div>
             </div>
           )}
         </>
@@ -539,7 +604,7 @@ export default function Revision() {
                   d.id,
                 ) || { total: 0, due: 0 };
                 return (
-                  <div className="card stack" key={d.id}>
+                  <SpotlightCard className="card stack" key={d.id}>
                     <div className="row">
                       <h3 className="grow truncate">{d.title}</h3>
                       <ActionMenu
@@ -592,7 +657,7 @@ export default function Revision() {
                     >
                       Review deck
                     </Button>
-                  </div>
+                  </SpotlightCard>
                 );
               })}
             </div>

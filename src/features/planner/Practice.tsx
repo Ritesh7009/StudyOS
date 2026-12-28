@@ -8,7 +8,6 @@ import {
   Code2,
   Pencil,
   RotateCcw,
-  Copy,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
@@ -19,6 +18,10 @@ import { validateMcqOptions } from "../../lib/validation";
 import { onTabKeyDown } from "../../lib/tabs";
 import { save, useData, remove, useAuth } from "../../services/api";
 import { Render } from "../notes/Notes";
+import {
+  CopyConfirmButton,
+  SpotlightCard,
+} from "../../components/ui/effects";
 import type { AttemptItem, Lesson, PracticeItem, Summary } from "../../types";
 
 const PRACTICE_KINDS = [
@@ -137,21 +140,15 @@ function CodingArea({ item }: { item: PracticeItem }) {
         >
           Submit snapshot
         </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(code);
-              toast.success("Code copied");
-            } catch {
-              toast.error("Could not copy code");
-            }
+        <CopyConfirmButton
+          label="Copy code"
+          copiedLabel="Copied"
+          onCopy={() => {
+            void navigator.clipboard
+              .writeText(code)
+              .catch(() => toast.error("Could not copy code"));
           }}
-        >
-          <Copy />
-          Copy
-        </Button>
+        />
         <Button
           type="button"
           variant="ghost"
@@ -728,12 +725,8 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
         </div>
       )}
 
-      {!items || !attempts.data ? (
-        <ListPageSkeleton
-          kind="practice"
-          section
-          error={error || attempts.error}
-        />
+      {!items ? (
+        <ListPageSkeleton kind="practice" section error={error} />
       ) : !items.length ? (
         <div className="card stack">
           <div className="row">
@@ -759,7 +752,7 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
             t.kind === "True/False" ? ["True", "False"] : t.options || [];
 
           return (
-            <article className="card stack" key={t.id}>
+            <SpotlightCard className="card stack" key={t.id}>
               <div className="row wrap">
                 <label className="row grow min-w-0">
                   <input
@@ -962,7 +955,7 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
                   </div>
                 </details>
               )}
-            </article>
+            </SpotlightCard>
           );
         })
       )}
