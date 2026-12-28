@@ -810,7 +810,7 @@ test("landing preview stays usable at mobile, tablet and desktop widths", async 
       ["Lazy generators", "11:05"],
       ["Context managers", "08:14"],
     ]) {
-      const lesson = page.getByRole("button", { name: new RegExp(title) });
+      const lesson = page.locator(".sample-outline").getByRole("button", { name: new RegExp(title) });
       await lesson.click();
       await expect(lesson).toHaveAttribute("aria-pressed", "true");
       await expect(page.locator("#lesson time")).toHaveText(time);
