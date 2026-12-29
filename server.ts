@@ -15,19 +15,26 @@ if (emulator && (process.env.FIREBASE_AUTH_EMULATOR_HOST !== "127.0.0.1:9099" ||
     process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:8089")) throw new Error("Missing local emulators");
 if (!emulator && (process.env.FIREBASE_AUTH_EMULATOR_HOST || process.env.FIRESTORE_EMULATOR_HOST))
   throw new Error("Emulator variables require explicit test mode");
-let config: { projectId?: string; firestoreDatabaseId?: string };
-try {
-  config = JSON.parse(fs.readFileSync(firebaseConfigPath, "utf8")) as {
-    projectId?: string;
-    firestoreDatabaseId?: string;
-  };
-} catch (err) {
-  throw new Error(
-    `Failed to load firebase-applet-config.json: ${err instanceof Error ? err.message : "invalid JSON"}`,
-  );
+let FIREBASE_PROJECT_ID: string | undefined;
+let databaseId: string | undefined;
+if (emulator) {
+  FIREBASE_PROJECT_ID = "demo-currio";
+  databaseId = "(default)";
+} else {
+  let config: { projectId?: string; firestoreDatabaseId?: string };
+  try {
+    config = JSON.parse(fs.readFileSync(firebaseConfigPath, "utf8")) as {
+      projectId?: string;
+      firestoreDatabaseId?: string;
+    };
+  } catch (err) {
+    throw new Error(
+      `Failed to load firebase-applet-config.json: ${err instanceof Error ? err.message : "invalid JSON"}`,
+    );
+  }
+  FIREBASE_PROJECT_ID = config.projectId;
+  databaseId = config.firestoreDatabaseId;
 }
-const FIREBASE_PROJECT_ID = emulator ? "demo-currio" : config.projectId;
-const databaseId = emulator ? "(default)" : config.firestoreDatabaseId;
 if (!databaseId || !FIREBASE_PROJECT_ID) throw new Error("Firebase configuration missing");
 
 class HttpError extends Error {
@@ -681,7 +688,11 @@ async function start() {
     console.log(`Received ${signal}, shutting down gracefully...`);
     clearInterval(ratePruneTimer);
     server.close(() => process.exit(0));
-    setTimeout(() => process.exit(1), 10_000).unref?.();
+    server.closeIdleConnections?.();
+    setTimeout(() => {
+      server.closeAllConnections?.();
+      process.exit(1);
+    }, 10_000).unref?.();
   };
   process.once("SIGTERM", () => shutdown("SIGTERM"));
   process.once("SIGINT", () => shutdown("SIGINT"));

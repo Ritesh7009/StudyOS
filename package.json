@@ -11,7 +11,7 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json",
     "test": "node --import tsx --test tests/unit.test.ts tests/bookmarks.test.tsx tests/study-schedule.test.ts tests/beta-features.test.ts && node tests/studyos-regression.test.mjs",
     "test:routes": "node --test tests/routes.test.mjs",
-    "test:emulators": "vite build --mode emulator --outDir dist-test && firebase emulators:exec --only auth,firestore --project demo-currio \"sh tests/emulated.sh\""
+    "test:emulators": "node --input-type=module -e \"import fs from 'node:fs'; fs.rmSync('dist-test',{recursive:true,force:true})\" && vite build --mode emulator --outDir dist-test && firebase emulators:exec --only auth,firestore --project demo-currio \"sh tests/emulated.sh\""
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
