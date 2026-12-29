@@ -22,6 +22,7 @@ import { Render } from "../notes/Notes";
 import { EASE_CURRIO, FlipCard, ProgressRing } from "../../components/ui/Motion";
 import { SlidingNumber, SpotlightCard, StripeGuides } from "../../components/ui/effects";
 import { onTabKeyDown } from "../../lib/tabs";
+import { pluralize } from "../../lib/format";
 import type { CardReview, Deck, Flashcard, Summary } from "../../types";
 
 const REVISION_TABS = ["queue", "decks", "cards", "history"] as const;
@@ -228,9 +229,10 @@ export default function Revision() {
         <div className="grow">
           <h1>Revision Center</h1>
           <p className="text-sm tabular">
-            SM-2 spaced repetition · {due.data?.length || 0} due today
+            Spaced repetition · {due.data?.length || 0} due today
             {overdueCount > 0 ? ` (${overdueCount} overdue)` : ""} ·{" "}
-            {totalInDeck} cards · {decks.data?.length || 0} decks
+            {pluralize(totalInDeck, "card")} ·{" "}
+            {pluralize(decks.data?.length || 0, "deck")}
           </p>
         </div>
         <input

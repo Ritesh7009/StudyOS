@@ -432,7 +432,7 @@ export default function Landing() {
                       Saved to revision deck
                     </strong>
                     <span className="text-[11px] tabular text-[var(--muted)]">
-                      Timestamp {lesson.timestamp} · SM-2 queued
+                      Timestamp {lesson.timestamp} · Spaced repetition
                     </span>
                   </div>
                 </motion.div>
@@ -494,12 +494,12 @@ export default function Landing() {
                     <div className="lp-frame-stage" aria-live="polite">
                       <AnimatePresence mode="wait">
                         <motion.div
-                          key={lesson.id}
+                          key={subject + "-" + lesson.id}
                           className="lp-frame-media"
-                          initial={{ opacity: 0.35, scale: 0.99 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          exit={{ opacity: 0.35, scale: 0.99 }}
-                          transition={{ duration: 0.22, ease: EASE_CURRIO }}
+                          initial={reduced ? false : { opacity: 0.35, scale: 0.99 }}
+                          animate={{ opacity: 1, scale: 1, pointerEvents: "auto" }}
+                          exit={reduced ? { opacity: 0, pointerEvents: "none" } : { opacity: 0.35, scale: 0.99, pointerEvents: "none" }}
+                          transition={{ duration: reduced ? 0 : 0.22, ease: EASE_CURRIO }}
                         >
                           {lesson.code ? (
                             <div className="lp-editor-box">
@@ -525,21 +525,22 @@ export default function Landing() {
                         </span>
                         <time className="font-mono text-[var(--accent)]">{lesson.timestamp}</time>
                       </div>
-                      <AnimatePresence mode="wait">
-                        <motion.div
-                          key={lesson.id + "-copy"}
-                          initial={{ opacity: 0, y: 6 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: -4 }}
-                          transition={{ duration: 0.18, ease: EASE_CURRIO }}
-                          className="lp-note-body"
-                        >
-                          <p>{lesson.note}</p>
-                          <Link to={demo} className="lp-inline-cta">
-                            Open in demo workspace <ArrowRight className="w-3.5 h-3.5" />
-                          </Link>
-                        </motion.div>
-                      </AnimatePresence>
+                      <div className="lp-note-body">
+                        <AnimatePresence mode="wait">
+                          <motion.p
+                            key={subject + "-" + lesson.id + "-copy"}
+                            initial={reduced ? false : { opacity: 0, y: 6 }}
+                            animate={{ opacity: 1, y: 0, pointerEvents: "auto" }}
+                            exit={reduced ? { opacity: 0, pointerEvents: "none" } : { opacity: 0, y: -4, pointerEvents: "none" }}
+                            transition={{ duration: reduced ? 0 : 0.18, ease: EASE_CURRIO }}
+                          >
+                            {lesson.note}
+                          </motion.p>
+                        </AnimatePresence>
+                        <Link to={demo} className="lp-inline-cta">
+                          Open in demo workspace <ArrowRight className="w-3.5 h-3.5" />
+                        </Link>
+                      </div>
                     </aside>
                   </div>
 
@@ -963,8 +964,8 @@ export default function Landing() {
                   <span>Consistency heatmap</span>
                 </div>
                 <div>
-                  <strong className="font-mono tabular">SM-2</strong>
-                  <span>Spaced repetition engine</span>
+                  <strong className="font-mono tabular">SR</strong>
+                  <span>Spaced repetition</span>
                 </div>
                 <div>
                   <strong className="font-mono tabular">.ics / .md</strong>

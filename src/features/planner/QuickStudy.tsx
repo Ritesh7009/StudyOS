@@ -93,18 +93,46 @@ export default function QuickStudy() {
 
   const recommended = useMemo(() => {
     const today = day();
+    const earliestTaskDateByLesson = new Map<string, string>();
+    const earliestTaskDateByCourse = new Map<string, string>();
+    for (const t of tasks.data || []) {
+      if (t.done || !t.date) continue;
+      if (t.lesson_id) {
+        const prev = earliestTaskDateByLesson.get(t.lesson_id);
+        if (!prev || t.date < prev) earliestTaskDateByLesson.set(t.lesson_id, t.date);
+      }
+      if (t.course_id) {
+        const prev = earliestTaskDateByCourse.get(t.course_id);
+        if (!prev || t.date < prev) earliestTaskDateByCourse.set(t.course_id, t.date);
+      }
+    }
     const pendingPractice = (practice.data || [])
       .filter((p) => !p.done)
-      .map((p) => ({ id: p.id, title: p.title }));
+      .map((p) => ({
+        id: p.id,
+        title: p.title,
+        course_id: p.course_id,
+        lesson_id: p.lesson_id,
+        scheduled_date:
+          (p.lesson_id ? earliestTaskDateByLesson.get(p.lesson_id) : undefined) ??
+          (p.course_id ? earliestTaskDateByCourse.get(p.course_id) : undefined) ??
+          null,
+      }));
     const unresolvedMistakes = (mistakes.data || [])
       .filter((m) => !m.resolved)
-      .map((m) => ({ id: m.id, title: m.title, topic: m.topic }));
+      .map((m) => ({
+        id: m.id,
+        title: m.title,
+        topic: m.topic,
+        course_id: m.course_id,
+      }));
     const todayTasks = (tasks.data || [])
-      .filter((t) => t.date === today && !t.done)
+      .filter((t) => !!t.date && t.date <= today && !t.done)
       .map((t) => ({
         id: t.id,
         title: t.title,
         minutes: t.minutes,
+        date: t.date,
         course_id: t.course_id,
         lesson_id: t.lesson_id,
       }));
@@ -121,6 +149,7 @@ export default function QuickStudy() {
 
     return buildQuickStudyPlan({
       targetMinutes,
+      today,
       currentCourse,
       currentLesson: currentLesson
         ? {
@@ -318,8 +347,8 @@ export default function QuickStudy() {
         <div className="grow stack !gap-0.5">
           <h1>Quick Study</h1>
           <p className="text-sm muted">
-            Deterministic guided sessions built from your current lesson, due
-            reviews, practice items, and Mistake Notebook.
+            Study sessions based on your current plan, due reviews, practice
+            items, and Mistake Notebook.
           </p>
         </div>
         <Button variant="ghost" asChild>

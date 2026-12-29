@@ -17,6 +17,7 @@ import { Button } from "../../components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "../../components/ui/primitives";
 import ConsistencyHeatmap from "../../components/ui/ConsistencyHeatmap";
 import { day, dates } from "../planner/Planner";
+import { formatDays, formatDurationMinutes, pluralize } from "../../lib/format";
 import type { AnalyticsData, Summary, Item } from "../../types";
 import { Courses } from "../courses/List";
 
@@ -55,13 +56,11 @@ export function Activity({ compact = false }: { compact?: boolean }) {
         </Tabs>
       </div>
       <p className="text-sm tabular">
-        {data.sessions} sessions · {data.lessons} completed lessons ·{" "}
+        {pluralize(data.sessions, "session")} · {pluralize(data.lessons, "completed lesson")} ·{" "}
         {data.practice}/{data.practice_total} practice done
       </p>
       <p className="text-xs muted tabular" aria-live="polite">
-        Past {n} days: {totalActualMin} min studied across {activeDaysInRange}{" "}
-        {activeDaysInRange === 1 ? "day" : "days"} vs. {totalPlannedMin} min
-        planned.
+        Past {n} days: {formatDurationMinutes(totalActualMin)} studied across {formatDays(activeDaysInRange)} vs. {formatDurationMinutes(totalPlannedMin)} planned.
       </p>
 
       {hasChartData ? (
@@ -184,13 +183,13 @@ export function Activity({ compact = false }: { compact?: boolean }) {
                   <div className="line row">
                     <span className="grow text-xs">Current streak</span>
                     <strong className="text-xs tabular">
-                      {data.streak_days}d
+                      {formatDays(data.streak_days)}
                     </strong>
                   </div>
                   <div className="line row">
                     <span className="grow text-xs">Longest streak</span>
                     <strong className="text-xs tabular">
-                      {data.longest_streak}d
+                      {formatDays(data.longest_streak)}
                     </strong>
                   </div>
                   <div className="line row">
@@ -257,11 +256,11 @@ export default function Analytics() {
         <div className="kpi-cell">
           <small>Actual study time</small>
           <strong className="tabular">{mins(data.actual_total_seconds)}</strong>
-          <small className="tabular">{data.sessions} logged sessions</small>
+          <small className="tabular">{pluralize(data.sessions, "logged session")}</small>
         </div>
         <div className="kpi-cell">
           <small>Planned (upcoming)</small>
-          <strong className="tabular">{data.planned_total_minutes}m</strong>
+          <strong className="tabular">{formatDurationMinutes(data.planned_total_minutes)}</strong>
           <small>From open planner tasks</small>
         </div>
         <div className="kpi-cell">
@@ -273,8 +272,8 @@ export default function Analytics() {
         </div>
         <div className="kpi-cell">
           <small>Current streak</small>
-          <strong className="tabular">{data.streak_days}d</strong>
-          <small className="tabular">Longest · {data.longest_streak}d</small>
+          <strong className="tabular">{formatDays(data.streak_days)}</strong>
+          <small className="tabular">Longest · {formatDays(data.longest_streak)}</small>
         </div>
       </div>
 
@@ -368,8 +367,7 @@ export default function Analytics() {
               </strong>
             </div>
             <small className="tabular">
-              {data.reviews_total} total reviews · {data.objective_attempts}{" "}
-              graded attempts
+              {pluralize(data.reviews_total, "total review")} · {pluralize(data.objective_attempts, "graded attempt")}
             </small>
           </section>
 

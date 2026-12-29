@@ -17,7 +17,8 @@ import { useAuth, useData } from "../../services/api";
 import { open } from "../../stores/dialog";
 import { Button } from "../../components/ui/button";
 import { mins, Icon } from "../../components/ui/common";
-import { EASE_CURRIO, ProgressRing } from "../../components/ui/Motion";
+import { EASE_CURRIO } from "../../components/ui/Motion";
+import { formatDays, formatDurationMinutes } from "../../lib/format";
 import { SlidingNumber, SpotlightCard } from "../../components/ui/effects";
 import { DashboardSkeleton } from "../../components/ui/Skeletons";
 import {
@@ -169,19 +170,6 @@ export default function Home() {
                           : "Edit curriculum"}
                       </Link>
                     </Button>
-                    {current.total > 0 && (
-                      <ProgressRing
-                        value={current.done}
-                        max={current.total}
-                        size={42}
-                        stroke={3.5}
-                        label="Course progress"
-                      >
-                        <span className="text-[10px] font-mono">
-                          {Math.round((100 * current.done) / current.total)}%
-                        </span>
-                      </ProgressRing>
-                    )}
                     <small>
                       {current.remaining
                         ? mins(current.remaining) + " left"
@@ -222,7 +210,7 @@ export default function Home() {
             <div className="row wrap !gap-1.5">
               {[15, 30, 60].map((m) => (
                 <Button key={m} variant="secondary" asChild>
-                  <Link to={`/quick-study?minutes=${m}`}>{m}m</Link>
+                  <Link to={`/quick-study?minutes=${m}`}>{formatDurationMinutes(m)}</Link>
                 </Button>
               ))}
               <Button variant="ghost" asChild>
@@ -325,8 +313,8 @@ export default function Home() {
                 {a.weekly_seconds
                   ? mins(a.weekly_seconds) +
                     " studied · " +
-                    a.streak_days +
-                    " day streak"
+                    formatDays(a.streak_days) +
+                    " streak"
                   : "Log study time in Analytics or use the lesson timer."}
               </small>
               {checklist && current && checklist}

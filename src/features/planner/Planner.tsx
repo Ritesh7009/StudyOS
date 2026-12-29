@@ -29,6 +29,7 @@ import { save, useData, remove } from "../../services/api";
 import { download } from "../../services/api";
 import type { Full, Item, Path, PlannedItem, PlannerPreview, Summary } from "../../types";
 import { buildStudyCalendar, compareTasks, deviceZone, formatClock, parseClock, timeLabel, validateTiming, type Timing } from "../../lib/studySchedule";
+import { formatDurationMinutes, pluralize } from "../../lib/format";
 import { SPRING_SNAPPY } from "../../components/ui/Motion";
 
 const PLANNER_TABS = ["Today", "Week", "Month", "Upcoming", "Backlog"] as const;
@@ -104,7 +105,7 @@ export function Tasks({
                 )}
               </div>
               <small className="tabular">
-                {t.kind} · {t.minutes} min{!compact && (t.date ? " · " + t.date : " · Backlog")}{timeLabel(t) ? " · " + timeLabel(t) : ""}
+                {t.kind} · {formatDurationMinutes(t.minutes)}{!compact && (t.date ? " · " + t.date : " · Backlog")}{timeLabel(t) ? " · " + timeLabel(t) : ""}
               </small>
             </div>
             {edit && (
@@ -445,13 +446,33 @@ export default function Planner() {
   const overdueCount =
     data?.filter((t) => t.date && t.date < today && !t.done && t.startMinute == null).length || 0;
 
+  const prefsReady = prefs.data !== undefined;
+  const prefsError = Boolean(prefs.error && !prefsReady);
+  const dailyTarget: number | null = prefsReady
+    ? Math.max(1, Number(prefs.data?.daily) || 60)
+    : null;
+
   return (
     <>
       <div className="row wrap">
         <div className="grow">
           <h1>Study Planner</h1>
-          <p className="tabular text-sm">
-            Daily target · {prefs.data?.daily || 60} min ·{" "}
+          <p className="tabular text-sm min-h-[1.4em]">
+            Daily target ·{" "}
+            {dailyTarget !== null ? (
+              <>{formatDurationMinutes(dailyTarget)}</>
+            ) : prefsError ? (
+              <button
+                type="button"
+                className="link"
+                onClick={() => void prefs.refetch()}
+              >
+                Couldn&apos;t load target (retry)
+              </button>
+            ) : (
+              <span className="muted" role="status">Loading…</span>
+            )}{" "}
+            ·{" "}
             <Link className="link" to="/settings">
               Edit preferences
             </Link>
@@ -467,7 +488,7 @@ export default function Planner() {
                 "POST",
               );
               if (res)
-                toast.success(`Rescheduled ${res.moved} overdue task(s)`);
+                toast.success(`Rescheduled ${pluralize(res.moved, "overdue task")}`);
             }}
           >
             <RotateCcw />
@@ -511,7 +532,7 @@ export default function Planner() {
                       {},
                     );
                     if (res)
-                      toast.success(`Cleared ${res.deleted} generated task(s)`);
+                      toast.success(`Cleared ${pluralize(res.deleted, "generated task")}`);
                   },
                 });
               },
@@ -566,46 +587,60 @@ export default function Planner() {
       </div>
 
       {tab === "Today" && data && (() => {
-        const cap = prefs.data?.daily || 60;
         const todayTasks = data.filter((t) => t.date === today);
         const plannedMin = todayTasks.reduce((s, t) => s + (t.minutes || 0), 0);
         const doneMin = todayTasks
           .filter((t) => t.done)
           .reduce((s, t) => s + (t.minutes || 0), 0);
         const remainingTaskMin = Math.max(0, plannedMin - doneMin);
-        const availableMin = Math.max(0, cap - plannedMin);
-        const overCap = plannedMin > cap;
+        const cap = dailyTarget;
+        const availableMin = cap !== null ? Math.max(0, cap - plannedMin) : null;
+        const overCap = cap !== null && plannedMin > cap;
         return (
           <div className="card stack">
             <div className="row wrap">
               <strong className="text-sm grow">Today&apos;s capacity</strong>
-              <small className={"tabular" + (overCap ? " amber" : "")}>
-                {plannedMin} of {cap} minutes scheduled
-                {overCap ? ` · ${plannedMin - cap} min over target` : ""}
-              </small>
+              {cap !== null ? (
+                <small className={"tabular" + (overCap ? " amber" : "")}>
+                  {formatDurationMinutes(plannedMin)} of {formatDurationMinutes(cap)} scheduled
+                  {overCap ? ` · ${formatDurationMinutes(plannedMin - cap)} over target` : ""}
+                </small>
+              ) : prefsError ? (
+                <small className="muted">Target unavailable · {formatDurationMinutes(plannedMin)} scheduled</small>
+              ) : (
+                <small className="muted" role="status">Loading your daily target…</small>
+              )}
             </div>
-            <progress
-              value={Math.min(plannedMin, cap)}
-              max={cap}
-              aria-label="Daily study capacity"
-            />
+            {cap !== null ? (
+              <progress
+                value={Math.min(plannedMin, cap)}
+                max={cap}
+                aria-label="Daily study capacity"
+              />
+            ) : (
+              <div className="skeleton !h-2 !rounded-full" aria-hidden="true" />
+            )}
             <div className="capacity-metrics">
               <div>
                 <small>Scheduled</small>
-                <strong className="tabular">{plannedMin} min</strong>
+                <strong className="tabular">{formatDurationMinutes(plannedMin)}</strong>
               </div>
               <div>
                 <small>Completed</small>
-                <strong className="tabular">{doneMin} min</strong>
+                <strong className="tabular">{formatDurationMinutes(doneMin)}</strong>
               </div>
               <div>
                 <small>Remaining</small>
-                <strong className="tabular">{remainingTaskMin} min</strong>
+                <strong className="tabular">{formatDurationMinutes(remainingTaskMin)}</strong>
               </div>
               <div>
                 <small>{overCap ? "Over target" : "Available"}</small>
                 <strong className={"tabular" + (overCap ? " amber" : "")}>
-                  {overCap ? `+${plannedMin - cap}` : availableMin} min
+                  {cap === null
+                    ? "—"
+                    : overCap
+                      ? `+${formatDurationMinutes(plannedMin - cap)}`
+                      : formatDurationMinutes(availableMin)}
                 </strong>
               </div>
             </div>
@@ -631,8 +666,12 @@ export default function Planner() {
             {range.map((d, i) => {
               const dayTasks = items.filter((t) => t.date === d);
               const dayMins = dayTasks.reduce((sum, t) => sum + (t.minutes || 0), 0);
-              const dayCap = prefs.data?.daily || 60;
-              const fillPct = Math.min(100, Math.round((dayMins / Math.max(1, dayCap)) * 100));
+              const dayCap = dailyTarget;
+              const isOver = dayCap !== null && dayMins > dayCap;
+              const fillPct =
+                dayCap !== null
+                  ? Math.min(100, Math.round((dayMins / Math.max(1, dayCap)) * 100))
+                  : 0;
               return (
               <div
                 key={d}
@@ -667,15 +706,15 @@ export default function Planner() {
                     <strong className="tabular">{Number(d.slice(-2))}</strong>
                   </small>
                   {dayMins > 0 && (
-                    <small className={"tabular text-[10px]" + (dayMins > dayCap ? " amber" : "")}>
-                      {dayMins}m
+                    <small className={"tabular text-[10px]" + (isOver ? " amber" : "")}>
+                      {formatDurationMinutes(dayMins)}
                     </small>
                   )}
                 </div>
-                {dayMins > 0 && (
+                {dayMins > 0 && dayCap !== null && (
                   <div className="cal-cap-track" aria-hidden="true">
                     <div
-                      className={"cal-cap-fill" + (dayMins > dayCap ? " is-over" : "")}
+                      className={"cal-cap-fill" + (isOver ? " is-over" : "")}
                       style={{ width: `${fillPct}%` }}
                     />
                   </div>

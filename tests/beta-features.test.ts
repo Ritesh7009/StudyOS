@@ -27,6 +27,13 @@ import {
   writeOfflineNote,
   type StorageLike,
 } from "../src/lib/storage.ts";
+import {
+  classifyAppError,
+  formatDays,
+  formatDurationMinutes,
+  formatDurationSeconds,
+  pluralize,
+} from "../src/lib/format.ts";
 
 function memoryStorage(initial: Record<string, string> = {}, failWrites = false): StorageLike & { dump(): Record<string, string> } {
   const map = new Map(Object.entries(initial));
@@ -372,4 +379,175 @@ test("effectiveDesktopAlerts reflects live browser notification permission", () 
   assert.equal(effectiveDesktopAlerts(true, "default"), false);
   assert.equal(effectiveDesktopAlerts(true, "unsupported"), false);
   assert.equal(effectiveDesktopAlerts(false, "granted"), false);
+});
+
+test("formatDurationMinutes and formatDurationSeconds handle edge cases and large durations cleanly", () => {
+  assert.equal(formatDurationMinutes(0), "0 min");
+  assert.equal(formatDurationMinutes(1), "1 min");
+  assert.equal(formatDurationMinutes(45), "45 min");
+  assert.equal(formatDurationMinutes(60), "1h");
+  assert.equal(formatDurationMinutes(90), "1h 30m");
+  assert.equal(formatDurationMinutes(14370), "239h 30m");
+  assert.equal(formatDurationMinutes(-15), "0 min");
+  assert.equal(formatDurationMinutes(Number.NaN), "0 min");
+  assert.equal(formatDurationMinutes(null), "0 min");
+  assert.equal(formatDurationMinutes(undefined), "0 min");
+
+  assert.equal(formatDurationSeconds(0), "0 min");
+  assert.equal(formatDurationSeconds(1), "1 min");
+  assert.equal(formatDurationSeconds(60), "1 min");
+  assert.equal(formatDurationSeconds(61), "2 min");
+  assert.equal(formatDurationSeconds(3600), "1h");
+  assert.equal(formatDurationSeconds(5400), "1h 30m");
+  assert.equal(formatDurationSeconds(14370 * 60), "239h 30m");
+  assert.equal(formatDurationSeconds(-10), "0 min");
+  assert.equal(formatDurationSeconds(Number.NaN), "0 min");
+  assert.equal(formatDurationSeconds(null), "0 min");
+});
+
+test("formatDays and pluralize handle singular, plural, zero, and invalid values", () => {
+  assert.equal(formatDays(0), "0 days");
+  assert.equal(formatDays(1), "1 day");
+  assert.equal(formatDays(7), "7 days");
+  assert.equal(formatDays(-3), "0 days");
+  assert.equal(formatDays(null), "0 days");
+  assert.equal(formatDays(undefined), "0 days");
+
+  for (const word of ["deck", "module", "lesson", "card", "task", "session", "mistake"]) {
+    assert.equal(pluralize(0, word), `0 ${word}s`);
+    assert.equal(pluralize(1, word), `1 ${word}`);
+    assert.equal(pluralize(2, word), `2 ${word}s`);
+  }
+});
+
+test("classifyAppError maps failures to plain user-facing copy and sanitizes reference codes", () => {
+  const fallback = "We couldn't load your mistakes. Please try again.";
+
+  const offline = classifyAppError(new Error("Failed to fetch while offline"), fallback);
+  assert.equal(offline.kind, "offline");
+  assert.doesNotMatch(offline.message, /firestore\.rules/i);
+
+  const auth = classifyAppError({ code: "auth/id-token-expired", message: "token expired" }, fallback);
+  assert.equal(auth.kind, "auth");
+  assert.equal(auth.code, "auth/id-token-expired");
+
+  const perm = classifyAppError({ code: "permission-denied", message: "Missing or insufficient permissions for firestore.rules" }, fallback);
+  assert.equal(perm.kind, "permission");
+  assert.equal(perm.message, fallback);
+  assert.doesNotMatch(perm.message, /firestore\.rules/i);
+  assert.doesNotMatch(perm.recovery, /firestore\.rules/i);
+  assert.equal(perm.code, "permission-denied");
+
+  const notFound = classifyAppError({ code: "not-found", message: "404 Not Found" }, fallback);
+  assert.equal(notFound.kind, "not_found");
+
+  const validation = classifyAppError(new Error("Title is required"), fallback);
+  assert.equal(validation.kind, "validation");
+
+  const server = classifyAppError(new Error("Unexpected crash"), fallback);
+  assert.equal(server.kind, "server");
+
+  // Unsafe strings containing URLs, user paths, or tokens must never be surfaced as reference codes.
+  assert.equal(
+    classifyAppError({ code: "https://example.com/secret", message: "oops" }, fallback).code,
+    undefined,
+  );
+  assert.equal(
+    classifyAppError({ code: "/users/abc123/private", message: "oops" }, fallback).code,
+    undefined,
+  );
+  assert.equal(
+    classifyAppError({ code: "token_leak_123", message: "oops" }, fallback).code,
+    undefined,
+  );
+});
+
+test("buildQuickStudyPlan ranks overdue tasks, active-course items, skips future practice, and respects minute targets", () => {
+  const course = {
+    id: "c-active",
+    title: "System Design",
+    category: "Engineering",
+    cover: "Alpine",
+    archived: false,
+    difficulty: "Intermediate",
+    tags: "",
+    description: "",
+    objectives: "",
+    prerequisites: "",
+    deadline: null,
+    version: 1,
+    total: 10,
+    done: 3,
+    duration: 7200,
+    remaining: 4800,
+    count: 10,
+    created_at: "",
+    updated_at: "",
+  };
+
+  for (const target of [15, 30, 60]) {
+    const plan = buildQuickStudyPlan({
+      targetMinutes: target,
+      today: "2026-12-29",
+      currentCourse: course,
+      currentLesson: { id: "l-cur", title: "Caching Strategies", duration: 1500, seconds: 300 },
+      dueCards: 8,
+      todayTasks: [
+        { id: "t-today", title: "Read load balancing notes", minutes: 10, date: "2026-12-29", course_id: "c-active", lesson_id: "l-other" },
+        { id: "t-overdue", title: "Finish rate limiter task", minutes: 10, date: "2026-12-27", course_id: "c-active", lesson_id: "l-old" },
+      ],
+      pendingPractice: [
+        { id: "p-future", title: "Week 4: Sharding", course_id: "c-other", scheduled_date: "2027-01-12" },
+        { id: "p-active", title: "Design LRU cache", course_id: "c-active", lesson_id: "l-cur", scheduled_date: "2026-12-29" },
+      ],
+      unresolvedMistakes: [
+        { id: "m-other", title: "CSS flex bug", topic: "Frontend", course_id: "c-other" },
+        { id: "m-active", title: "Cache stampede", topic: "Caching", course_id: "c-active" },
+      ],
+    });
+    assert.equal(
+      plan.reduce((sum, step) => sum + step.minutes, 0),
+      target,
+      `Expected allocated minutes to equal ${target}`,
+    );
+    const taskStep = plan.find((s) => s.kind === "task");
+    if (taskStep) {
+      assert.equal(taskStep.id, "task-t-overdue");
+      assert.equal(taskStep.subtitle, "Overdue task");
+    }
+    const practiceStep = plan.find((s) => s.kind === "practice");
+    if (practiceStep) {
+      assert.equal(practiceStep.id, "practice-p-active");
+      assert.equal(practiceStep.subtitle, "Practice what you’ve learned");
+    }
+    const mistakeStep = plan.find((s) => s.kind === "mistakes");
+    if (mistakeStep) {
+      assert.equal(mistakeStep.id, "mistake-m-active");
+    }
+  }
+
+  // Future-scheduled practice is skipped when relevant current learning work exists.
+  const skippedFuture = buildQuickStudyPlan({
+    targetMinutes: 30,
+    today: "2026-12-29",
+    currentCourse: course,
+    currentLesson: { id: "l-cur", title: "Caching Strategies", duration: 1800, seconds: 0 },
+    pendingPractice: [
+      { id: "p-future", title: "Week 4: Sharding", course_id: "c-other", scheduled_date: "2027-01-15" },
+    ],
+  });
+  assert.ok(!skippedFuture.some((s) => s.id === "practice-p-future"));
+  assert.equal(skippedFuture.reduce((sum, step) => sum + step.minutes, 0), 30);
+
+  // Empty practice queue still produces a valid balanced plan.
+  const emptyPractice = buildQuickStudyPlan({
+    targetMinutes: 30,
+    today: "2026-12-29",
+    currentCourse: course,
+    currentLesson: { id: "l-cur", title: "Caching Strategies", duration: 600, seconds: 0 },
+    pendingPractice: [],
+    dueCards: 5,
+  });
+  assert.ok(!emptyPractice.some((s) => s.kind === "practice"));
+  assert.equal(emptyPractice.reduce((sum, step) => sum + step.minutes, 0), 30);
 });

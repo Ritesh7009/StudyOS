@@ -524,7 +524,7 @@ export function Help() {
           Open any lesson to study in the 3-pane workspace with theater mode,
           focus mode, timestamped notes, bookmarks, resources, and practice.
           Save flashcards from notes or create decks inside Revision to review
-          with SM-2 spaced repetition. Use Space to reveal an answer and keys 1–4 to rate it.
+          with spaced repetition. Use Space to reveal an answer and keys 1–4 to rate it.
         </p>
         <h2>Track study time</h2>
         <p>

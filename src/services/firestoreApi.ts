@@ -996,10 +996,10 @@ async function request<T>(
             lower.includes("verify your email")
               ? "Verify your email address, then retry exporting."
               : lower.includes("permission")
-                ? "Permission denied by Firestore security rules. Ensure updated firestore.rules are published for this database."
+                ? "We couldn't access this data right now. Sign in again or retry later."
                 : lower.includes("offline") || lower.includes("unavailable") || lower.includes("could not reach")
-                  ? "Cloud Firestore could not be reached. Check your connection and retry."
-                  : "Temporary read failure. Retry exporting in a moment.";
+                  ? "You appear to be offline. Check your connection and retry."
+                  : "A temporary problem prevented exporting this data. Retry in a moment.";
           return {
             items: [] as Record<string, unknown>[],
             warning: `${name} could not be exported: ${reason}`,
@@ -2269,7 +2269,7 @@ async function request<T>(
       if (includeRevision && dueCount > 0) {
         const revMin = Math.min(daily, Math.max(10, Math.min(25, dueCount * 2)));
         for (const d of studyDates) {
-          items.push({ title: `Flashcard revision (${dueCount} due)`, lesson_id: null, course_id: null, date: d, minutes: revMin, kind: "Revision", reason: "Daily SM-2 revision block" });
+          items.push({ title: `Flashcard revision (${dueCount} due)`, lesson_id: null, course_id: null, date: d, minutes: revMin, kind: "Revision", reason: "Daily spaced repetition block" });
           used[d] += revMin;
         }
       }

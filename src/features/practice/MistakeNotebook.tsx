@@ -14,6 +14,7 @@ import {
 import { toast } from "sonner";
 import { useData, save, remove, download } from "../../services/api";
 import { Button } from "../../components/ui/button";
+import { classifyAppError } from "../../lib/format";
 import { Modal, values } from "../../components/ui/common";
 import { SpotlightCard } from "../../components/ui/effects";
 import { ListPageSkeleton } from "../../components/ui/Skeletons";
@@ -344,22 +345,17 @@ export default function MistakeNotebook() {
   }
 
   if (error) {
-    const code = String((error as { code?: unknown })?.code || "");
-    const lower = `${code} ${error.message}`.toLowerCase();
-    const guidance = lower.includes("verify your email")
-      ? "Verify your email address, then retry loading your Mistake Notebook."
-      : lower.includes("permission")
-        ? "Access to the mistakes collection was denied by Firestore security rules. Ensure updated firestore.rules are published for this database."
-        : lower.includes("offline") || lower.includes("unavailable") || lower.includes("could not reach")
-          ? "Cloud Firestore could not be reached. Check your connection and retry."
-          : "A temporary error prevented loading your Mistake Notebook. Please retry.";
+    const info = classifyAppError(
+      error,
+      "We couldn't load your mistakes. Please try again.",
+    );
     return (
       <section className="card stack" role="alert">
         <div className="row !gap-2">
           <AlertCircle className="w-4 h-4 text-[var(--amber)] shrink-0" />
-          <strong>Mistake Notebook could not load yet</strong>
+          <strong>{info.message}</strong>
         </div>
-        <p className="text-sm muted">{guidance}</p>
+        <p className="text-sm muted">{info.recovery}</p>
         <div className="row wrap !gap-2">
           <Button
             variant="secondary"
@@ -369,8 +365,13 @@ export default function MistakeNotebook() {
             <RotateCcw />
             {isFetching ? "Retrying…" : "Retry"}
           </Button>
-          {code && <small className="muted font-mono">Code: {code}</small>}
         </div>
+        {info.code && (
+          <details className="text-xs muted">
+            <summary className="cursor-pointer">Technical details</summary>
+            <p className="mt-1 font-mono">Reference code: {info.code}</p>
+          </details>
+        )}
       </section>
     );
   }

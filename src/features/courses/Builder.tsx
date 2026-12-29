@@ -1,4 +1,5 @@
 import { BuilderSkeleton } from "../../components/ui/Skeletons";
+import { pluralize } from "../../lib/format";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
@@ -620,7 +621,7 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
             {[
               c.difficulty,
               c.category,
-              modules.length + " modules",
+              pluralize(modules.length, "module"),
               lessons.some((l) => l.duration) &&
                 time(lessons.reduce((sum, l) => sum + l.duration, 0)),
               c.deadline && "Due " + c.deadline,

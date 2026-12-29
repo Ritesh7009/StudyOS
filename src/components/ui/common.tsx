@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { Button } from "./button";
+import { formatDurationSeconds } from "../../lib/format";
 export function Logo() {
   return (
     <div className="logo">
@@ -246,6 +247,5 @@ export function time(n: number) {
     .join(":");
 }
 export function mins(seconds: number) {
-  const n = Math.ceil(seconds / 60);
-  return n > 59 ? Math.floor(n / 60) + "h " + (n % 60) + "m" : n + " min";
+  return formatDurationSeconds(seconds);
 }
