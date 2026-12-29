@@ -13,14 +13,10 @@ export function Logo() {
   return (
     <div className="logo">
       <img
-        src="/currio-mark.png"
+        src="/logo.svg"
         alt=""
         width="34"
         height="34"
-        onError={(event) => {
-          if (!event.currentTarget.src.endsWith("/logo.svg"))
-            event.currentTarget.src = "/logo.svg";
-        }}
       />
       <span className="logo-text">Currio</span>
     </div>
@@ -75,7 +71,12 @@ export function applyThemeMode(mode: ThemeMode) {
   } catch {
     // ignore storage errors
   }
-  document.documentElement.classList.toggle("light", resolveLightTheme(mode));
+  const isLight = resolveLightTheme(mode);
+  document.documentElement.classList.toggle("light", isLight);
+  const color = isLight ? "#FAFAFA" : "#0D0D10";
+  document
+    .querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')
+    .forEach((m) => m.setAttribute("content", color));
   window.dispatchEvent(new Event("studyos:theme"));
 }
 export function toggleTheme() {

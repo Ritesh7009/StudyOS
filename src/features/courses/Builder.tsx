@@ -1,6 +1,7 @@
 import { BuilderSkeleton } from "../../components/ui/Skeletons";
 import { pluralize } from "../../lib/format";
 import { useEffect, useState, type ReactNode } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   DndContext,
@@ -383,12 +384,21 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
             {head}
           </Sort>
         )}
-        {!hidden && m.description?.trim() && (
-          <p className="text-sm opacity-80 px-2 pb-2 whitespace-pre-wrap">
-            {m.description}
-          </p>
-        )}
+        <AnimatePresence initial={false}>
         {!hidden && (
+          <motion.div
+            key="mod-body"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            style={{ overflow: "hidden" }}
+          >
+            {m.description?.trim() && (
+              <p className="text-sm opacity-80 px-2 pb-2 whitespace-pre-wrap">
+                {m.description}
+              </p>
+            )}
           <SortableContext
             items={shownLessons.map((l) => l.id)}
             strategy={verticalListSortingStrategy}
@@ -441,7 +451,7 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
                         }
                       />
                       {title}
-                      <div className="row !gap-0">
+                      <div className="row !gap-0 builder-row-actions">
                         <Icon
                           title="Edit lesson"
                           onClick={() =>
@@ -607,7 +617,9 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
               !m.lessons.length && <p className="line">No lessons yet</p>
             )}
           </SortableContext>
+          </motion.div>
         )}
+        </AnimatePresence>
       </div>
     );
   }

@@ -1,5 +1,6 @@
 import { confirmDialog } from "../../stores/confirm";
 import { useState, useEffect } from "react";
+import { motion } from "motion/react";
 import { Link } from "react-router-dom";
 import {
   Trash2,
@@ -23,6 +24,7 @@ import {
   CopyConfirmButton,
   SpotlightCard,
 } from "../../components/ui/effects";
+import { SPRING_SNAPPY } from "../../components/ui/Motion";
 import type { AttemptItem, Lesson, PracticeItem, Summary } from "../../types";
 
 const PRACTICE_KINDS = [
@@ -691,7 +693,7 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
       {!lesson && (
         <div className="row wrap">
           <div
-            className="tabs row wrap grow"
+            className="currio-seg"
             role="tablist"
             aria-label="Practice categories"
             onKeyDown={(e) => onTabKeyDown(e, PRACTICE_TABS, tab, setTab)}
@@ -709,11 +711,20 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
                 key={id}
                 role="tab"
                 type="button"
+                className="currio-seg-btn"
                 aria-selected={tab === id}
                 tabIndex={tab === id ? 0 : -1}
                 onClick={() => setTab(id)}
               >
-                {label}
+                {tab === id && (
+                  <motion.span
+                    layoutId="practice-tab-pill"
+                    className="currio-seg-thumb"
+                    transition={SPRING_SNAPPY}
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="currio-seg-label">{label}</span>
               </button>
             ))}
           </div>

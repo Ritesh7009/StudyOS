@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import Routines from "./Routines";
 import { Link } from "react-router-dom";
 import {
   Pencil,
   Trash2,
   Plus,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -15,6 +16,7 @@ import {
   Circle,
   CalendarX2,
   ListVideo,
+  Play,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
@@ -84,79 +86,172 @@ export function Tasks({
   edit?: (t: Task) => void;
   compact?: boolean;
 }) {
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   return (
-    <div>
+    <div className="task-list">
       {!items.length ? (
-        <p className="text-sm">No tasks scheduled.</p>
+        <p className="text-sm muted">No tasks scheduled.</p>
       ) : (
-        [...items].sort(compareTasks).map((t) => (
-          <div className="line row" key={t.id}>
-            <TaskCompletion task={t} />
-            <div className="grow min-w-0">
-              <div className={(compact ? "break-words " : "truncate ") + "text-sm " + (t.done ? "line-through" : "")}>
-                {t.course_id ? (
-                  <Link
-                    to={"/courses/" + t.course_id + (t.lesson_id ? "/learn/" + t.lesson_id : "/learn/current")}
-                  >
-                    {t.title}
-                  </Link>
-                ) : (
-                  t.title
+        [...items].sort(compareTasks).map((t) => {
+          const expanded = !compact && Boolean(edit) && expandedId === t.id;
+          return (
+            <motion.div
+              layout="position"
+              className={"task-row-wrap" + (expanded ? " is-expanded" : "") + (t.done ? " is-done" : "")}
+              key={t.id}
+              transition={{ duration: 0.18 }}
+            >
+              <div className="line row task-row-main">
+                <TaskCompletion task={t} />
+                <div className="grow min-w-0">
+                  <div className={(compact ? "break-words " : "truncate ") + "text-sm task-row-title " + (t.done ? "line-through" : "")}>
+                    {t.course_id ? (
+                      <Link
+                        to={"/courses/" + t.course_id + (t.lesson_id ? "/learn/" + t.lesson_id : "/learn/current")}
+                      >
+                        {t.title}
+                      </Link>
+                    ) : edit && !compact ? (
+                      <button
+                        type="button"
+                        className="task-row-expand-btn text-left truncate w-full"
+                        onClick={() => setExpandedId(expanded ? null : t.id)}
+                      >
+                        {t.title}
+                      </button>
+                    ) : (
+                      t.title
+                    )}
+                  </div>
+                  <small className="tabular task-row-meta">
+                    {t.kind} · {formatDurationMinutes(t.minutes)}
+                    {!compact && (t.date ? " · " + t.date : " · Backlog")}
+                    {timeLabel(t) ? " · " + timeLabel(t) : ""}
+                  </small>
+                </div>
+                {edit && (
+                  <div className="row !gap-0.5 task-row-actions">
+                    <Icon
+                      title={expanded ? "Collapse details" : "Quick details"}
+                      onClick={() => setExpandedId(expanded ? null : t.id)}
+                    >
+                      <ChevronDown className={"task-chevron" + (expanded ? " is-open" : "")} />
+                    </Icon>
+                    <Icon title="Edit task" onClick={() => edit(t)}>
+                      <Pencil />
+                    </Icon>
+                    <ActionMenu
+                      label={"Actions for task " + t.title}
+                      items={[
+                        {
+                          label: "Edit task",
+                          icon: <Pencil />,
+                          onSelect: () => edit(t),
+                        },
+                        {
+                          label: t.done ? "Mark incomplete" : "Mark complete",
+                          icon: t.done ? <Circle /> : <CheckCircle2 />,
+                          onSelect: () =>
+                            save("tasks/" + t.id, { done: !t.done }, "PATCH"),
+                        },
+                        ...(t.date
+                          ? [
+                              {
+                                label: "Move to backlog",
+                                icon: <CalendarX2 />,
+                                onSelect: () =>
+                                  save("tasks/" + t.id, { date: null }, "PATCH"),
+                              },
+                            ]
+                          : []),
+                        {
+                          label: "Delete task",
+                          icon: <Trash2 />,
+                          destructive: true,
+                          separatorBefore: true,
+                          onSelect: async () => {
+                            await remove("tasks/" + t.id, t.title, {
+                              title: "Delete task?",
+                              description:
+                                "Removes this study task from your planner. Your course lessons and completion progress are not affected.",
+                              confirmLabel: "Delete task",
+                            });
+                          },
+                        },
+                      ]}
+                    />
+                  </div>
                 )}
               </div>
-              <small className="tabular">
-                {t.kind} · {formatDurationMinutes(t.minutes)}{!compact && (t.date ? " · " + t.date : " · Backlog")}{timeLabel(t) ? " · " + timeLabel(t) : ""}
-              </small>
-            </div>
-            {edit && (
-              <div className="row !gap-0">
-                <Icon title="Edit task" onClick={() => edit(t)}>
-                  <Pencil />
-                </Icon>
-                <ActionMenu
-                  label={"Actions for task " + t.title}
-                  items={[
-                    {
-                      label: "Edit task",
-                      icon: <Pencil />,
-                      onSelect: () => edit(t),
-                    },
-                    {
-                      label: t.done ? "Mark incomplete" : "Mark complete",
-                      icon: t.done ? <Circle /> : <CheckCircle2 />,
-                      onSelect: () =>
-                        save("tasks/" + t.id, { done: !t.done }, "PATCH"),
-                    },
-                    ...(t.date
-                      ? [
-                          {
-                            label: "Move to backlog",
-                            icon: <CalendarX2 />,
-                            onSelect: () =>
-                              save("tasks/" + t.id, { date: null }, "PATCH"),
-                          },
-                        ]
-                      : []),
-                    {
-                      label: "Delete task",
-                      icon: <Trash2 />,
-                      destructive: true,
-                      separatorBefore: true,
-                      onSelect: async () => {
-                        await remove("tasks/" + t.id, t.title, {
-                          title: "Delete task?",
-                          description:
-                            "Removes this study task from your planner. Your course lessons and completion progress are not affected.",
-                          confirmLabel: "Delete task",
-                        });
-                      },
-                    },
-                  ]}
-                />
-              </div>
-            )}
-          </div>
-        ))
+              <AnimatePresence initial={false}>
+                {expanded && edit && (
+                  <motion.div
+                    className="task-inline-sheet"
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                  >
+                    <div className="task-inline-inner">
+                      <div className="row wrap !gap-2">
+                        <label className="task-inline-field">
+                          <span>Date</span>
+                          <input
+                            type="date"
+                            value={t.date || ""}
+                            onChange={(e) =>
+                              void save("tasks/" + t.id, { date: e.target.value || null }, "PATCH")
+                            }
+                          />
+                        </label>
+                        <label className="task-inline-field">
+                          <span>Minutes</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={1440}
+                            defaultValue={t.minutes}
+                            key={t.id + "-" + t.minutes}
+                            onBlur={(e) => {
+                              const next = Math.max(0, Math.min(1440, Number(e.target.value) || 0));
+                              if (next !== t.minutes)
+                                void save("tasks/" + t.id, { minutes: next }, "PATCH");
+                            }}
+                          />
+                        </label>
+                      </div>
+                      <div className="row wrap !gap-2">
+                        {t.course_id && (
+                          <Button variant="secondary" asChild>
+                            <Link
+                              to={"/courses/" + t.course_id + (t.lesson_id ? "/learn/" + t.lesson_id : "/learn/current")}
+                            >
+                              <Play />
+                              Open lesson
+                            </Link>
+                          </Button>
+                        )}
+                        <Button variant="secondary" onClick={() => edit(t)}>
+                          <Pencil />
+                          Full edit
+                        </Button>
+                        {t.date && (
+                          <Button
+                            variant="ghost"
+                            onClick={() => void save("tasks/" + t.id, { date: null }, "PATCH")}
+                          >
+                            <CalendarX2 />
+                            Backlog
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </motion.div>
+          );
+        })
       )}
     </div>
   );
@@ -411,6 +506,7 @@ function Generate({ close }: { close: () => void }) {
 export default function Planner() {
   const [tab, view] = useState<PlannerTab>("Today"),
     [edit, set] = useState<Task | null>(),
+    [newTaskDate, setNewTaskDate] = useState<string | null>(null),
     [generate, plan] = useState(false),
     [routineModal, setRoutineModal] = useState(false),
     [offset, shift] = useState(0),
@@ -551,7 +647,7 @@ export default function Planner() {
       </div>
 
       <div
-        className="tabs row wrap"
+        className="currio-seg"
         role="tablist"
         aria-label="Planner views"
         onKeyDown={(e) =>
@@ -566,7 +662,7 @@ export default function Planner() {
             key={t}
             role="tab"
             type="button"
-            className="tab-motion-btn"
+            className="currio-seg-btn"
             aria-selected={tab === t}
             tabIndex={tab === t ? 0 : -1}
             onClick={() => {
@@ -574,15 +670,15 @@ export default function Planner() {
               shift(0);
             }}
           >
-            {t}
             {tab === t && (
               <motion.span
                 layoutId="planner-tab-indicator"
-                className="tab-motion-line"
+                className="currio-seg-thumb"
                 transition={SPRING_SNAPPY}
                 aria-hidden="true"
               />
             )}
+            <span className="currio-seg-label">{t}</span>
           </button>
         ))}
       </div>
@@ -699,18 +795,32 @@ export default function Planner() {
                   await save("tasks/" + id, { date: d }, "PATCH");
                 }}
               >
-                <div className="row !gap-1 justify-between">
+                <div className="row !gap-1 justify-between cal-day-head">
                   <small>
                     {new Date(d + "T12:00").toLocaleDateString(undefined, {
                       weekday: "short",
                     })}{" "}
                     <strong className="tabular">{Number(d.slice(-2))}</strong>
                   </small>
-                  {dayMins > 0 && (
-                    <small className={"tabular text-[10px]" + (isOver ? " amber" : "")}>
-                      {formatDurationMinutes(dayMins)}
-                    </small>
-                  )}
+                  <div className="row !gap-1">
+                    {dayMins > 0 && (
+                      <small className={"tabular text-[10px]" + (isOver ? " amber" : "")}>
+                        {formatDurationMinutes(dayMins)}
+                      </small>
+                    )}
+                    <button
+                      type="button"
+                      className="cal-day-add"
+                      aria-label={`Add task for ${d}`}
+                      title={`Add task for ${d}`}
+                      onClick={() => {
+                        setNewTaskDate(d);
+                        set(null);
+                      }}
+                    >
+                      <Plus aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
                 {dayMins > 0 && dayCap !== null && (
                   <div className="cal-cap-track" aria-hidden="true">
@@ -751,7 +861,10 @@ export default function Planner() {
       {edit !== undefined && (
         <Modal
           title={edit ? "Edit task" : "New task"}
-          close={() => set(undefined)}
+          close={() => {
+            setNewTaskDate(null);
+            set(undefined);
+          }}
         >
           <form
             className="stack"
@@ -770,7 +883,10 @@ export default function Planner() {
                   edit ? "tasks/" + edit.id : "tasks",
                   { ...d, ...timing, lesson_id: d.lesson_id || null, course_id: d.course_id || null },
                   edit ? "PATCH" : "POST",
-                )) set(undefined);
+                )) {
+                  setNewTaskDate(null);
+                  set(undefined);
+                }
               } catch (e) {
                 toast.error((e as Error).message);
               }
@@ -794,7 +910,7 @@ export default function Planner() {
               <input
                 type="date"
                 name="date"
-                defaultValue={edit ? edit.date || "" : today}
+                defaultValue={edit ? edit.date || "" : newTaskDate || today}
               />
             </label>
             <div className="pair">

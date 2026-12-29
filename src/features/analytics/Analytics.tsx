@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import {
   BarChart,
   Bar,
+  CartesianGrid,
   ResponsiveContainer,
   XAxis,
   YAxis,
@@ -43,9 +44,7 @@ export function Activity({ compact = false }: { compact?: boolean }) {
     <section className="stack">
       <div className="row wrap">
         <div className="grow stack !gap-0.5">
-          <small className="uppercase tracking-wider">
-            How much did I study?
-          </small>
+          <small>How much did I study?</small>
           <h2>Learning activity</h2>
         </div>
         <Tabs value={String(n)} onValueChange={(v) => setN(Number(v))}>
@@ -67,16 +66,11 @@ export function Activity({ compact = false }: { compact?: boolean }) {
         <div className="h-56">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={chart} barGap={4}>
-              <defs>
-                <linearGradient id="currioActualGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.98} />
-                  <stop offset="100%" stopColor="var(--accent)" stopOpacity={0.55} />
-                </linearGradient>
-                <linearGradient id="currioPlannedGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--edge)" stopOpacity={0.7} />
-                  <stop offset="100%" stopColor="var(--line)" stopOpacity={0.35} />
-                </linearGradient>
-              </defs>
+              <CartesianGrid
+                vertical={false}
+                stroke="var(--border)"
+                strokeOpacity={0.55}
+              />
               <XAxis
                 dataKey="date"
                 fontSize={11}
@@ -94,13 +88,13 @@ export function Activity({ compact = false }: { compact?: boolean }) {
               />
               <Tooltip
                 cursor={{
-                  fill: "color-mix(in srgb, var(--accent) 7%, transparent)",
+                  fill: "color-mix(in srgb, var(--primary) 6%, transparent)",
                   radius: 4,
                 }}
                 contentStyle={{
                   background: "var(--surface)",
-                  border: "1px solid var(--edge)",
-                  borderRadius: "var(--radius-md)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "var(--radius-sm)",
                   boxShadow: "var(--shadow-md)",
                   fontSize: "12px",
                   fontFamily: "var(--font-mono)",
@@ -112,16 +106,16 @@ export function Activity({ compact = false }: { compact?: boolean }) {
               <Bar
                 name="Actual (min)"
                 dataKey="actual"
-                fill="url(#currioActualGrad)"
+                fill="var(--brand-accent)"
                 radius={[4, 4, 0, 0]}
-                maxBarSize={30}
+                maxBarSize={28}
               />
               <Bar
                 name="Planned (min)"
                 dataKey="planned"
-                fill="url(#currioPlannedGrad)"
+                fill="var(--edge)"
                 radius={[4, 4, 0, 0]}
-                maxBarSize={30}
+                maxBarSize={28}
               />
             </BarChart>
           </ResponsiveContainer>

@@ -448,7 +448,7 @@ export default function DemoWorkspace() {
               {active.code ? (
                 <div className="dm-code-frame">
                   <div className="dm-code-head">
-                    <FileCode2 className="w-4 h-4 text-[#a5b4fc]" />
+                    <FileCode2 className="w-4 h-4 text-[#a298ff]" />
                     <span>{active.file || "lesson.py"}</span>
                   </div>
                   <pre>

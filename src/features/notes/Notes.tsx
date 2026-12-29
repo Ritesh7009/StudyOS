@@ -46,7 +46,9 @@ import { Button } from "../../components/ui/button";
 import { confirmDialog } from "../../stores/confirm";
 import { safeHref, type Deck, type Note, type Summary } from "../../types";
 import useDebounce from "../../hooks/useDebounce";
+import { motion } from "motion/react";
 import { CopyConfirmButton } from "../../components/ui/effects";
+import { SPRING_SNAPPY } from "../../components/ui/Motion";
 
 type Props = {
   lesson?: string;
@@ -67,6 +69,27 @@ const mdSchema = {
   },
 };
 
+function CodeBlock({ children }: { children: React.ReactNode }) {
+  const preRef = useRef<HTMLPreElement>(null);
+  return (
+    <div className="code-block">
+      <CopyConfirmButton
+        className="btn secondary"
+        label="Copy"
+        copiedLabel="Copied"
+        onCopy={() => {
+          const text = preRef.current?.querySelector("code")?.textContent;
+          if (!text) return;
+          void navigator.clipboard.writeText(text).catch(() => {
+            toast.error("Could not copy code");
+          });
+        }}
+      />
+      <pre ref={preRef}>{children}</pre>
+    </div>
+  );
+}
+
 export function Render({
   body,
   seek,
@@ -80,33 +103,7 @@ export function Render({
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[[rehypeSanitize, mdSchema], rehypeHighlight]}
         components={{
-          pre: ({ children }) => (
-            <div className="code-block">
-              <Button
-                className="icon"
-                type="button"
-                variant="secondary"
-                title="Copy code"
-                aria-label="Copy code"
-                onClick={async (e) => {
-                  const text =
-                    e.currentTarget.parentElement?.querySelector(
-                      "code",
-                    )?.textContent;
-                  try {
-                    if (!text) throw Error();
-                    await navigator.clipboard.writeText(text);
-                    toast.success("Code copied");
-                  } catch {
-                    toast.error("Could not copy code");
-                  }
-                }}
-              >
-                <Copy />
-              </Button>
-              <pre>{children}</pre>
-            </div>
-          ),
+          pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
           a: ({ href, children }) => {
             if (seek && href?.match(/^#t=\d+$/)) {
               return (
@@ -162,7 +159,10 @@ export function Editor({
     [status, setStatus] = useState(note ? "Saved" : "Untouched"),
     [saveFailed, setSaveFailed] = useState(false),
     [mode, setMode] = useState<"split" | "edit" | "preview">("split"),
-    [hasDraftNotice, setHasDraftNotice] = useState(false);
+    [hasDraftNotice, setHasDraftNotice] = useState(false),
+    [slashIdx, setSlashIdx] = useState(0),
+    [slashOpen, setSlashOpen] = useState(false),
+    [slashQuery, setSlashQuery] = useState("");
 
   const area = useRef<HTMLTextAreaElement>(null),
     stored = useRef(note),
@@ -424,7 +424,7 @@ export function Editor({
       />
       <div className="row wrap">
         <div
-          className="tabs row"
+          className="currio-seg"
           role="tablist"
           aria-label="Editor view mode"
           onKeyDown={(e) =>
@@ -440,12 +440,23 @@ export function Editor({
             <button
               type="button"
               role="tab"
+              className="currio-seg-btn"
               tabIndex={mode === m ? 0 : -1}
               aria-selected={mode === m}
               key={m}
               onClick={() => setMode(m)}
             >
-              {m === "split" ? "Split" : m === "edit" ? "Write" : "Preview"}
+              {mode === m && (
+                <motion.span
+                  layoutId="note-editor-mode-pill"
+                  className="currio-seg-thumb"
+                  transition={SPRING_SNAPPY}
+                  aria-hidden="true"
+                />
+              )}
+              <span className="currio-seg-label">
+                {m === "split" ? "Split" : m === "edit" ? "Write" : "Preview"}
+              </span>
             </button>
           ))}
         </div>
@@ -519,17 +530,105 @@ export function Editor({
           mode === "split" ? "grid grid-cols-1 md:grid-cols-2 gap-4" : "stack"
         }
       >
-        {mode !== "preview" && (
-          <textarea
-            rows={12}
-            ref={area}
-            aria-label="Note content"
-            placeholder="Write in Markdown (supports tables, checklists, fenced code blocks, and #t= seek links)…"
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            className="font-mono text-sm"
-          />
-        )}
+        {mode !== "preview" && (() => {
+          const slashItems = [
+            { label: "Heading", hint: "H2", before: "## ", after: "", placeholder: "Heading" },
+            { label: "Bullet list", hint: "List", before: "- ", after: "", placeholder: "Item" },
+            { label: "Checklist", hint: "Task", before: "- [ ] ", after: "", placeholder: "Task" },
+            { label: "Code block", hint: "Code", before: "```\n", after: "\n```", placeholder: "code" },
+            { label: "Callout quote", hint: "Note", before: "> ", after: "", placeholder: "Key takeaway" },
+            { label: "Link", hint: "URL", before: "[", after: "](https://)", placeholder: "label" },
+          ].filter((it) =>
+            !slashQuery || it.label.toLowerCase().includes(slashQuery.toLowerCase()),
+          );
+
+          function applySlash(it: (typeof slashItems)[number]) {
+            const a = area.current;
+            if (!a) return;
+            const pos = a.selectionStart;
+            const match = body.slice(0, pos).match(/(^|\s)\/(\w*)$/);
+            const replaceFrom = match ? pos - match[0].length + match[1].length : pos;
+            const next =
+              body.slice(0, replaceFrom) +
+              it.before +
+              it.placeholder +
+              it.after +
+              body.slice(pos);
+            setBody(next);
+            setSlashOpen(false);
+            setSlashQuery("");
+            requestAnimationFrame(() => {
+              a.focus();
+              const start = replaceFrom + it.before.length;
+              a.setSelectionRange(start, start + it.placeholder.length);
+            });
+          }
+
+          return (
+            <div className="note-editor-wrap">
+              <textarea
+                rows={12}
+                ref={area}
+                aria-label="Note content"
+                placeholder="Write in Markdown — type / for quick blocks (headings, checklists, code, callouts)…"
+                value={body}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setBody(val);
+                  const pos = e.target.selectionStart;
+                  const match = val.slice(0, pos).match(/(^|\s)\/(\w*)$/);
+                  if (match) {
+                    setSlashOpen(true);
+                    setSlashQuery(match[2] || "");
+                    setSlashIdx(0);
+                  } else {
+                    setSlashOpen(false);
+                    setSlashQuery("");
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (!slashOpen || !slashItems.length) return;
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setSlashIdx((i) => (i + 1) % slashItems.length);
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setSlashIdx((i) => (i - 1 + slashItems.length) % slashItems.length);
+                  } else if (e.key === "Enter" || e.key === "Tab") {
+                    e.preventDefault();
+                    applySlash(slashItems[slashIdx % slashItems.length]);
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    setSlashOpen(false);
+                  }
+                }}
+                className="font-mono text-sm w-full"
+              />
+              {slashOpen && slashItems.length > 0 && (
+                <div className="slash-menu" role="listbox" aria-label="Insert Markdown block">
+                  <div className="cmd-group-label">Insert block</div>
+                  {slashItems.map((it, i) => (
+                    <button
+                      key={it.label}
+                      type="button"
+                      role="option"
+                      aria-selected={i === slashIdx % slashItems.length}
+                      className={"slash-item" + (i === slashIdx % slashItems.length ? " is-active" : "")}
+                      onMouseEnter={() => setSlashIdx(i)}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        applySlash(it);
+                      }}
+                    >
+                      <span className="grow text-left">{it.label}</span>
+                      <span className="cmd-item-badge">{it.hint}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
         {mode !== "edit" && (
           <div className="card min-h-[16rem] max-h-[24rem] overflow-y-auto">
             {body.trim() ? (

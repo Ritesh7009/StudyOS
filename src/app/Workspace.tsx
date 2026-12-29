@@ -129,6 +129,7 @@ function actionIcon(path: string) {
 
 function Palette({ create }: { create: boolean }) {
   const [v, set] = useState(""),
+    [activeIdx, setActiveIdx] = useState(0),
     go = useNavigate(),
     q = useDebounce(v);
   const { data, error } = useData<SearchHit[]>(
@@ -136,7 +137,7 @@ function Palette({ create }: { create: boolean }) {
     !!q && !create,
   );
   const recent = useData<Summary[]>("courses", !create);
-  const actions: [string, string][] = [
+  const actions: [string, string, string?][] = [
     ["Create course from scratch", "course"],
     ["Create course from YouTube playlist", "playlist"],
     ["Create course from multiple playlists & videos", "multi"],
@@ -151,8 +152,8 @@ function Palette({ create }: { create: boolean }) {
   ];
   if (!create) {
     actions.push(
-      ["Toggle light/dark theme", "theme"],
-      ...nav.map(([p, t]) => [t, "/" + p] as [string, string]),
+      ["Toggle light/dark theme", "theme", "Theme"],
+      ...nav.map(([p, t]) => [t, "/" + p, "Go"] as [string, string, string]),
     );
     if (recent.data?.[0]?.lastLessonId)
       actions.unshift([
@@ -161,6 +162,7 @@ function Palette({ create }: { create: boolean }) {
           recent.data[0].id +
           "/learn/" +
           recent.data[0].lastLessonId,
+        "Resume",
       ]);
   }
   function run(path: string) {
@@ -187,87 +189,190 @@ function Palette({ create }: { create: boolean }) {
     t.toLowerCase().includes(v.toLowerCase()),
   );
 
+  // Build flat index map for unified keyboard + pointer selection
+  const flatItems: { run: () => void }[] = [];
+  const searchGroups =
+    q && !create
+      ? orderedKinds.map((kind) => ({
+          kind,
+          hits: grouped[kind].map((r) => {
+            const idx = flatItems.length;
+            flatItems.push({ run: () => run(r.path) });
+            return { r, idx };
+          }),
+        }))
+      : [];
+  const indexedActions = filteredActions.map(([label, path, hint]) => {
+    const idx = flatItems.length;
+    flatItems.push({ run: () => run(path) });
+    return { label, path, hint, idx };
+  });
+
+  useEffect(() => {
+    setActiveIdx(0);
+  }, [v, create, data?.length]);
+
+  const clampedIdx = flatItems.length
+    ? Math.min(activeIdx, flatItems.length - 1)
+    : -1;
+
+  function moveFocus(delta: number) {
+    if (!flatItems.length) return;
+    setActiveIdx((i) => (i + delta + flatItems.length) % flatItems.length);
+  }
+
   return (
     <Modal title={create ? "Create" : "Search workspace"} close={close}>
       {!create && (
-        <span className="input">
-          <Search />
+        <span className="input cmd-search-input">
+          <Search aria-hidden="true" />
           <input
             autoFocus
+            value={v}
             placeholder="Search courses, lessons, notes, flashcards, practice…"
             aria-label="Search workspace"
             onKeyDown={(e) => {
-              if (e.key === "ArrowDown" || e.key === "Enter") {
-                const container =
-                  e.currentTarget.closest(".input")?.nextElementSibling;
-                const first = container?.querySelector("button");
-                if (e.key === "Enter") first?.click();
-                else first?.focus();
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                moveFocus(1);
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                moveFocus(-1);
+              } else if (e.key === "Enter" && clampedIdx >= 0) {
+                e.preventDefault();
+                flatItems[clampedIdx]?.run();
               }
             }}
             onChange={(e) => set(e.target.value)}
           />
+          {v && (
+            <button
+              type="button"
+              className="cmd-clear-btn"
+              onClick={() => set("")}
+              aria-label="Clear search"
+            >
+              Clear
+            </button>
+          )}
         </span>
       )}
       <div
-        className="stack !gap-1 max-h-[58vh] overflow-y-auto"
+        className="cmd-list stack !gap-1 max-h-[56vh] overflow-y-auto"
+        role="listbox"
+        aria-label={create ? "Create options" : "Search results and commands"}
         onKeyDown={(e) => {
-          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          if (e.key === "ArrowDown") {
             e.preventDefault();
-            const list = [...e.currentTarget.querySelectorAll("button")];
-            list[
-              (list.indexOf(e.target as HTMLButtonElement) +
-                (e.key === "ArrowUp" ? -1 : 1) +
-                list.length) %
-                list.length
-            ]?.focus();
+            moveFocus(1);
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            moveFocus(-1);
           }
         }}
       >
         {error && <p role="alert">{error.message}</p>}
         {q && !create && orderedKinds.length === 0 && data && (
-          <small className="py-2 px-2">
-            No matching workspace records for “{q}”.
-          </small>
+          <div className="cmd-empty">
+            <small>No matching records for “{q}”.</small>
+            <div className="row wrap !gap-2">
+              <button
+                type="button"
+                className="cmd-empty-chip"
+                onClick={() => run("note")}
+              >
+                Write a note
+              </button>
+              <button
+                type="button"
+                className="cmd-empty-chip"
+                onClick={() => run("course")}
+              >
+                Create a course
+              </button>
+            </div>
+          </div>
         )}
-        {q &&
-          !create &&
-          orderedKinds.map((kind) => (
-            <div key={kind}>
-              <div className="cmd-group-label">{kind}</div>
-              {grouped[kind].map((r) => (
+        {searchGroups.map(({ kind, hits }) => (
+          <div key={kind}>
+            <div className="cmd-group-label">{kind}</div>
+            {hits.map(({ r, idx }) => {
+              const active = idx === clampedIdx;
+              return (
                 <button
-                  className="cmd-item"
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  className={"cmd-item" + (active ? " is-active" : "")}
                   key={r.kind + "-" + r.id}
+                  onPointerEnter={() => setActiveIdx(idx)}
+                  onFocus={() => setActiveIdx(idx)}
                   onClick={() => run(r.path)}
                 >
+                  {active && (
+                    <motion.span
+                      layoutId="cmd-active-pill"
+                      className="cmd-active-pill"
+                      transition={{ duration: 0.14, ease: EASE_CURRIO }}
+                      aria-hidden="true"
+                    />
+                  )}
                   {hitIcon(r.kind)}
                   <span className="truncate grow">{r.title}</span>
-                  <small>{r.kind}</small>
+                  <small className="cmd-item-kind">{r.kind}</small>
                 </button>
-              ))}
-            </div>
-          ))}
-        {filteredActions.length > 0 && (
+              );
+            })}
+          </div>
+        ))}
+        {indexedActions.length > 0 && (
           <div>
             {!create && (
               <div className="cmd-group-label">
                 {q ? "Commands" : "Quick actions"}
               </div>
             )}
-            {filteredActions.map(([label, path]) => (
-              <button key={path} className="cmd-item" onClick={() => run(path)}>
-                {actionIcon(path)}
-                <span className="truncate grow">{label}</span>
-              </button>
-            ))}
+            {indexedActions.map(({ label, path, hint, idx }) => {
+              const active = idx === clampedIdx;
+              return (
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  key={path}
+                  className={"cmd-item" + (active ? " is-active" : "")}
+                  onPointerEnter={() => setActiveIdx(idx)}
+                  onFocus={() => setActiveIdx(idx)}
+                  onClick={() => run(path)}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="cmd-active-pill"
+                      className="cmd-active-pill"
+                      transition={{ duration: 0.14, ease: EASE_CURRIO }}
+                      aria-hidden="true"
+                    />
+                  )}
+                  {actionIcon(path)}
+                  <span className="truncate grow">{label}</span>
+                  {hint && <span className="cmd-item-badge">{hint}</span>}
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
       <div className="cmd-hints" aria-hidden="true">
-        <span>↑↓ Navigate</span>
-        <span>Enter Open</span>
-        <span>Esc Close</span>
+        <span>
+          <kbd>↑</kbd>
+          <kbd>↓</kbd> Navigate
+        </span>
+        <span>
+          <kbd>↵</kbd> Open
+        </span>
+        <span>
+          <kbd>Esc</kbd> Close
+        </span>
       </div>
     </Modal>
   );

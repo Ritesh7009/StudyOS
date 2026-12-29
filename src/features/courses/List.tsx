@@ -1,5 +1,6 @@
 import { CoursesSkeleton } from "../../components/ui/Skeletons";
 import { useEffect, useState } from "react";
+import { motion } from "motion/react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Plus,
@@ -20,13 +21,16 @@ import {
 import { toast } from "sonner";
 import type { Summary, Course } from "../../types";
 import { Button } from "../../components/ui/button";
-import { Icon, mins } from "../../components/ui/common";
+import { mins } from "../../components/ui/common";
 import ActionMenu from "../../components/ui/ActionMenu";
 import { SpotlightCard } from "../../components/ui/effects";
+import { SPRING_SNAPPY } from "../../components/ui/Motion";
 import { api, download, save, useAuth, useData } from "../../services/api";
 import { confirmDeleteCourse } from "../../services/actions";
 import { open } from "../../stores/dialog";
 import useDebounce from "../../hooks/useDebounce";
+import { pluralize } from "../../lib/format";
+import { getSubjectAccent } from "../../lib/subjectColors";
 import { levels } from "./Forms";
 
 export function Meter({ done, total }: { done: number; total: number }) {
@@ -126,6 +130,7 @@ export function CourseCover({
   const url = course.usePlaylistCover && course.playlistThumbnail;
   const [failed, setFailed] = useState("");
   const showThumbnail = !!(url && url !== failed && /^https:\/\/i\.ytimg\.com\//.test(url));
+  const subject = getSubjectAccent(course.title, course.category);
   return (
     <div
       className={[
@@ -137,6 +142,8 @@ export function CourseCover({
       ]
         .filter(Boolean)
         .join(" ")}
+      data-subject={subject.key}
+      style={{ ["--subject-color" as string]: subject.cssVar }}
       aria-hidden="true"
     >
       {showThumbnail ? (
@@ -157,6 +164,7 @@ export function CourseCover({
         />
       ) : (
         <span className="cover-monogram">
+          <i className="cover-subject-dot" aria-hidden="true" />
           <span>{courseMonogram(course.title)}</span>
           {course.difficulty && <small>{course.difficulty}</small>}
         </span>
@@ -168,8 +176,8 @@ export function CourseCover({
 function metadata(c: Summary) {
   return [
     c.difficulty,
-    c.moduleCount != null && c.moduleCount + " modules",
-    c.count + " lessons",
+    c.moduleCount != null && pluralize(c.moduleCount, "module"),
+    pluralize(c.count, "lesson"),
     c.remaining
       ? mins(c.remaining) + " left"
       : c.total && c.done === c.total
@@ -499,28 +507,50 @@ export default function List() {
         </div>
 
         <div
-          className="row !gap-0.5 p-1 rounded-md border border-[var(--line)] bg-[var(--side)] self-center shrink-0"
+          className="currio-seg currio-seg-icon self-center shrink-0"
           role="group"
           aria-label="Course view mode"
         >
-          <Icon
+          <button
+            type="button"
+            className="currio-seg-btn"
+            aria-label="Grid view"
             title="Grid view"
-            pressed={view === "grid"}
+            aria-pressed={view === "grid"}
             onClick={() => switchView("grid")}
           >
-            <LayoutGrid
-              className={view === "grid" ? "text-[var(--accent)]" : ""}
-            />
-          </Icon>
-          <Icon
+            {view === "grid" && (
+              <motion.span
+                layoutId="courses-view-pill"
+                className="currio-seg-thumb"
+                transition={SPRING_SNAPPY}
+                aria-hidden="true"
+              />
+            )}
+            <span className="currio-seg-label">
+              <LayoutGrid className="w-4 h-4" />
+            </span>
+          </button>
+          <button
+            type="button"
+            className="currio-seg-btn"
+            aria-label="List view"
             title="List view"
-            pressed={view === "list"}
+            aria-pressed={view === "list"}
             onClick={() => switchView("list")}
           >
-            <ListIcon
-              className={view === "list" ? "text-[var(--accent)]" : ""}
-            />
-          </Icon>
+            {view === "list" && (
+              <motion.span
+                layoutId="courses-view-pill"
+                className="currio-seg-thumb"
+                transition={SPRING_SNAPPY}
+                aria-hidden="true"
+              />
+            )}
+            <span className="currio-seg-label">
+              <ListIcon className="w-4 h-4" />
+            </span>
+          </button>
         </div>
       </div>
 

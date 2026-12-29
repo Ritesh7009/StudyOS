@@ -17,21 +17,32 @@ export function DashboardSkeleton({ error }: { error?: Error | null }) {
   if (error) return <ErrorCard error={error} />;
   return (
     <div className="stack" role="status" aria-label="Loading dashboard">
-      <div className="skel skel-title" />
+      <div className="desk-header">
+        <div className="desk-header-copy">
+          <div className="skel skel-line w-56" />
+          <div className="skel skel-title w-72 !h-9" />
+        </div>
+        <div className="skel skel-btn !w-36 !h-[38px]" />
+      </div>
       <div className="desk">
-        <div className="skel skel-panel" />
-        <div className="stack">
-          <div className="skel skel-title" />
-          {[1, 2, 3].map((n) => (
-            <div key={n} className="skel skel-line" />
-          ))}
+        <div className="desk-column">
+          <div className="skel skel-panel" />
+          <div className="skel skel-row !h-[58px] !rounded-[14px]" />
+          <div className="stack">
+            {[1, 2, 3].map((n) => (
+              <div className="skel skel-row" key={n} />
+            ))}
+          </div>
         </div>
-        <div className="stack">
-          {[1, 2, 3].map((n) => (
-            <div className="skel skel-row" key={n} />
-          ))}
+        <div className="desk-column">
+          <div className="skel skel-panel" />
+          <div className="skel skel-panel-sm" />
         </div>
-        <div className="skel skel-panel-sm" />
+      </div>
+      <div className="skel-strip !gap-3">
+        {[1, 2, 3, 4].map((n) => (
+          <div key={n} className="skel skel-kpi !h-[84px] !rounded-[14px]" />
+        ))}
       </div>
     </div>
   );

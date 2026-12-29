@@ -1,5 +1,6 @@
 import {ListPageSkeleton} from "../components/ui/Skeletons";
 import { useState, useEffect } from "react";
+import { motion } from "motion/react";
 import { toast } from "sonner";
 import { ShieldCheck, MailCheck, KeyRound, AlertTriangle, RotateCcw } from "lucide-react";
 import {
@@ -25,6 +26,7 @@ import {
   applyThemeMode,
   type ThemeMode,
 } from "../components/ui/common";
+import { SPRING_SNAPPY } from "../components/ui/Motion";
 import {
   Switch,
   Tabs,
@@ -198,8 +200,8 @@ export default function Settings() {
               <h2>Appearance</h2>
               <div className="settings-theme-cards" role="group" aria-label="Theme mode">
                 {([
-                  ["dark", "Obsidian Dark", "Deep charcoal with indigo glow"],
-                  ["light", "Studio Light", "Clean architectural neutral"],
+                  ["light", "Refined Monochrome", "Clean white canvas with graphite and indigo"],
+                  ["dark", "Obsidian", "Deep neutral dark with crisp contrast"],
                   ["system", "System", "Follow device appearance"],
                 ] as const).map(([val, title, desc]) => (
                   <button
@@ -212,6 +214,21 @@ export default function Settings() {
                       applyThemeMode(val);
                     }}
                   >
+                    {themeMode === val && (
+                      <motion.span
+                        layoutId="settings-theme-active"
+                        className="settings-theme-ring"
+                        transition={SPRING_SNAPPY}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span
+                      className={`settings-theme-swatch is-${val}`}
+                      aria-hidden="true"
+                    >
+                      <i />
+                      <b />
+                    </span>
                     <span>{title}</span>
                     <small>{desc}</small>
                   </button>
@@ -502,51 +519,84 @@ export default function Settings() {
 }
 
 export function Help() {
+  const shortcuts = [
+    [["Ctrl / ⌘", "K"], "Search workspace & quick commands"],
+    [["J", "K"], "Next / previous lesson in player"],
+    [["F"], "Toggle Focus mode in player"],
+    [["T"], "Toggle Theater mode in player"],
+    [["Space"], "Flip flashcard in Revision"],
+    [["1", "2", "3", "4"], "Rate flashcard recall (Again → Easy)"],
+    [["/"], "Quick-insert Markdown block in Notes"],
+    [["⌘ / Ctrl", "S"], "Save current note or outline retry"],
+    [["Esc"], "Close dialogs & menus"],
+  ] as const;
+
+  const guides = [
+    {
+      title: "Build a course",
+      body: "Choose Create, then Create course. Add modules to group lessons. Drag a handle or use the arrow buttons to reorder items. Duplicate modules or select multiple lessons to move or remove them. Changes save immediately with conflict protection.",
+    },
+    {
+      title: "Import from YouTube",
+      body: "Paste a public playlist, Shorts, live stream, youtu.be link, or watch URL. Review availability and duplicates before importing. Without a server YouTube API key, choose Multiple playlists & videos, then Manual link entry.",
+    },
+    {
+      title: "Learn, practice, and revise",
+      body: "Open any lesson to study in the 3-pane workspace with theater mode, focus mode, timestamped notes, bookmarks, resources, and practice. Save flashcards from notes or create decks inside Revision to review with spaced repetition.",
+    },
+    {
+      title: "Track study time",
+      body: "Start a stopwatch or choose a focus interval under the lesson. Pause for interruptions and use Stop & save to log time against the starting lesson. Breaks do not add study time.",
+    },
+  ];
+
   return (
     <>
-      <h1>Help & Documentation</h1>
-      <article className="stack max-w-2xl">
-        <h2>Build a course</h2>
-        <p>
-          Choose Create, then Create course. Add modules to group lessons. Drag
-          a handle or use the arrow buttons to reorder items. Duplicate modules
-          or select multiple lessons to move or remove them. Changes save
-          immediately with conflict protection.
+      <div className="stack !gap-1.5">
+        <h1>Help &amp; Documentation</h1>
+        <p className="text-sm muted">
+          Guides and keyboard shortcuts to move through Currio effortlessly.
         </p>
-        <h2>Import from YouTube</h2>
-        <p>
-          Paste a public playlist, Shorts, live stream, youtu.be link, or watch
-          URL. Review availability and duplicates before importing. Without a
-          server YouTube API key, choose Multiple playlists &amp; videos, then Manual link entry.
-        </p>
-        <h2>Learn, practice, and revise</h2>
-        <p>
-          Open any lesson to study in the 3-pane workspace with theater mode,
-          focus mode, timestamped notes, bookmarks, resources, and practice.
-          Save flashcards from notes or create decks inside Revision to review
-          with spaced repetition. Use Space to reveal an answer and keys 1–4 to rate it.
-        </p>
-        <h2>Track study time</h2>
-        <p>
-          Start a stopwatch or choose a focus interval under the lesson. Pause for interruptions and use Stop &amp; save to log time against the starting lesson. Breaks do not add study time.
-        </p>
-        <h2>Shortcuts and privacy</h2>
-        <p>
-          Press Ctrl or Cmd + K to search across courses, modules, lessons,
-          notes, paths, resources, practice, and flashcards. In the learning
-          player, use J/K for next/previous lesson, F for focus mode, and T for
-          theater mode. Escape closes dialogs. Embedded videos connect to
-          YouTube.
-        </p>
-        <div className="row wrap">
-          <a className="link" href="https://www.youtube.com/t/terms">
-            YouTube Terms of Service
-          </a>
-          <a className="link" href="https://policies.google.com/privacy">
-            Google Privacy Policy
-          </a>
-        </div>
-      </article>
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.4fr)_minmax(260px,1fr)] gap-6 items-start">
+        <section className="stack !gap-2" aria-label="Guides">
+          {guides.map((g, idx) => (
+            <details
+              key={g.title}
+              className="help-accordion"
+              open={idx === 0}
+            >
+              <summary>{g.title}</summary>
+              <p>{g.body}</p>
+            </details>
+          ))}
+        </section>
+        <section className="card stack !gap-3" aria-label="Keyboard shortcuts">
+          <h2>Keyboard shortcuts</h2>
+          <div className="help-kbd-table">
+            {shortcuts.map(([keys, desc]) => (
+              <div className="help-kbd-row" key={desc}>
+                <span className="text-sm">{desc}</span>
+                <span className="help-kbd-keys">
+                  {keys.map((k) => (
+                    <kbd key={k}>{k}</kbd>
+                  ))}
+                </span>
+              </div>
+            ))}
+          </div>
+          <small className="muted pt-2 border-t border-[var(--line)]">
+            Embedded videos connect to YouTube.{" "}
+            <a className="link" href="https://www.youtube.com/t/terms">
+              YouTube Terms of Service
+            </a>{" "}
+            ·{" "}
+            <a className="link" href="https://policies.google.com/privacy">
+              Google Privacy Policy
+            </a>
+          </small>
+        </section>
+      </div>
     </>
   );
 }

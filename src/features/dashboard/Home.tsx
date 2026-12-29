@@ -1,14 +1,14 @@
 import { Link } from "react-router-dom";
 import {
+  ArrowRight,
   BookOpen,
   Bookmark,
   CheckCircle2,
   Circle,
   FileText,
   Layers,
-  ListVideo,
-  Play,
   Plus,
+  Search,
   X,
 } from "lucide-react";
 import { useState } from "react";
@@ -31,6 +31,10 @@ import {
 import { Courses, CourseCover, Meter } from "../courses/List";
 import { Tasks, day, dates, type Task } from "../planner/Planner";
 import { compareTasks } from "../../lib/studySchedule";
+
+const IS_MAC =
+  typeof navigator !== "undefined" &&
+  /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 
 export default function Home() {
   const user = useAuth((s) => s.user)!;
@@ -71,6 +75,8 @@ export default function Home() {
   const overdue = tasks.data.filter(
     (t) => t.date && t.date < day() && !t.done,
   ).length;
+  const activeCount = courses.filter((c) => !c.archived).length;
+  const firstName = user.name.split(" ")[0] || user.name;
 
   const week = dates(7, new Date(Date.now() - 6 * 86400000));
   const peak = Math.max(60, ...week.map((d) => a.days[d] || 0));
@@ -83,11 +89,14 @@ export default function Home() {
       current?.count ? "/courses/" + current.id + "/learn/current" : "/courses",
     ],
   ] as const;
+  const doneSteps = steps.filter((s) => s[1]).length;
   const checklist = !hidden && steps.some(([, done]) => !done) && (
     <section className="checklist">
-      <div className="row">
+      <div className="row checklist-head">
         <h3 className="grow">Getting started</h3>
-        <small>{steps.filter((s) => s[1]).length} of 3</small>
+        <span className="desk-mono-meta tabular">
+          {doneSteps} / {steps.length}
+        </span>
         <Icon
           title="Dismiss checklist"
           onClick={() => {
@@ -102,136 +111,191 @@ export default function Home() {
           <X />
         </Icon>
       </div>
-      {steps.map(([text, done, url]) => (
-        <Link className="row" key={text} to={url}>
-          {done ? (
-            <CheckCircle2 aria-label="Done" />
-          ) : (
-            <Circle aria-label="Pending" />
-          )}
-          {text}
-        </Link>
-      ))}
+      <div className="checklist-items">
+        {steps.map(([text, done, url]) => (
+          <Link className={`row checklist-item${done ? " is-done" : ""}`} key={text} to={url}>
+            {done ? (
+              <CheckCircle2 aria-label="Done" />
+            ) : (
+              <Circle aria-label="Pending" />
+            )}
+            <span>{text}</span>
+          </Link>
+        ))}
+      </div>
     </section>
   );
+
+  const summaryBits = [
+    today.length > 0 && `${today.length} task${today.length === 1 ? "" : "s"} today`,
+    a.due_cards > 0 && `${a.due_cards} card${a.due_cards === 1 ? "" : "s"} due`,
+  ].filter((bit): bit is string => Boolean(bit));
+
   return (
     <>
-      <header className="stack !gap-1.5">
-        <small>
-          {new Date().toLocaleDateString(undefined, {
-            weekday: "long",
-            month: "long",
-            day: "numeric",
-          })}
-          {(today.length > 0 || a.due_cards > 0) &&
-            " · " +
-              [
-                today.length > 0 && `${today.length} task${today.length === 1 ? "" : "s"} today`,
-                a.due_cards > 0 && `${a.due_cards} card${a.due_cards === 1 ? "" : "s"} due`,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-        </small>
-        <h1>
-          Welcome{current?.accessed ? " back" : ""}, {user.name.split(" ")[0]}
-        </h1>
+      <header className="desk-header">
+        <div className="desk-header-copy">
+          <div className="desk-date">
+            <span>
+              {new Date().toLocaleDateString(undefined, {
+                weekday: "long",
+                month: "long",
+                day: "numeric",
+              })}
+            </span>
+            {summaryBits.map((bit) => (
+              <span key={bit} className="desk-date-sep">
+                {bit}
+              </span>
+            ))}
+          </div>
+          <h1 className="desk-greeting">
+            Welcome{current?.accessed ? " back" : ""}, {firstName}
+          </h1>
+        </div>
+        <button
+          type="button"
+          className="desk-cmd-btn"
+          onClick={() => open("search")}
+          aria-label="Open command palette"
+        >
+          <Search aria-hidden="true" />
+          <span>Jump to…</span>
+          <kbd>{IS_MAC ? "⌘K" : "Ctrl K"}</kbd>
+        </button>
       </header>
       <div className="desk">
         <div className="desk-column">
-          <SpotlightCard as="section" className="study-next">
+          <SpotlightCard
+            as="section"
+            className={`study-next${current ? "" : " is-empty"}`}
+          >
             {current ? (
               <>
                 <CourseCover course={current} className="desk-cover" />
-                <div className="stack">
-                  <Link className="link text-sm font-medium" to={"/courses/" + current.id}>
-                    {current.title}
-                  </Link>
-                  <div>
-                    {module && <small>{module.title}</small>}
-                    <h2 title={lesson?.title}>
-                      {lesson?.title || "Add your first lesson"}
-                    </h2>
+                <div className="stack study-next-body">
+                  <div className="study-next-meta">
+                    <Link
+                      className="study-next-course truncate"
+                      to={"/courses/" + current.id}
+                    >
+                      {current.title}
+                    </Link>
+                    {module && (
+                      <span className="study-next-module truncate">
+                        {module.title}
+                      </span>
+                    )}
                   </div>
-                  <Meter done={current.done} total={current.total} />
-                  <div className="row wrap !gap-3">
-                    <Button asChild>
-                      <Link
-                        to={
-                          "/courses/" +
-                          current.id +
-                          (lesson ? "/learn/" + lesson.id : "/build")
-                        }
-                      >
-                        <Play />
+                  <h2 className="study-next-title" title={lesson?.title}>
+                    {lesson?.title || "Add your first lesson"}
+                  </h2>
+                  <div className="study-next-progress">
+                    <Meter done={current.done} total={current.total} />
+                    <div className="study-next-stats">
+                      <span className="desk-mono-meta tabular">
+                        {current.done} / {current.total} lessons
+                      </span>
+                      {current.remaining ? (
+                        <span className="desk-mono-meta tabular">
+                          {mins(current.remaining)} left
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="study-next-actions">
+                    <Link
+                      className="home-hero-cta"
+                      to={
+                        "/courses/" +
+                        current.id +
+                        (lesson ? "/learn/" + lesson.id : "/build")
+                      }
+                    >
+                      <span className="home-cta-swatch" aria-hidden="true" />
+                      <span className="home-hero-cta-label">
                         {lesson
                           ? current.accessed
                             ? "Resume lesson"
                             : "Start learning"
                           : "Edit curriculum"}
-                      </Link>
-                    </Button>
-                    <small>
-                      {current.remaining
-                        ? mins(current.remaining) + " left"
-                        : current.count
-                          ? current.done + " of " + current.total + " complete"
-                          : ""}
-                    </small>
+                      </span>
+                      <ArrowRight
+                        className="home-hero-cta-arrow"
+                        aria-hidden="true"
+                      />
+                    </Link>
                   </div>
                 </div>
               </>
             ) : (
-              <div className="stack">
-                <h2>What would you like to learn?</h2>
-                <p>Turn a playlist into a course or build your own curriculum.</p>
-                <div className="row wrap">
-                  <Button asChild>
-                    <Link to="/courses/import">
-                      <ListVideo />
-                      Import course
-                    </Link>
-                  </Button>
+              <div className="stack study-next-body study-next-empty">
+                <span className="desk-mono-meta">YOUR STUDY SPACE</span>
+                <h2 className="study-next-empty-title">
+                  What would you like to learn?
+                </h2>
+                <p className="study-next-empty-copy">
+                  Turn a playlist into a structured course or build your own curriculum.
+                </p>
+                <div className="row wrap !gap-3 items-center">
+                  <Link className="home-hero-cta" to="/courses/import">
+                    <span className="home-cta-swatch" aria-hidden="true" />
+                    <span className="home-hero-cta-label">Import course</span>
+                    <ArrowRight
+                      className="home-hero-cta-arrow"
+                      aria-hidden="true"
+                    />
+                  </Link>
                   <Button variant="secondary" onClick={() => open("course")}>
                     <Plus />
                     Create course
                   </Button>
                 </div>
-                <Link className="link text-sm" to="/paths">
+                <Link className="study-next-template-link" to="/paths">
                   {path?.title || "Explore learning path templates"}
+                  <ArrowRight aria-hidden="true" />
                 </Link>
               </div>
             )}
           </SpotlightCard>
-          <section className="card row wrap !gap-3 items-center" aria-label="Quick Study">
-            <div className="grow stack !gap-0.5 min-w-[180px]">
-              <strong className="text-sm">How much time do you have?</strong>
-              <small className="muted">Start a focused session from your actual plan.</small>
+          <section className="desk-quick-study" aria-label="Quick Study">
+            <div className="desk-quick-copy">
+              <strong>Focus session</strong>
+              <span>From your study plan</span>
             </div>
-            <div className="row wrap !gap-1.5">
+            <div className="desk-quick-segment" role="group" aria-label="Session duration">
               {[15, 30, 60].map((m) => (
-                <Button key={m} variant="secondary" asChild>
-                  <Link to={`/quick-study?minutes=${m}`}>{formatDurationMinutes(m)}</Link>
-                </Button>
+                <Link
+                  key={m}
+                  className="desk-quick-pill tabular"
+                  to={`/quick-study?minutes=${m}`}
+                >
+                  {formatDurationMinutes(m)}
+                </Link>
               ))}
-              <Button variant="ghost" asChild>
-                <Link to="/quick-study">Custom</Link>
-              </Button>
+              <Link className="desk-quick-pill is-custom" to="/quick-study">
+                Custom
+              </Link>
             </div>
           </section>
           {!current && checklist}
           {current && (
-            <section className="stack">
-              <div className="row">
-                <h2 className="grow">Active courses</h2>
-                <Link className="link" to="/courses">
+            <section className="stack desk-active-courses">
+              <div className="desk-section-head">
+                <div className="row !gap-2">
+                  <h2>Active courses</h2>
+                  <span className="desk-mono-count tabular">{activeCount}</span>
+                </div>
+                <Link className="desk-section-link" to="/courses">
                   View all
                 </Link>
               </div>
               <Courses items={courses.slice(0, 4)} />
               {path && (
-                <Link className="line row" to="/paths">
-                  <BookOpen />
-                  {path.title}
+                <Link className="desk-path-row row" to="/paths">
+                  <BookOpen aria-hidden="true" />
+                  <span className="grow truncate">{path.title}</span>
+                  <ArrowRight className="desk-row-arrow" aria-hidden="true" />
                 </Link>
               )}
             </section>
@@ -240,42 +304,61 @@ export default function Home() {
         <div className="desk-column">
           {(current || today.length > 0 || overdue > 0 || a.total_cards > 0) && (
             <section className="agenda stack">
-              <div className="row">
-                <h2 className="grow">Today</h2>
-                <Link className="link" to="/planner">
+              <div className="desk-section-head">
+                <div className="row !gap-2">
+                  <h2>Today</h2>
+                  {overdue > 0 && (
+                    <Link className="desk-overdue-pill tabular" to="/planner">
+                      {overdue} overdue
+                    </Link>
+                  )}
+                </div>
+                <Link className="desk-section-link" to="/planner">
                   Planner
                 </Link>
               </div>
               {today.length ? (
                 <Tasks items={today} compact />
               ) : (
-                <Link to="/planner" className="row">
-                  <Plus />
-                  Plan a study block
+                <Link to="/planner" className="desk-empty-action row">
+                  <Plus aria-hidden="true" />
+                  <span>Plan a study block</span>
                 </Link>
               )}
-              {!!overdue && (
-                <Link className="amber" to="/planner">
-                  {overdue} overdue
-                </Link>
-              )}
-              <Link className="line row" to="/revision">
-                <Layers />
-                <strong>Revision</strong>
-                <span className="grow" />
-                <small>
+              <Link className="desk-revision-row row" to="/revision">
+                <Layers aria-hidden="true" />
+                <strong className="grow">Revision</strong>
+                <span className="desk-mono-meta tabular row !gap-1.5">
+                  {a.due_cards > 0 && (
+                    <span className="desk-due-dot" aria-hidden="true" />
+                  )}
                   {a.due_cards
                     ? a.due_cards + " due"
                     : a.next_review
                       ? "Next " + a.next_review
                       : "Create a deck"}
-                </small>
+                </span>
               </Link>
             </section>
           )}
           {(current || a.sessions > 0) && (
-            <section className="stack">
-              <h2>Last seven days</h2>
+            <section className="stack desk-weekly">
+              <div className="desk-section-head">
+                <div className="stack !gap-0.5 min-w-0">
+                  <h2>Last 7 days</h2>
+                  <span className="desk-mono-meta tabular">
+                    {a.weekly_seconds
+                      ? mins(a.weekly_seconds) +
+                        " · " +
+                        formatDays(a.streak_days) +
+                        " streak"
+                      : "No time logged yet"}
+                  </span>
+                </div>
+                <Link className="desk-section-link" to="/analytics">
+                  Details
+                </Link>
+              </div>
               <Link
                 to="/analytics"
                 className="week-plot"
@@ -283,7 +366,6 @@ export default function Home() {
               >
                 {week.map((d, idx) => {
                   const secs = a.days[d] || 0;
-                  const ghostH = [18, 30, 14, 24, 20, 34, 22][idx % 7];
                   return (
                     <div key={d} title={d + " · " + mins(secs)}>
                       <motion.i
@@ -291,16 +373,16 @@ export default function Home() {
                         initial={{ scaleY: 0 }}
                         animate={{ scaleY: 1 }}
                         transition={{
-                          duration: 0.42,
-                          delay: idx * 0.04,
+                          duration: 0.36,
+                          delay: idx * 0.03,
                           ease: EASE_CURRIO,
                         }}
                         style={{
-                          height: secs > 0 ? Math.max(6, (76 * secs) / peak) : ghostH,
+                          height: secs > 0 ? Math.max(8, (76 * secs) / peak) : 4,
                           transformOrigin: "bottom",
                         }}
                       />
-                      <small>
+                      <small className="week-plot-label">
                         {new Date(d + "T12:00").toLocaleDateString(undefined, {
                           weekday: "short",
                         })}
@@ -309,14 +391,11 @@ export default function Home() {
                   );
                 })}
               </Link>
-              <small>
-                {a.weekly_seconds
-                  ? mins(a.weekly_seconds) +
-                    " studied · " +
-                    formatDays(a.streak_days) +
-                    " streak"
-                  : "Log study time in Analytics or use the lesson timer."}
-              </small>
+              {!a.weekly_seconds && (
+                <small className="desk-weekly-hint">
+                  Use the lesson timer or log a session in Analytics.
+                </small>
+              )}
               {checklist && current && checklist}
             </section>
           )}
@@ -327,24 +406,24 @@ export default function Home() {
           <section className="desk-tools">
             {!current && (
               <>
-                <Link className="row" to="/practice">
-                  <BookOpen />
-                  Practice problems
+                <Link className="desk-tool-shortcut row" to="/practice">
+                  <BookOpen aria-hidden="true" />
+                  <span>Practice problems</span>
                 </Link>
-                <Link className="row" to="/revision">
-                  <Layers />
-                  Review flashcards
+                <Link className="desk-tool-shortcut row" to="/revision">
+                  <Layers aria-hidden="true" />
+                  <span>Review flashcards</span>
                 </Link>
               </>
             )}
-            <div>
-              <Link className="row" to="/notes">
-                <FileText />
-                {current ? "Recent notes" : "Write notes"}
+            <div className="desk-tool-group">
+              <Link className="desk-tool-head row" to="/notes">
+                <FileText aria-hidden="true" />
+                <span>{current ? "Recent notes" : "Write notes"}</span>
               </Link>
               {a.recent_notes.map((n) => (
                 <Link
-                  className="line block truncate"
+                  className="desk-tool-item block truncate"
                   key={n.id}
                   to={"/notes?note=" + n.id}
                 >
@@ -353,15 +432,15 @@ export default function Home() {
               ))}
             </div>
             {!!a.recent_bookmarks.length && (
-              <div>
-                <Link className="row" to="/bookmarks">
-                  <Bookmark />
-                  Bookmarks
+              <div className="desk-tool-group">
+                <Link className="desk-tool-head row" to="/bookmarks">
+                  <Bookmark aria-hidden="true" />
+                  <span>Bookmarks</span>
                 </Link>
                 {a.recent_bookmarks.map((b) => (
                   <Link
                     key={b.id}
-                    className="line block truncate"
+                    className="desk-tool-item block truncate"
                     to={"/courses/" + b.course_id + "/learn/" + b.lesson_id}
                   >
                     {b.title}
@@ -374,25 +453,35 @@ export default function Home() {
       </div>
       <section className="kpi-strip" aria-label="Study pulse">
         <Link to="/analytics" className="kpi-cell">
-          <small>Current streak</small>
+          <span className="kpi-label">Current streak</span>
           <strong className="tabular">
-            <SlidingNumber value={a.streak_days} /> {a.streak_days === 1 ? "day" : "days"}
+            <SlidingNumber value={a.streak_days} />{" "}
+            <span className="kpi-unit">
+              {a.streak_days === 1 ? "day" : "days"}
+            </span>
           </strong>
         </Link>
         <Link to="/analytics" className="kpi-cell">
-          <small>Last 7 days</small>
-          <strong className="tabular">{a.weekly_seconds ? mins(a.weekly_seconds) : "0 min"}</strong>
+          <span className="kpi-label">Last 7 days</span>
+          <strong className="tabular">
+            {a.weekly_seconds ? mins(a.weekly_seconds) : "0 min"}
+          </strong>
         </Link>
         <Link to="/revision" className="kpi-cell">
-          <small>Flashcards due</small>
+          <span className="kpi-label row !gap-1.5">
+            {a.due_cards > 0 && (
+              <span className="desk-due-dot" aria-hidden="true" />
+            )}
+            Flashcards due
+          </span>
           <strong className="tabular">
             <SlidingNumber value={a.due_cards} />
           </strong>
         </Link>
         <Link to="/courses" className="kpi-cell">
-          <small>Active courses</small>
+          <span className="kpi-label">Active courses</span>
           <strong className="tabular">
-            <SlidingNumber value={courses.filter((c) => !c.archived).length} />
+            <SlidingNumber value={activeCount} />
           </strong>
         </Link>
       </section>

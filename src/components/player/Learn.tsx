@@ -739,10 +739,18 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
                       type="button"
                       disabled={savingUnderstanding}
                       aria-pressed={active}
-                      className={"btn " + (active ? "secondary" : "ghost") + " !min-h-[28px] !px-2.5 text-xs"}
+                      className={"learn-u-pill" + (active ? " is-active" : "")}
                       onClick={() => void updateUnderstanding(active ? null : value)}
                     >
-                      {label}
+                      {active && (
+                        <motion.span
+                          layoutId="learn-understanding-pill"
+                          className="learn-u-pill-bg"
+                          transition={SPRING_SNAPPY}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className="learn-u-pill-label">{label}</span>
                     </button>
                   );
                 })}

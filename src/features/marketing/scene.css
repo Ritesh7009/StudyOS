@@ -1,6 +1,6 @@
 .scene {
   position: relative;
-  background: #0e0f14;
+  background: #0d0d10;
   overflow: hidden;
   aspect-ratio: 16 / 9;
   width: 100%;
@@ -38,7 +38,7 @@
   position: absolute;
   inset: auto 0 0;
   padding: 18px 14px 12px;
-  background: linear-gradient(180deg, transparent 0%, rgba(10, 12, 18, 0.88) 38%, rgba(10, 12, 18, 0.96) 100%);
+  background: linear-gradient(180deg, transparent 0%, rgba(13, 13, 16, 0.86) 38%, rgba(13, 13, 16, 0.96) 100%);
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -49,12 +49,12 @@
   align-items: center;
   justify-content: space-between;
   font-size: 9.5px;
-  color: rgba(243, 244, 248, 0.58);
+  color: rgba(242, 242, 245, 0.65);
   letter-spacing: 0.02em;
   padding-bottom: 2px;
 }
 .nle-timecode {
-  color: #a5b4fc;
+  color: #a298ff;
   font-weight: 500;
 }
 .nle-track {
@@ -80,33 +80,33 @@
   border: 1px solid rgba(255, 255, 255, 0.14);
 }
 .nle-v1 {
-  background: linear-gradient(90deg, rgba(79, 70, 229, 0.85), rgba(129, 140, 248, 0.65));
+  background: linear-gradient(90deg, rgba(81, 70, 199, 0.88), rgba(99, 91, 222, 0.74));
 }
 .nle-v2 {
-  background: linear-gradient(90deg, rgba(67, 56, 202, 0.64), rgba(165, 180, 252, 0.42));
+  background: linear-gradient(90deg, rgba(41, 37, 62, 0.9), rgba(81, 70, 199, 0.56));
 }
 .nle-v3 {
-  background: linear-gradient(90deg, rgba(217, 119, 6, 0.65), rgba(251, 191, 36, 0.42));
+  background: linear-gradient(90deg, rgba(183, 121, 31, 0.72), rgba(197, 131, 69, 0.52));
 }
 .nle-a1 {
   background:
     repeating-linear-gradient(
       90deg,
-      rgba(165, 180, 252, 0.72) 0 1px,
+      rgba(162, 152, 255, 0.76) 0 1px,
       transparent 1px 4px
     ),
-    rgba(129, 140, 248, 0.22);
-  border-color: rgba(165, 180, 252, 0.36);
+    rgba(99, 91, 222, 0.25);
+  border-color: rgba(162, 152, 255, 0.36);
 }
 .nle-a2 {
   background:
     repeating-linear-gradient(
       90deg,
-      rgba(199, 210, 254, 0.68) 0 1px,
+      rgba(228, 228, 231, 0.62) 0 1px,
       transparent 1px 4px
     ),
-    rgba(99, 102, 241, 0.2);
-  border-color: rgba(199, 210, 254, 0.34);
+    rgba(113, 113, 122, 0.24);
+  border-color: rgba(228, 228, 231, 0.3);
 }
 .nle-playhead {
   position: absolute;
@@ -114,8 +114,8 @@
   bottom: 8px;
   left: 52%;
   width: 1.5px;
-  background: #f8fafc;
-  box-shadow: 0 0 10px rgba(165, 180, 252, 0.8);
+  background: #f2f2f5;
+  box-shadow: 0 0 8px rgba(138, 128, 245, 0.65);
 }
 .nle-playhead::before {
   content: "";
@@ -125,7 +125,7 @@
   width: 8px;
   height: 8px;
   border-radius: 2px;
-  background: #a5b4fc;
+  background: #a298ff;
 }
 .scene-trim .nle-playhead {
   left: 28%;

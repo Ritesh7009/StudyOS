@@ -235,12 +235,12 @@ export default function Auth({
               </ProgressRing>
               <div className="min-w-0 grow">
                 <div className="row !gap-2">
-                  <BookOpen className="w-3.5 h-3.5 text-[#a5b4fc]" />
+                  <BookOpen className="w-3.5 h-3.5 text-[#a298ff]" />
                   <strong className="text-xs text-white truncate">
                     Python Foundations
                   </strong>
                   <span className="grow" />
-                  <CheckCircle2 className="w-3.5 h-3.5 text-[#a5b4fc]" />
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[#a298ff]" />
                 </div>
                 <div className="row !gap-2 text-[11px] text-white/75 mt-1">
                   <Layers className="w-3 h-3" />

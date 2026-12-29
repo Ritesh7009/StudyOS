@@ -19,8 +19,8 @@ import { Icon, Modal, values } from "../../components/ui/common";
 import ActionMenu from "../../components/ui/ActionMenu";
 import { motion, AnimatePresence } from "motion/react";
 import { Render } from "../notes/Notes";
-import { EASE_CURRIO, FlipCard, ProgressRing } from "../../components/ui/Motion";
-import { SlidingNumber, SpotlightCard, StripeGuides } from "../../components/ui/effects";
+import { EASE_CURRIO, FlipCard, ProgressRing, SPRING_SNAPPY } from "../../components/ui/Motion";
+import { SlidingNumber, StripeGuides } from "../../components/ui/effects";
 import { onTabKeyDown } from "../../lib/tabs";
 import { pluralize } from "../../lib/format";
 import type { CardReview, Deck, Flashcard, Summary } from "../../types";
@@ -77,6 +77,7 @@ export default function Revision() {
   const [revealed, setRevealed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [reviewedCount, setReviewedCount] = useState(0);
+  const [exitDir, setExitDir] = useState<-1 | 1>(-1);
 
   const decks = useData<Deck[]>("decks");
   const rawCards = useData<Flashcard[]>("cards");
@@ -163,6 +164,7 @@ export default function Revision() {
 
   async function rate(rating: "again" | "hard" | "good" | "easy") {
     if (!current || busy) return;
+    setExitDir(rating === "again" ? 1 : -1);
     setBusy(true);
     const out = await save<{ card: Flashcard; review: CardReview }>(
       "cards/" + current.id + "/review",
@@ -366,7 +368,7 @@ export default function Revision() {
 
       <div className="row wrap">
         <div
-          className="tabs row wrap grow"
+          className="currio-seg"
           role="tablist"
           aria-label="Revision views"
           onKeyDown={(e) =>
@@ -388,6 +390,7 @@ export default function Revision() {
               key={id}
               type="button"
               role="tab"
+              className="currio-seg-btn"
               aria-selected={tab === id}
               tabIndex={tab === id ? 0 : -1}
               onClick={() => {
@@ -395,7 +398,15 @@ export default function Revision() {
                 setSearch("");
               }}
             >
-              {label}
+              {tab === id && (
+                <motion.span
+                  layoutId="revision-tab-pill"
+                  className="currio-seg-thumb"
+                  transition={SPRING_SNAPPY}
+                  aria-hidden="true"
+                />
+              )}
+              <span className="currio-seg-label">{label}</span>
             </button>
           ))}
         </div>
@@ -502,9 +513,14 @@ export default function Revision() {
                 <AnimatePresence mode="wait">
                   <motion.div
                     key={current.id}
-                    initial={{ opacity: 0, y: 12, scale: 0.985 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, x: -24, scale: 0.97 }}
+                    initial={{ opacity: 0, y: 14, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1, rotate: 0 }}
+                    exit={{
+                      opacity: 0,
+                      x: exitDir * 38,
+                      rotate: exitDir * 2.5,
+                      scale: 0.97,
+                    }}
                     transition={{ duration: 0.22, ease: EASE_CURRIO }}
                   >
                     <FlipCard
@@ -559,28 +575,39 @@ export default function Revision() {
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <Button
                       variant="destructive"
+                      className="rev-rate-btn"
                       disabled={busy}
                       onClick={() => void rate("again")}
                     >
                       <RotateCcw />
-                      Again (1)
+                      <span>Again</span>
+                      <kbd>1</kbd>
                     </Button>
                     <Button
                       variant="secondary"
+                      className="rev-rate-btn"
                       disabled={busy}
                       onClick={() => void rate("hard")}
                     >
-                      Hard (2)
+                      <span>Hard</span>
+                      <kbd>2</kbd>
                     </Button>
-                    <Button disabled={busy} onClick={() => void rate("good")}>
-                      Good (3)
+                    <Button
+                      className="rev-rate-btn"
+                      disabled={busy}
+                      onClick={() => void rate("good")}
+                    >
+                      <span>Good</span>
+                      <kbd>3</kbd>
                     </Button>
                     <Button
                       variant="secondary"
+                      className="rev-rate-btn"
                       disabled={busy}
                       onClick={() => void rate("easy")}
                     >
-                      Easy (4)
+                      <span>Easy</span>
+                      <kbd>4</kbd>
                     </Button>
                   </div>
                 </div>
@@ -606,7 +633,7 @@ export default function Revision() {
                   d.id,
                 ) || { total: 0, due: 0 };
                 return (
-                  <SpotlightCard className="card stack" key={d.id}>
+                  <div className="card rev-deck-card stack" key={d.id}>
                     <div className="row">
                       <h3 className="grow truncate">{d.title}</h3>
                       <ActionMenu
@@ -659,7 +686,7 @@ export default function Revision() {
                     >
                       Review deck
                     </Button>
-                  </SpotlightCard>
+                  </div>
                 );
               })}
             </div>
