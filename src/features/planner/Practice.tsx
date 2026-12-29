@@ -119,7 +119,7 @@ function CodingArea({ item }: { item: PracticeItem }) {
           }
         }}
       />
-      <div className="row wrap">
+      <div className="row wrap !gap-2">
         <Button
           variant="secondary"
           disabled={busy}

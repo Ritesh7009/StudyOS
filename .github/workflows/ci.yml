@@ -3,9 +3,26 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
-  verify:
+  static:
+    name: Static verification
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: npm run typecheck && npm run lint && npx eslint firestore.rules && npm test
+      - run: npm run build && npm run test:routes
+
+  firebase:
+    name: Firebase verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,8 +36,50 @@ jobs:
           distribution: temurin
           java-version: 25
       - run: bun install --frozen-lockfile --ignore-scripts
-      - run: npm run typecheck && npm run lint && npm test
-      - run: npm run build && npm run test:routes
+      - run: node --input-type=module -e "import fs from 'node:fs'; fs.rmSync('dist-test',{recursive:true,force:true})" && npx vite build --mode emulator --outDir dist-test
+      - run: npx firebase emulators:exec --only auth,firestore --project demo-currio "sh tests/emulated.sh firebase"
+
+  browser:
+    name: Browser verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - run: bun install --frozen-lockfile --ignore-scripts
       - run: npx playwright install --with-deps chromium --only-shell
-      - run: npm run test:emulators
+      - run: node --input-type=module -e "import fs from 'node:fs'; fs.rmSync('dist-test',{recursive:true,force:true})" && npx vite build --mode emulator --outDir dist-test
+      - run: npx firebase emulators:exec --only auth,firestore --project demo-currio "sh tests/emulated.sh browser"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-failure-artifacts
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  docker:
+    name: Docker verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - run: docker compose config --quiet && docker compose build
+      - run: docker compose up -d --wait
+      - run: node -e "Promise.all(['/health/live','/health/ready'].map(p=>fetch('http://127.0.0.1:3000'+p).then(async r=>{if(!r.ok)throw new Error(p+' '+r.status);const b=await r.json();if(!b.ok)throw new Error(p+' not ok');console.log(p,b)})))"
+      - if: always()
+        run: docker compose down -v --remove-orphans

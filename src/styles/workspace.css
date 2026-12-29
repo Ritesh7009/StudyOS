@@ -124,7 +124,9 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .shell .page {
-    padding: 16px;
+    padding-top: 16px;
+    padding-inline: 16px;
+    padding-bottom: var(--mobile-nav-clearance, calc(96px + env(safe-area-inset-bottom, 0px)));
     gap: 16px;
   }
   .modal {

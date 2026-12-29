@@ -477,14 +477,20 @@ test("understanding is mapped in course-detail and analytics responses and guard
 });
 
 // 33. Mobile toast positioning, closeButton, and scroll-padding keep Reset clear of fixed bottom nav
-test("ResponsiveToaster docks top-center on mobile with closeButton and main.css sets mobile scroll-padding", () => {
+test("ResponsiveToaster docks top-center on mobile with closeButton and main.css/workspace.css preserve mobile bottom-nav clearance", () => {
   const main = read("src/main.tsx");
   assert.match(main, /ResponsiveToaster/);
   assert.match(main, /closeButton/);
   assert.match(main, /top-center/);
   const css = read("src/styles/main.css");
-  assert.match(css, /scroll-padding-bottom:\s*calc\(96px/);
-  assert.match(css, /padding-bottom:\s*calc\(96px/);
+  assert.match(css, /--mobile-nav-clearance:\s*calc\(96px \+ env\(safe-area-inset-bottom, 0px\)\)/);
+  assert.match(css, /scroll-padding-bottom:\s*var\(--mobile-nav-clearance\)/);
+  assert.match(css, /padding-bottom:\s*var\(--mobile-nav-clearance\)/);
+  assert.match(css, /scroll-margin-bottom:\s*var\(--mobile-nav-clearance\)/);
+  assert.match(css, /\.mobile-bottom-nav\s*\{[\s\S]*?z-index:\s*20;/);
+  const ws = read("src/styles/workspace.css");
+  assert.match(ws, /padding-bottom:\s*var\(--mobile-nav-clearance/);
+  assert.doesNotMatch(ws, /@media\s*\(max-width:\s*650px\)\s*\{[\s\S]*?\.shell\s+\.page\s*\{[^}]*\bpadding:\s*16px;/);
 });
 
 // 34. Mistake Notebook & Beta Feedback provide retry actions, per-row busy guards, and Settings surfaces failed_collections

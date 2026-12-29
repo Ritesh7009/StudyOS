@@ -87,13 +87,13 @@ test("sign in, empty library, create and edit curriculum", async ({ page }) => {
   await button(page, "Keep editing").click();
   await save(page, "Save changes");
   await button(page, "Actions for module Basics").click();
-  await page.getByRole("menuitem", { name: "Edit module" }).click();
+  await page.getByRole("menuitem", { name: "Edit module", exact: true }).click();
   await dialog(page).locator("[name=title]").fill("Edited module");
   await button(page, "Close").click();
   await button(page, "Keep editing").click();
   await save(page, "Save module");
   await button(page, "Actions for lesson Manual lesson").click();
-  await page.getByRole("menuitem", { name: "Edit lesson" }).click();
+  await page.getByRole("menuitem", { name: "Edit lesson", exact: true }).click();
   await dialog(page).locator("[name=title]").fill("Edited lesson");
   await button(page, "Close").click();
   await button(page, "Keep editing").click();
@@ -112,7 +112,7 @@ test("sign in, empty library, create and edit curriculum", async ({ page }) => {
   }
   await page.goto("/courses");
   await button(page, "Actions for Edited course").click();
-  await page.getByRole("menuitem", { name: "Delete course" }).click();
+  await page.getByRole("menuitem", { name: "Delete course", exact: true }).click();
   await save(page, "Delete course");
   await expect(page.getByText("No courses yet")).toBeVisible();
 });
@@ -366,7 +366,7 @@ test("501 cards, multi-page review, search, deck counts and CSV", async ({
   await expect(page.getByText("=Late card")).toBeVisible();
   const pending = page.waitForEvent("download");
   await button(page, "Import or export flashcards").click();
-  await page.getByRole("menuitem", { name: "Export CSV" }).click();
+  await page.getByRole("menuitem", { name: "Export CSV", exact: true }).click();
   const csv = (await import("node:fs")).readFileSync(
     await (await pending).path(),
     "utf8",
@@ -776,8 +776,15 @@ test("phone coding drafts survive reload and reset only after confirmation", asy
   await dialog(page).locator("[name=starter_code]").fill("a = 1");
   await save(page, "Save practice item");
   const items = store.collection("users/" + user.uid + "/practice");
-  for (const width of [320, 390]) {
-    await page.setViewportSize({ width, height: 780 });
+  const nav = page.getByRole("navigation", { name: "Mobile navigation" });
+  for (const [width, height] of [
+    [320, 780],
+    [360, 800],
+    [390, 844],
+    [412, 915],
+    [768, 1024],
+  ] as const) {
+    await page.setViewportSize({ width, height });
     const editor = page.getByLabel("Code editor for Add numbers");
     await editor.fill("a = 3");
     await expect(page.getByText("Draft on this device")).toBeVisible();
@@ -785,15 +792,27 @@ test("phone coding drafts survive reload and reset only after confirmation", asy
     await expect(editor).toHaveValue("a = 3");
     await button(page, "Save draft").click();
     await expect(page.getByText("Code draft saved")).toBeVisible();
-    await button(page, "Reset").click();
+    const reset = button(page, "Reset");
+    await reset.scrollIntoViewIfNeeded();
+    if (await nav.isVisible()) {
+      const resetBox = await reset.boundingBox();
+      const navBox = await nav.boundingBox();
+      expect(
+        Boolean(resetBox && navBox && resetBox.y + resetBox.height <= navBox.y + 1),
+        `Reset button must sit above mobile bottom nav at ${width}x${height}`,
+      ).toBe(true);
+    }
+    await reset.click();
     await page.keyboard.press("Escape");
     await expect(editor).toHaveValue("a = 3");
-    await button(page, "Reset").click();
+    await reset.click();
     await save(page, "Reset draft");
     await expect(editor).toHaveValue("a = 1");
     await expect
       .poll(async () => (await items.get()).docs[0].data().draft_code)
       .toBe("a = 1");
+    await page.reload();
+    await expect(editor).toHaveValue("a = 1");
   }
 });
 
@@ -932,6 +951,10 @@ test("Beta Feedback sanitizes route query strings and persists resolve/reopen", 
 
 test("lesson understanding check-in persists all levels and clear independently across reload", async ({ page }) => {
   const root = await startDemo(page);
+  await page.locator("[data-start]").click();
+  await expect
+    .poll(async () => (await root.collection("progress").get()).docs[0]?.data().seconds)
+    .toBe(82);
   const group = page.getByRole("group", { name: "Lesson understanding check-in" });
   const levels = [
     ["Need to revisit", "revisit"],
@@ -939,17 +962,31 @@ test("lesson understanding check-in persists all levels and clear independently 
     ["Understood", "understood"],
     ["Can apply independently", "independent"],
   ] as const;
+  for (const [label] of levels) {
+    await expect(
+      group.getByRole("button", { name: label, exact: true }),
+    ).toHaveAttribute("aria-pressed", "false");
+  }
   for (const [label, expected] of levels) {
-    const btn = group.getByRole("button", { name: label });
+    const btn = group.getByRole("button", { name: label, exact: true });
     await btn.click();
     await expect(btn).toHaveAttribute("aria-pressed", "true");
+    for (const [otherLabel] of levels) {
+      if (otherLabel === label) continue;
+      await expect(
+        group.getByRole("button", { name: otherLabel, exact: true }),
+      ).toHaveAttribute("aria-pressed", "false");
+    }
     await expect(button(page, "Mark complete")).toBeVisible();
     await expect
       .poll(async () => (await root.collection("progress").get()).docs[0]?.data().understanding)
       .toBe(expected);
+    const snap = (await root.collection("progress").get()).docs[0]?.data();
+    expect(snap?.seconds).toBe(82);
+    expect(snap?.completed).toBe(null);
   }
   await page.reload();
-  const last = group.getByRole("button", { name: "Can apply independently" });
+  const last = group.getByRole("button", { name: "Can apply independently", exact: true });
   await expect(last).toHaveAttribute("aria-pressed", "true");
   await expect(button(page, "Mark complete")).toBeVisible();
   // Clicking the active button clears the understanding value back to null.
@@ -960,7 +997,12 @@ test("lesson understanding check-in persists all levels and clear independently 
     .toBe(null);
   await page.reload();
   for (const [label] of levels) {
-    await expect(group.getByRole("button", { name: label })).toHaveAttribute("aria-pressed", "false");
+    await expect(
+      group.getByRole("button", { name: label, exact: true }),
+    ).toHaveAttribute("aria-pressed", "false");
   }
-  expect((await root.collection("progress").get()).docs[0]?.data().completed).toBe(null);
+  const cleared = (await root.collection("progress").get()).docs[0]?.data();
+  expect(cleared?.understanding).toBe(null);
+  expect(cleared?.seconds).toBe(82);
+  expect(cleared?.completed).toBe(null);
 });

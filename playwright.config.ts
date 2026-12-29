@@ -10,6 +10,7 @@ export default defineConfig({
     serviceWorkers: "block",
     actionTimeout: 8000,
     screenshot: "only-on-failure",
+    trace: "retain-on-failure",
   },
   webServer: {
     command: "sh tests/run-server.sh",
