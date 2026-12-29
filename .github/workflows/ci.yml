@@ -37,7 +37,7 @@ jobs:
           java-version: 25
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: node --input-type=module -e "import fs from 'node:fs'; fs.rmSync('dist-test',{recursive:true,force:true})" && npx vite build --mode emulator --outDir dist-test
-      - run: npx firebase emulators:exec --only auth,firestore --project demo-currio "sh tests/emulated.sh firebase"
+      - run: npx --yes firebase-tools@16 emulators:exec --only auth,firestore --project demo-currio "sh tests/emulated.sh firebase"
 
   browser:
     name: Browser verification
@@ -58,7 +58,7 @@ jobs:
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: npx playwright install --with-deps chromium --only-shell
       - run: node --input-type=module -e "import fs from 'node:fs'; fs.rmSync('dist-test',{recursive:true,force:true})" && npx vite build --mode emulator --outDir dist-test
-      - run: npx firebase emulators:exec --only auth,firestore --project demo-currio "sh tests/emulated.sh browser"
+      - run: npx --yes firebase-tools@16 emulators:exec --only auth,firestore --project demo-currio "sh tests/emulated.sh browser"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

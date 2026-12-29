@@ -8,7 +8,6 @@
 - **Navigation**: Five primary destinations — **Home** (`/`), **Learn** (`/courses`, `/paths`), **Library** (`/library`, `/notes`, `/resources`, `/bookmarks`), **Practice** (`/practice`, `/revision`, `/mistakes`), and **Plan** (`/planner`, `/quick-study`) — plus secondary views (`/analytics`, `/feedback`, `/settings`).
 - **Server**: Express 5 (`server.ts`) serves the built app on port `3000`, verifies Firebase ID tokens, exposes `/health/live` and `/health/ready`, and proxies YouTube metadata when `YOUTUBE_API_KEY` is configured.
 - **Data & Auth**: Firebase Authentication and Cloud Firestore using the project and named database configured in `firebase-applet-config.json` (`turnkey-pipe-6n96h` / `ai-studio-studyos-fa133adf-acce-4b15-87c3-7802069fd2f0`). No Python or PostgreSQL service is required.
-- **Historical backend**: `backend/` preserves the legacy FastAPI/PostgreSQL implementation (read-only historical reference; excluded from active builds and CI).
 
 ## Run locally
 
@@ -41,7 +40,7 @@ docker compose build
 
 ## Firestore rules & deployment
 
-The root `firebase.json` targets local emulators. Production rules target the named database via `firebase.production.json` and must be reviewed before publishing (see [docs/routine-access.md](docs/routine-access.md) and [docs/reliability-report.md](docs/reliability-report.md)).
+The root `firebase.json` targets local emulators. Production rules target the named database via `firebase.production.json` and must be reviewed before publishing (see [docs/routine-access.md](docs/routine-access.md)).
 
 Run `npm start` after `npm run build`, or `docker compose up --build`. Production account erasure (`ACCOUNT_ERASURE`) remains disabled by default until IAM prerequisites are satisfied on a standard user-owned project.
 
@@ -53,9 +52,7 @@ Run `npm start` after `npm run build`, or `docker compose up --build`. Productio
 
 ## Documentation & support
 
-- [Reliability report](docs/reliability-report.md) — architecture, export, deletion, and release gates.
 - [Routine access & rules deploy](docs/routine-access.md) — deploying rules to the named Firestore database.
-- [Artwork provenance](docs/artwork.md) — original illustration prompt and asset location.
 - [Security specification](security_spec.md) — Firestore security model and invariants.
 
 Use [GitHub Issues](https://github.com/Ritesh7009/StudyOS/issues) for general feedback, feature requests, and non-sensitive bugs only. Never post account details, private notes, or privacy requests there.
