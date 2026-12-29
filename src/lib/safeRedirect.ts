@@ -54,6 +54,6 @@ export function buildAuthRedirect(
 export function sanitizeRoutePath(pathname: string): string {
   if (!pathname) return "/";
   const clean = pathname.split("?")[0].split("#")[0].trim();
-  if (!clean.startsWith("/")) return "/" + clean;
-  return clean.slice(0, 160);
+  const prefixed = clean ? (clean.startsWith("/") ? clean : "/" + clean) : "/";
+  return prefixed.slice(0, 160);
 }

@@ -2,7 +2,7 @@
 
 **Final Verdict:** `CONDITIONALLY READY`
 
-Local code fixes, unit/regression tests, TypeScript checks, ESLint checks (including `firestore.rules`), route tests, production build (`4.6M`), and Playwright selector updates are complete and verified. Production readiness is **conditional** on running the unexecuted CI checks (Firestore/Auth emulators, Playwright Chromium suite, Docker build) and deploying the reviewed `firestore.rules` **after** the emulator security suite passes.
+All targeted code fixes, accessibility/layout fixes, error/export improvements, unit/regression tests (**56/56**), TypeScript checks, ESLint checks (including `firestore.rules`), route tests (**1/1**), locked dependency check, and production build are complete and passing in this workspace. Full personal-beta readiness remains **conditional** on running the unexecuted CI checks (Firestore/Auth emulators, Playwright Chromium suite, Docker build), publishing the reviewed `firestore.rules` after emulator validation, and confirming the three live smoke checks on `https://currio.ai.studio`.
 
 ---
 
@@ -10,172 +10,135 @@ Local code fixes, unit/regression tests, TypeScript checks, ESLint checks (inclu
 
 | Item | Status |
 | --- | --- |
-| Local Git repository (`.git`) | Unavailable in this AI Studio workspace |
-| Target GitHub repository | `https://github.com/Ritesh7009/StudyOS` (last referenced commit `1bf1048308d4f30b0b41f93bfe4e8ba166932dcb`) |
-| Last referenced failed CI run | `https://github.com/Ritesh7009/StudyOS/actions/runs/52339207624` (10 passed, 8 failed) |
+| Local Git repository (`.git`) | Unavailable in this AI Studio workspace (`NO_GIT`) |
+| Target GitHub repository | `https://github.com/Ritesh7009/StudyOS` (baseline commit `9f536d486052739b6cfde1c1fed1bcc3fffecf15`) |
+| Baseline failed CI run | `https://github.com/Ritesh7009/StudyOS/actions/runs/52345815580` |
 | Firebase project / named DB | `turnkey-pipe-6n96h` / `ai-studio-studyos-fa133adf-acce-4b15-87c3-7802069fd2f0` |
-| Java JRE / Firestore emulators | Unavailable (`java: not found`, non-root, no `sudo`) |
-| Playwright Chromium binary | Unavailable (`/ms-playwright/chromium-1260/chrome-linux64/chrome` missing) |
+| `bun` | Available (`/usr/local/bin/bun`, `v1.4.5`) — `--frozen-lockfile --ignore-scripts` passed |
+| Java JRE / Firestore emulators | Unavailable (`java` not installed) |
+| Playwright Chromium binary | Unavailable (`chromium` / `google-chrome` not installed) |
 | Docker CLI | Unavailable (`docker` not installed) |
-| Outbound GitHub / live site access | Unavailable from this container |
+| Outbound GitHub / live site / active rules read | Unavailable from this container |
 
-No `.git` repo was initialized, no remote state was overwritten, and no emulator/CI/live results were fabricated.
-
----
-
-## 2. Confirmed Issues & Root Causes
-
-### A. Mistake Notebook (`/mistakes`) and Beta Feedback (`/feedback`) Permission Errors
-- **Config verification:** `firebase-applet-config.json` and `firebase.production.json` both point to project `turnkey-pipe-6n96h` and named database `ai-studio-studyos-fa133adf-acce-4b15-87c3-7802069fd2f0`.
-- **Query verification:** `listAllCol()` always includes `where("ownerId", "==", userId)` with `limit(500)`.
-- **Rules verification:** `firestore.rules` matches every field, enum, type, and timestamp emitted by `firestoreApi.ts` for `/mistakes`, `/feedback`, and optional `progress.understanding`.
-- **Root cause:** The updated `firestore.rules` file (which defines `/mistakes`, `/feedback`, and optional `progress.understanding`) has **not yet been deployed** to `ai-studio-studyos-fa133adf-acce-4b15-87c3-7802069fd2f0`. Firestore's default-deny catch-all blocks all reads and writes on those collections.
-- **Secondary edge case found & fixed:** In `src/services/firestoreApi.ts`, `feedback.route` previously sliced to 160 characters **before** prepending `"/"`, which could produce a 161-character route and fail `firestore.rules`.
-
-### B. Application & Accessibility Issues Fixed
-1. **`src/services/firestoreApi.ts` — `safeRoute` length overflow:** Prepends `"/"` (when non-empty and missing) **before** `.slice(0, 160)` so `feedback.route` never exceeds the 160-character rules limit.
-2. **`src/app/Settings.tsx` — partial JSON export warning missed:** Export handler previously checked only `routineExportWarning`. It now also checks `export_notes?.warnings`, shows a persistent warning toast, and downloads `currio-personal-incomplete.json` instead of silently saving `currio-personal.json`.
-3. **`src/features/learning-paths/Paths.tsx` — roadmap template option label regression:** Appending `(${t.category})` to `<option>` labels broke exact-title selection (`selectOption({ label: "DevOps" })`). Grouped options with `<optgroup label={cat}>` while restoring exact `<option value={i}>{t.title}</option>` labels.
-4. **`src/styles/main.css` — card spacing & mobile Dynamic Island overlap:**
-   - Added `gap: inherit;` to `.fx-spotlight-content` so vertical stack spacing inside `<SpotlightCard className="card stack">` views is preserved.
-   - Fixed the mobile `@media (max-width: 820px)` selector from `.dynamic-island` to `.fx-island-anchor` so the active-session Dynamic Island HUD clears the mobile bottom navigation bar.
-5. **`src/features/planner/Practice.tsx` — external draft refresh sync:** Added a `useEffect` in `CodingArea` to sync `committed` (and `code` only when clean) when `item.draft_code` / `starter_code` refreshes externally, without overwriting unsaved local edits.
-6. **`src/components/ui/Motion.tsx` — `FlipCard` keyboard accessibility:** Added `role="button"`, `tabIndex={0}`, `aria-pressed={flipped}`, and Enter/Space handling (with `e.target === e.currentTarget` and `e.stopPropagation()` so nested controls and `Revision.tsx` window shortcuts do not double-toggle).
-
-### C. Deployment Artifact Hygiene
-- Deleted `/public/assets/aistudio/Currio_Final_Pre_Beta_Master_Prompt_42de7ea0.md` and removed empty `public/assets/aistudio/` and `public/assets/` directories.
-- Verified `dist/` contains zero `*aistudio*` or `*.mp4` files.
-- `backend/` (legacy FastAPI backend) was intentionally left intact because no local `.git` repository is available to archive it under `archive/legacy-fastapi` first.
+No `.git` repo was initialized, no remote state was overwritten, and no emulator, CI, Docker, or live production results were fabricated.
 
 ---
 
-## 3. Resolution of All 8 Failing Playwright Tests (`tests/workspace.spec.ts`)
+## 2. Targeted Fixes Completed
 
-| # | Test / Location | Classification | Root Cause | Resolution |
-| --- | --- | --- | --- | --- |
-| 1 | JSON export (`:228`) | Obsolete selector | `Export personal data (JSON)` moved under the `Data & Privacy` tab in `Settings.tsx`. | Test now clicks `Data & Privacy` tab first; also asserts `Array.isArray(data.mistakes)` and `Array.isArray(data.feedback)`. |
-| 2 | Account deletion (`:243`) | Obsolete selector | `Current password` and `Delete account` moved under the `Data & Privacy` tab. | Test now clicks `Data & Privacy` tab before filling `Current password`. |
-| 3 | 501 cards CSV export (`:353`) | Obsolete selector | `Export CSV` moved inside `<ActionMenu label="Import or export flashcards">` in `Revision.tsx`. | Test now opens `Import or export flashcards` menu and clicks menuitem `Export CSV`. |
-| 4 | Public operator / demo (`:380`, `:383`) | Obsolete selectors | Link text is `Currio issue tracker on GitHub`; demo CTA is `Try a sample course`; organize button is `Organize playlist`. | Updated selectors verbatim and added `target="_blank"` / `rel="noopener noreferrer"` assertions on the tracker link. |
-| 5 | Roadmap template (`:581`) | **Real regression** | Category suffix appended to `<option>` labels broke `{ label: "DevOps" }`. | Fixed in `Paths.tsx` with `<optgroup label={cat}>` + exact `{t.title}` labels; kept original test assertion unchanged. |
-| 6 | Mobile drawer nav (`:727`) | Obsolete selector | Primary nav label for `/courses` is `Learn` (5-destination shell). | Updated drawer link selector from `My Courses` to `Learn`. |
-| 7 | Mobile coding draft `Reset` (`:760`) | Layout/HUD overlap risk | `.fx-spotlight-content` collapsed stack gap and `.fx-island-anchor` lacked mobile bottom-nav clearance. | Fixed both in `main.css`; preserved `button(page, "Reset")` test assertion without extra timeouts. |
-| 8 | Landing preview (`:804`, `:806`, `:816`) | Obsolete selectors | Redesigned `Landing.tsx` uses `.lp-frame-note time`, `.lp-frame-outline`, `Plan & remember` tab with 3D `FlipCard`, and `Try a sample course`. | Updated selectors to current DOM and tested flipping the card on the `Plan & remember` tab (`FlipCard` also made keyboard-accessible). |
+### 1. Lesson Understanding End to End
+- **Root cause confirmed:** `src/services/firestoreApi.ts` wrote `understanding` on `PUT lessons/:id/understanding`, but both `getCourseFull` (`courses/:id`) and `analytics` mapped `progress` **without returning `understanding`**. As a result, `Learn.tsx` always lost the active selection on refresh.
+- **Fixes:**
+  - Added `normalizeUnderstanding(value)` helper (`"revisit" | "partial" | "understood" | "independent" | null`) so legacy documents without `understanding` (or unexpected values) safely normalize to `null`.
+  - Included `understanding: normalizeUnderstanding(p.understanding)` in `getCourseFull`, `analytics`, `PUT lessons/:id/progress`, `PUT lessons/:id/understanding`, and `POST lessons/:id/complete`.
+  - Returned `{ ok: true, understanding: level, progress: { ...next, updated_at: nowIso } }` from `PUT lessons/:id/understanding` and rejected invalid non-empty levels.
+  - Added targeted `snapshots.delete(.../progress)` on `/understanding` writes in `firestoreRequest`.
+  - Updated `src/components/player/Learn.tsx`:
+    - Added `savingUnderstanding`, `understandingError`, and `understandingSeqRef` guard so rapid clicks cannot race and stale concurrent `checkpoint()` responses never overwrite a newer `understanding` choice.
+    - Updated cache only **after** a verified successful write, then invalidated course detail and analytics queries.
+    - Preserved `seconds`, `ended`, `completed`, and `accessed` fields independently of understanding.
+    - Surfaced inline `role="alert"` error message (in addition to toast) if the write fails.
 
-### New Regression Tests Added
-- **`firestore.rules.test.ts` (3 emulator suites):**
-  - `mistakes`: owner CRUD, resolve/reopen, invalid field/enum/extra-key/ownerId denials, unverified read-only/write-denied, foreign/anonymous denials.
-  - `feedback`: owner CRUD, resolve/reopen, invalid `route` (`?query`, `#hash`, missing `/`, 161 chars), invalid `category`/`priority`/`createdAt`/unexpected/ownerId denials, unverified/foreign/anonymous denials.
-  - `progress.understanding`: legacy doc without `understanding`, valid enums (`revisit`, `partial`, `understood`, `independent`, `null`), invalid values (`"mastered"`, `123`), foreign write denial.
-- **`tests/workspace.spec.ts` (3 Playwright tests):**
-  - `Mistake Notebook persists CRUD, resolve/reopen, and flashcard creation`
-  - `Beta Feedback sanitizes route query strings and persists resolve/reopen`
-  - `lesson understanding check-in persists independently across reload`
-- **`tests/studyos-regression.test.mjs` (#29–#31):**
-  - `feedback safeRoute` slash-before-slice clamping
-  - `Settings.tsx` `export_notes.warnings` incomplete export filename/warning handling
-  - `Paths.tsx` `<optgroup>` template labels, `main.css` `.fx-spotlight-content` gap + `.fx-island-anchor` offset, and `Practice.tsx` `CodingArea` external refresh sync
+### 2. Mobile 320px / 390px Draft Reset, Toast & Nav Overlap
+- **Root cause confirmed:** `<Toaster richColors />` in `src/main.tsx` defaulted to `position="bottom-right"`, stacking directly over the fixed mobile bottom navigation (`.mobile-bottom-nav`) and the `Reset` button after `Save draft`. In addition, `src/styles/main.css` had no `scroll-padding-bottom` on mobile, so scrolling controls into view could leave them tucked behind the fixed bottom nav.
+- **Fixes:**
+  - Added `ResponsiveToaster` in `src/main.tsx` using `matchMedia("(max-width: 820px)")` to dock toasts at `top-center` (`offset={64}`, `mobileOffset={{ top: 64, left: 12, right: 12 }}`) on mobile and `bottom-right` on desktop, with `closeButton` enabled so notifications stay readable and dismissible without blocking `Reset` or bottom navigation.
+  - Added `scroll-padding-top: 72px`, `scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px))` on `html` and `.shell .page`, and raised `.shell .page` `padding-bottom` to `calc(96px + env(safe-area-inset-bottom, 0px))` inside `@media (max-width: 820px)`.
+  - Verified empty-draft behavior in `src/features/planner/Practice.tsx`: `localStorage.getItem(key) ?? original` preserves an intentionally empty **local** draft across reloads, while `POST practice` stores `draft_code: ""` on unset exercises (so `item.draft_code || item.starter_code || ""` remains required to prefill starter code without a Firestore schema/rules change). Added a clear inline notice when the editor is empty over non-empty starter code explaining this behavior and pointing to `Reset`.
 
----
+### 3. Mistake Notebook & Beta Feedback Reliability and Error UX
+- **Root cause confirmed:** `MistakeNotebook.tsx` (and `BetaFeedback.tsx`) had no per-row pending/error state, no duplicate-click guard, and no saved confirmation after `PATCH` + query invalidation. In addition, `src/services/api.ts` did not list `mistakes` or `feedback` in the targeted invalidation map, and `src/services/firestoreApi.ts` did not include them in the targeted `snapshots.delete` list.
+- **Fixes:**
+  - Added `mistakes` and `feedback` to targeted cache invalidation in `src/services/api.ts` and `src/services/firestoreApi.ts`.
+  - Added per-row `rowBusy` and `rowError` state to both `src/features/practice/MistakeNotebook.tsx` and `src/features/feedback/BetaFeedback.tsx`: disables only the affected row during mutation, shows `"Saving…"`, emits `"Mistake marked resolved"` / `"Mistake reopened"` (and `"Feedback resolved"` / `"Feedback reopened"`) only after save + invalidation succeed, and shows inline error without discarding user input or blocking other rows.
+  - Replaced raw error dumps on failed `/mistakes` and `/feedback` reads with classified learner-facing guidance (unverified email, permission denied, offline/unreachable, temporary failure), a **Retry** button calling `refetch()`, and sanitized error code display (no URLs or user content).
 
-## 4. Verification Results
+### 4. Data Portability & Route Sanitization
+- Fixed `sanitizeRoutePath` in `src/lib/safeRedirect.ts` so routes without a leading `/` prepend `"/"` **before** `.slice(0, 160)` and whitespace-only strings return `"/"`, matching `firestoreApi.ts` and `firestore.rules`.
+- Enhanced `safeOptionalCol` in `src/services/firestoreApi.ts` to emit error-specific guidance (verification, permissions, offline, temporary failure) and an explicit `export_notes.failed_collections` array.
+- Updated `src/app/Settings.tsx` JSON export handler to include `failed_collections` in the persistent incomplete-export warning toast while downloading `currio-personal-incomplete.json`.
 
-### Executed & Passed Locally
-| Check | Result |
+### 5. Playwright Assertions Updated (`tests/workspace.spec.ts`)
+| Scenario | Change Made |
 | --- | --- |
-| `compile_applet` | PASS (`Build succeeded - the applet is compiled`) |
-| `lint_applet` (`eslint src server server.ts tests firestore.rules firestore.rules.test.ts vite.config.ts playwright.config.ts`) | PASS |
-| `npm run typecheck` (`tsc -p tsconfig.json && tsc -p tsconfig.server.json`) | PASS |
-| `npx eslint firestore.rules` | PASS |
-| `npm test` (unit + regression) | PASS — **53/53** (22 unit + 31 regression, 0 fail, 0 skipped) |
-| `npm run build` | PASS — **`4.6M` `dist/`**, 91 precache entries (`4520.49 KiB`), zero `aistudio`/`.mp4` artifacts |
+| Account deletion | Asserts current signed-out landing heading (`Turn a YouTube playlist into a course you can finish.`) and `Sign in` link, checks `/courses` redirects to `/login`, keeps cancel/reauth/storage cleanup/`auth/user-not-found`/doc removal checks. |
+| 501 flashcards | Switches `All Cards` and `Due Today` to `getByRole("tab", ...)` while retaining pagination, deck filtering, search, and CSV row/formula-escaping assertions. |
+| Sample organizer | After deselecting `Trim your clips` and building the module, asserts `Blend two shots` heading opens, `Trim your clips` is absent, and `0 of 4 completed` matches the selection. |
+| Mobile coding drafts | Runs reload, `Save draft`, cancel `Reset`, confirm `Reset`, and starter-code persistence checks at both `320px` and `390px` with normal clicks (no forced clicks or sleeps). |
+| Landing preview | Asserts `02:18` for `Trim your clips` and `06:42` after selecting `Blend two shots`, plus Photography (`02:05`), Python lessons, overflow checks, 3D `FlipCard`, theme toggle, and `Try a sample course`. |
+| Mistake Notebook | Waits for verified `"Mistake marked resolved"` / `"Mistake reopened"` toast and Firestore `resolved` state before reload; verifies entry reappears under default `unresolved` filter with created flashcard intact. |
+| Beta Feedback | Waits for `"Feedback resolved"` toast and Firestore `resolved === true` before reload; verifies query/hash stripping (`route === "/practice"`). |
+| Lesson understanding | Tests all 4 levels (`revisit`, `partial`, `understood`, `independent`) **plus clearing back to `null`**, across reloads, asserting `completed === null` and `Mark complete` remains visible. |
+
+---
+
+## 3. Verification Results
+
+### Executed & Passed in This Workspace
+| Command | Result |
+| --- | --- |
+| `bun install --frozen-lockfile --ignore-scripts` | PASS (`1331` installs checked, no changes) |
+| `npm run typecheck` | PASS (`tsc -p tsconfig.json && tsc -p tsconfig.server.json`) |
+| `npm run lint` (`lint_applet`) | PASS (zero errors across `src`, `server`, `server.ts`, `tests`, `firestore.rules`, `firestore.rules.test.ts`, configs) |
+| `npm test` | PASS — **56/56** (`22` unit + `34` regression, `0` fail, `0` skipped) |
+| `npm run build` / `compile_applet` | PASS — `4.6M` `dist/`, 91 precache entries (`4527.04 KiB`), zero `*aistudio*` / `*.mp4` artifacts |
 | `npm run test:routes` | PASS — **1/1** |
 
-Largest built bundles: `Analytics` (`490.60 kB` / `138.49 kB` gz), `Notes` (`409.61 kB` / `121.64 kB` gz), `react-dom` (`397.30 kB` / `119.56 kB` gz), `index` (`380.01 kB` / `127.07 kB` gz), `firestore` (`275.40 kB` / `79.40 kB` gz).
+### Blocked / Not Executed Locally (Run in GitHub CI)
+| Command | Blocker |
+| --- | --- |
+| `npm run test:emulators` | Java JRE and Playwright Chromium binary are not installed in this container |
+| `docker compose config --quiet && docker compose build` | `docker` CLI is not installed in this container |
+| Live production active-rules inspection & smoke checks | No outbound Firebase Admin / GitHub / `https://currio.ai.studio` access from this container |
 
-### Not Executed (Container Blockers — Must Run in GitHub CI)
-- `npm run test:emulators` (Firestore rules + Auth emulator tests) — blocked by `NO_JAVA` / `NO_SUDO`.
-- Playwright Chromium suite (`tests/workspace.spec.ts`) — blocked by missing Chromium binary.
-- `docker compose build` — blocked by `NO_DOCKER`.
-- Live verification on `https://currio.ai.studio/` — blocked by no outbound network access.
+Note how CI invokes Playwright: `.github/workflows/ci.yml` installs Temurin Java 25, Bun 1.5.0, Playwright Chromium (`--only-shell`), then runs `npm run test:emulators`, which calls `tests/emulated.sh` (`firestore.rules.test.ts` → `tests/integration.test.ts` → `node_modules/.bin/playwright test --reporter=list`).
 
 ---
 
-## 5. Firestore Security Rules Deployment Status
+## 4. Production Firestore Status & Exact Deployment Command
 
-- **Status:** **HELD (NOT DEPLOYED)** in compliance with your instruction to wait for emulator / GitHub CI validation before production deployment.
-- **Target:** Project `turnkey-pipe-6n96h`, database `ai-studio-studyos-fa133adf-acce-4b15-87c3-7802069fd2f0`.
-- **Deploy ONLY after `npm run test:emulators` passes in CI:**
+- **Client config vs. rules target (verified matching):**
+  - `src/lib/firebase.ts` imports `firebase-applet-config.json` (`projectId: "turnkey-pipe-6n96h"`, `firestoreDatabaseId: "ai-studio-studyos-fa133adf-acce-4b15-87c3-7802069fd2f0"`).
+  - `firebase.production.json` explicitly targets named database `ai-studio-studyos-fa133adf-acce-4b15-87c3-7802069fd2f0` with `firestore.rules` (never `(default)`).
+  - `firestore.rules` already defines owner-only, verified-write rules for `/mistakes`, `/feedback`, and optional `progress.understanding`.
+- **Active production rules inspection:** Blocked from this container (no Firebase CLI auth / outbound access).
+- **Rules publication status:** **HELD** — do not publish until `npm run test:emulators` passes in GitHub CI on the exact reviewed commit.
+- **App deployment status:** **NOT DEPLOYED** from this workspace (kept separate from rules publication).
+- **Exact reviewed rules deployment command (run only after CI emulator pass):**
   ```bash
   npx --no-install firebase deploy --config firebase.production.json --project turnkey-pipe-6n96h --only firestore:rules
   ```
-- **Post-deploy live checks:**
-  1. Open `/mistakes`, log a test entry, resolve/reopen, refresh, then delete the test entry.
-  2. Open `/feedback`, record a test issue with a `?foo=bar` route, confirm query string is stripped, refresh, then delete.
-  3. Open a lesson in `/courses/:id/learn/:lessonId`, set an understanding level, refresh, confirm it persists independently of completion.
+- **Three required post-deploy production smoke checks (use an authorized disposable test account, never `7009allthings@gmail.com` for destructive tests):**
+  1. `/mistakes`: create entry, create flashcard, mark resolved, filter Resolved, reopen, wait for `"Mistake reopened"`, refresh, verify it appears under default Unresolved filter, then clean up test data.
+  2. `/feedback`: record entry with `/practice?token=secret#frag`, confirm stored route is `/practice`, resolve, wait for `"Feedback resolved"`, refresh, verify persistence, then clean up test data.
+  3. Lesson player: set `revisit` → `partial` → `understood` → `independent`, refresh to verify persistence, click active choice to clear to `null`, refresh, and confirm `Mark complete` stays independent.
 
 ---
 
-## 6. GitHub Sync Instructions & Rollback
+## 5. Changed Files in This Pass
+- `src/services/firestoreApi.ts`
+- `src/services/api.ts`
+- `src/lib/safeRedirect.ts`
+- `src/components/player/Learn.tsx`
+- `src/main.tsx`
+- `src/styles/main.css`
+- `src/features/practice/MistakeNotebook.tsx`
+- `src/features/feedback/BetaFeedback.tsx`
+- `src/app/Settings.tsx`
+- `src/features/planner/Practice.tsx`
+- `tests/workspace.spec.ts`
+- `tests/beta-features.test.ts`
+- `tests/studyos-regression.test.mjs`
+- `docs/beta-readiness.md`
 
-### Files Changed / Added / Deleted in This Pass
-- Modified: `src/services/firestoreApi.ts`, `src/app/Settings.tsx`, `src/features/learning-paths/Paths.tsx`, `src/styles/main.css`, `src/features/planner/Practice.tsx`, `src/components/ui/Motion.tsx`, `firestore.rules.test.ts`, `tests/workspace.spec.ts`, `tests/studyos-regression.test.mjs`
-- Added: `docs/beta-readiness.md`
-- Deleted: `public/assets/aistudio/Currio_Final_Pre_Beta_Master_Prompt_42de7ea0.md` (and empty parent dirs)
-
-### Sync Steps
-1. From your local clone of `Ritesh7009/StudyOS`, create a branch:
-   ```bash
-   git checkout -b fix/currio-final-beta-stabilization
-   ```
-2. Export/copy the changed files above into the branch (do not overwrite unrelated local work).
-3. Optional archival step for legacy FastAPI backend:
-   ```bash
-   git tag archive/legacy-fastapi HEAD
-   # only after verifying nothing depends on backend/
-   ```
-4. Push the branch and confirm GitHub Actions runs **green** across:
-   - `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`, `npm run test:routes`
-   - `npm run test:emulators` (including the 3 new rules suites)
-   - Playwright Chromium suite (all existing + 3 new tests)
-   - Docker image build
-5. Deploy `firestore.rules` (Section 5) and verify `/mistakes`, `/feedback`, and lesson understanding on `https://currio.ai.studio`.
-
-### Rollback Procedure
-- **Rules rollback:** In Firebase Console → Firestore → Database `ai-studio-studyos-fa133adf-acce-4b15-87c3-7802069fd2f0` → Rules → History, restore the previous ruleset version (no user data is deleted).
-- **App rollback:** Revert the merged commit on `main` (or redeploy the previous container/release tag). Keep user-created documents intact.
-
----
-
-## 7. Remaining Blockers Before Declaring `READY FOR PERSONAL BETA`
-1. GitHub CI pass on `firestore.rules.test.ts` emulator suite (Java unavailable locally).
-2. GitHub CI pass on updated `tests/workspace.spec.ts` in Chromium (browser unavailable locally).
-3. Docker build verification in CI (`docker` unavailable locally).
-4. Production deployment of reviewed `firestore.rules` to `ai-studio-studyos-fa133adf-acce-4b15-87c3-7802069fd2f0` and live smoke test of `/mistakes`, `/feedback`, and lesson understanding.
-5. Confirm Email/Password sign-in is enabled in Firebase Auth if needed alongside Google Sign-In.
-
----
-
-## 8. 10-Day Personal Beta Checklist
-
-- **Day 1–2 (Python / Corey Schafer):** Import playlist, trim extra videos, organize into modules, take timestamped `#t=` notes, verify resume opens at the exact second.
-- **Day 3–4 (FastAPI + Notes):** Verify offline draft recovery & `Saving… / Saved / Offline draft` statuses in Notes; export Markdown backup once.
-- **Day 5–6 (Striver SDE Practice):** Add coding exercises, edit drafts on mobile and desktop, verify `Reset` confirmation and attempt snapshots; log tough edge cases in Mistake Notebook.
-- **Day 7 (Schedules & Recurring Routines):** Create a weekday study routine, preview 14 days, verify reminder panel, export `.ics` calendar.
-- **Day 8 (Revision & Flashcards):** Turn a Mistake Notebook entry into a flashcard, run SM-2 review with keyboard (`Space`, `1–4`), test CSV export/import.
-- **Day 9 (Analytics & Understanding):** Confirm actual recorded study minutes stay separate from planned minutes; confirm lesson understanding check-in persists independently of completion.
-- **Day 10 (Data Portability & Review):** Run JSON export in Settings → Data & Privacy (confirm no incomplete warning), export Mistake Notebook & Beta Feedback Markdown logs, review top friction items.
-
-### Private Issue-Report Template (Use `/feedback` — never paste tokens/notes/emails)
-```text
-Title: [short summary]
-Category: Bug | Friction | Feature idea | General suggestion
-Priority: low | medium | high
-Route: /path-only-no-query-string
-Description: What happened vs. what you expected
-Steps to reproduce:
-1.
-2.
-3.
-Viewport / Device: e.g. Desktop 1440px / Phone 390px
+### Sync & Run Sequence on GitHub
+```bash
+git checkout -b fix/currio-personal-beta-blockers
+# Copy the changed files listed above into your local clone
+bun install --frozen-lockfile --ignore-scripts
+npm run typecheck && npm run lint && npm test
+npm run build && npm run test:routes
+npm run test:emulators
+docker compose config --quiet && docker compose build
 ```
+Once GitHub CI is green on that commit, publish `firestore.rules` with the command in Section 4, deploy the app separately, and record the results of the three live smoke checks above to upgrade the verdict to `READY FOR PERSONAL BETA`.

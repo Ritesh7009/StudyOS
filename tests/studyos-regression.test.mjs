@@ -457,3 +457,45 @@ test("Paths optgroup labels, SpotlightCard gap, mobile fx-island-anchor offset, 
   assert.match(practice, /setCode\(\(cur\)\s*=>\s*\(cur === prev \? original : cur\)\)/);
 });
 
+// 32. Course-detail and analytics progress responses return normalized understanding field and Learn guards against stale checkpoints
+test("understanding is mapped in course-detail and analytics responses and guarded in Learn checkpoint()", () => {
+  const api = read("src/services/firestoreApi.ts");
+  assert.match(api, /function normalizeUnderstanding\(/);
+  const fullCourseBlock = api.slice(api.indexOf("const fullModules ="), api.indexOf("async function listCoursesSummary"));
+  assert.match(fullCourseBlock, /understanding:\s*normalizeUnderstanding\(p\.understanding\)/);
+  const analyticsBlock = api.slice(api.indexOf("const recentProgress ="), api.indexOf("return {\n      days,"));
+  assert.match(analyticsBlock, /understanding:\s*normalizeUnderstanding\(p\.understanding\)/);
+  const learn = read("src/components/player/Learn.tsx");
+  assert.match(learn, /understandingSeqRef/);
+  assert.match(learn, /setUnderstandingError/);
+  assert.match(learn, /disabled=\{savingUnderstanding\}/);
+});
+
+// 33. Mobile toast positioning, closeButton, and scroll-padding keep Reset clear of fixed bottom nav
+test("ResponsiveToaster docks top-center on mobile with closeButton and main.css sets mobile scroll-padding", () => {
+  const main = read("src/main.tsx");
+  assert.match(main, /ResponsiveToaster/);
+  assert.match(main, /closeButton/);
+  assert.match(main, /top-center/);
+  const css = read("src/styles/main.css");
+  assert.match(css, /scroll-padding-bottom:\s*calc\(96px/);
+  assert.match(css, /padding-bottom:\s*calc\(96px/);
+});
+
+// 34. Mistake Notebook & Beta Feedback provide retry actions, per-row busy guards, and Settings surfaces failed_collections
+test("Mistake Notebook, Beta Feedback, and Settings export expose retry, per-row busy guards, and failed collections", () => {
+  const mistakes = read("src/features/practice/MistakeNotebook.tsx");
+  assert.match(mistakes, /refetch/);
+  assert.match(mistakes, /rowBusy/);
+  assert.match(mistakes, /Mistake reopened/);
+  const feedback = read("src/features/feedback/BetaFeedback.tsx");
+  assert.match(feedback, /refetch/);
+  assert.match(feedback, /rowBusy/);
+  assert.match(feedback, /Feedback reopened/);
+  const api = read("src/services/firestoreApi.ts");
+  assert.match(api, /failed_collections/);
+  const settings = read("src/app/Settings.tsx");
+  assert.match(settings, /failed_collections/);
+});
+
+

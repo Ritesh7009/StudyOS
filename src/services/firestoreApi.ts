@@ -785,6 +785,7 @@ async function buildCourseFull(
                 seconds: Number(p.seconds || 0),
                 ended: Boolean(p.ended),
                 completed: (p.completed as string | null) || null,
+                understanding: normalizeUnderstanding(p.understanding),
                 accessed: String(p.accessed || ""),
               }
             : undefined,
@@ -858,6 +859,12 @@ function playlistCover(source?: Record<string, unknown>) {
   return {playlistThumbnail:url, usePlaylistCover:source?.usePlaylistCover !== false};
 }
 
+function normalizeUnderstanding(value: unknown): "revisit" | "partial" | "understood" | "independent" | null {
+  return value === "revisit" || value === "partial" || value === "understood" || value === "independent"
+    ? value
+    : null;
+}
+
 function practiceView(p: Record<string, unknown>) {
   return { ...p, has_answer: Boolean(p.correct_answer) };
 }
@@ -874,10 +881,10 @@ export async function firestoreRequest<T = unknown>(rawPath: string, method = "G
       snapshots.delete(auth.currentUser?.uid + "/attempts/" + id);
     }
     if (domain === "routines") snapshots.delete(auth.currentUser?.uid + "/tasks");
-    if (["notes","resources","bookmarks","tasks","sessions","practice","preferences","decks","cards","paths","routines"].includes(collection)) {
+    if (["notes","resources","bookmarks","tasks","sessions","practice","preferences","decks","cards","paths","routines","mistakes","feedback"].includes(collection)) {
       snapshots.delete(auth.currentUser?.uid + "/" + collection);
       if (domain === "cards") snapshots.delete(auth.currentUser?.uid + "/card_reviews");
-    } else if (rawPath.endsWith("/progress")) snapshots.delete(auth.currentUser?.uid + "/progress");
+    } else if (rawPath.endsWith("/progress") || rawPath.endsWith("/understanding")) snapshots.delete(auth.currentUser?.uid + "/progress");
     else clearStudyCache();
   }
 }
@@ -944,11 +951,23 @@ async function request<T>(
     if (seg[2] === "export" && method === "GET") {
       const safeOptionalCol = async (name: string) => {
         try {
-          return { items: await listAllCol(userId, name), warning: "" };
+          return { items: await listAllCol(userId, name), warning: "", failed: false };
         } catch (err) {
+          const code = String((err as { code?: unknown })?.code || "");
+          const msg = String((err as Error)?.message || "");
+          const lower = `${code} ${msg}`.toLowerCase();
+          const reason =
+            lower.includes("verify your email")
+              ? "Verify your email address, then retry exporting."
+              : lower.includes("permission")
+                ? "Permission denied by Firestore security rules. Ensure updated firestore.rules are published for this database."
+                : lower.includes("offline") || lower.includes("unavailable") || lower.includes("could not reach")
+                  ? "Cloud Firestore could not be reached. Check your connection and retry."
+                  : "Temporary read failure. Retry exporting in a moment.";
           return {
             items: [] as Record<string, unknown>[],
-            warning: `${name} could not be exported (${(err as Error)?.message || "permission unavailable"}). Deploy updated firestore.rules to include ${name}.`,
+            warning: `${name} could not be exported: ${reason}`,
+            failed: true,
           };
         }
       };
@@ -996,6 +1015,11 @@ async function request<T>(
       const withAttempts = await Promise.all(practice.map(async p => ({
         ...p, attempts: await listAllSubCol(userId, "practice", String(p.id), "attempts"),
       })));
+      const failedCollections = [
+        mistakesRes.failed ? "mistakes" : "",
+        feedbackRes.failed ? "feedback" : "",
+        routines.routineExportWarning ? "routines" : "",
+      ].filter(Boolean);
       const exportWarnings = [mistakesRes.warning, feedbackRes.warning].filter(Boolean);
       return {
         version: 3,
@@ -1020,6 +1044,7 @@ async function request<T>(
         export_notes: {
           understanding_check_ins: "Stored on each progress document under the optional understanding field.",
           quick_study_records: "Active time logs are stored in sessions; ephemeral in-progress runner state is device-local.",
+          ...(failedCollections.length ? { failed_collections: failedCollections } : {}),
           ...(exportWarnings.length ? { warnings: exportWarnings } : {}),
         },
       } as T;
@@ -1560,7 +1585,7 @@ async function request<T>(
           seconds: data.seconds !== undefined ? Math.max(0, Math.floor(Number(data.seconds))) : Number(cur.seconds || 0),
           ended: data.ended !== undefined ? Boolean(data.ended) : Boolean(cur.ended),
           completed: cur.completed ?? null,
-          understanding: cur.understanding ?? null,
+          understanding: normalizeUnderstanding(cur.understanding),
           accessed: data.active || !cur.accessed ? nowIso : cur.accessed,
           updatedAt: serverTimestamp(),
         };
@@ -1569,9 +1594,11 @@ async function request<T>(
       });
     }
     if (seg[2] === "understanding" && method === "PUT") {
-      const allowed = ["revisit", "partial", "understood", "independent"];
       const rawLevel = data.understanding;
-      const level = rawLevel === null || rawLevel === "" ? null : allowed.includes(String(rawLevel)) ? String(rawLevel) : null;
+      const level = rawLevel === null || rawLevel === "" ? null : normalizeUnderstanding(rawLevel);
+      if (rawLevel !== null && rawLevel !== "" && level === null) {
+        throw new Error("Invalid understanding level.");
+      }
       return await runTransaction(db, async tx => {
         const cur = (await tx.get(pRef)).data() || {};
         const next = {
@@ -1584,7 +1611,7 @@ async function request<T>(
           updatedAt: serverTimestamp(),
         };
         tx.set(pRef, next);
-        return { ok: true, understanding: level } as T;
+        return { ok: true, understanding: level, progress: { ...next, updated_at: nowIso } } as T;
       });
     }
     if (seg[2] === "complete" && method === "POST") {
@@ -1593,7 +1620,7 @@ async function request<T>(
         tx.set(pRef, {
           ownerId: userId, courseId: found.courseId, lessonId,
           seconds: Number(cur.seconds || 0), ended: Boolean(cur.ended),
-          completed: nowIso, understanding: cur.understanding ?? null,
+          completed: nowIso, understanding: normalizeUnderstanding(cur.understanding),
           accessed: String(cur.accessed || ""), updatedAt: serverTimestamp(),
         });
       });
@@ -2687,7 +2714,7 @@ async function request<T>(
       if (found) recentLessons.push({
         ...found.lesson, course_id: found.courseId,
         progress: {seconds: Number(p.seconds || 0), ended: Boolean(p.ended),
-          completed: p.completed || null, accessed: p.accessed},
+          completed: p.completed || null, understanding: normalizeUnderstanding(p.understanding), accessed: p.accessed},
       });
     }
 

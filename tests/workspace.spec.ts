@@ -266,7 +266,12 @@ test("cancel then reauthenticate and delete disposable account", async ({
   await button(page, "Delete account").click();
   await save(page, "Verify and delete");
   await expect(
-    page.getByText("Get started", { exact: true }).first(),
+    page.getByRole("heading", {
+      name: "Turn a YouTube playlist into a course you can finish.",
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Sign in", exact: true }),
   ).toBeVisible();
   expect(
     await page.evaluate(
@@ -277,6 +282,8 @@ test("cancel then reauthenticate and delete disposable account", async ({
       uid,
     ),
   ).toEqual([]);
+  await page.goto("/courses");
+  await expect(page).toHaveURL(/\/login/);
   await expect(users.getUser(uid)).rejects.toMatchObject({
     code: "auth/user-not-found",
   });
@@ -362,7 +369,7 @@ test("501 cards, multi-page review, search, deck counts and CSV", async ({
   );
   expect(csv.split("\r\n")).toHaveLength(502);
   expect(csv).toContain("'=Late card");
-  await button(page, "All Cards").click();
+  await page.getByRole("tab", { name: "All Cards", exact: true }).click();
   await button(page, "Show more (50 of 501)").click();
   await expect(page.getByText("Card 94", { exact: true })).toBeVisible();
   await page.getByLabel("Filter by deck").selectOption("b");
@@ -370,7 +377,7 @@ test("501 cards, multi-page review, search, deck counts and CSV", async ({
   await expect(page.getByText("Card 94", { exact: true })).toHaveCount(0);
   await page.getByLabel("Search flashcards").fill("nothing matches");
   await expect(page.getByText("No flashcards in this view.")).toBeVisible();
-  await button(page, "Due Today").click();
+  await page.getByRole("tab", { name: "Due Today", exact: true }).click();
   await expect(page.getByText("=Late card")).toBeVisible();
 });
 
@@ -396,7 +403,11 @@ test("public operator details, safe support and local sample organizer", async (
   await page.getByRole("checkbox").first().uncheck();
   await button(page, "Build module and open first lesson").click();
   await expect(page.getByText("My video editing module")).toBeVisible();
-  await expect(page.getByText(/0 \/ 4 preview lessons/)).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Blend two shots" }),
+  ).toBeVisible();
+  await expect(page.getByText("Trim your clips")).toHaveCount(0);
+  await expect(page.getByText("0 of 4 completed")).toBeVisible();
 });
 
 test("missing course and empty bookmarks recover without a render error", async ({
@@ -754,30 +765,32 @@ test("phone coding drafts survive reload and reset only after confirmation", asy
   page,
 }) => {
   const user = await login(page);
-  await page.setViewportSize({ width: 320, height: 780 });
   await page.goto("/practice");
   await button(page, "Add practice").click();
   await dialog(page).locator("[name=kind]").selectOption("Coding exercise");
   await dialog(page).locator("[name=title]").fill("Add numbers");
   await dialog(page).locator("[name=starter_code]").fill("a = 1");
   await save(page, "Save practice item");
-  const editor = page.getByLabel("Code editor for Add numbers");
-  await editor.fill("a = 3");
-  await expect(page.getByText("Draft on this device")).toBeVisible();
-  await page.reload();
-  await expect(editor).toHaveValue("a = 3");
-  await button(page, "Save draft").click();
-  await expect(page.getByText("Code draft saved")).toBeVisible();
-  await button(page, "Reset").click();
-  await page.keyboard.press("Escape");
-  await expect(editor).toHaveValue("a = 3");
-  await button(page, "Reset").click();
-  await save(page, "Reset draft");
-  await expect(editor).toHaveValue("a = 1");
   const items = store.collection("users/" + user.uid + "/practice");
-  await expect
-    .poll(async () => (await items.get()).docs[0].data().draft_code)
-    .toBe("a = 1");
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 780 });
+    const editor = page.getByLabel("Code editor for Add numbers");
+    await editor.fill("a = 3");
+    await expect(page.getByText("Draft on this device")).toBeVisible();
+    await page.reload();
+    await expect(editor).toHaveValue("a = 3");
+    await button(page, "Save draft").click();
+    await expect(page.getByText("Code draft saved")).toBeVisible();
+    await button(page, "Reset").click();
+    await page.keyboard.press("Escape");
+    await expect(editor).toHaveValue("a = 3");
+    await button(page, "Reset").click();
+    await save(page, "Reset draft");
+    await expect(editor).toHaveValue("a = 1");
+    await expect
+      .poll(async () => (await items.get()).docs[0].data().draft_code)
+      .toBe("a = 1");
+  }
 });
 
 test("routine editor previews and persists a weekday schedule, and reminder panel opens",async ({page})=>{
@@ -812,6 +825,10 @@ test("landing preview stays usable at mobile, tablet and desktop widths", async 
     await page.setViewportSize({ width, height: 900 });
     await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
     await button(page, "Video editing").click();
+    await expect(page.locator(".lp-frame-note time")).toHaveText("02:18");
+    const blend = page.locator(".lp-frame-outline").getByRole("button", { name: /Blend two shots/ });
+    await blend.click();
+    await expect(blend).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator(".lp-frame-note time")).toHaveText("06:42");
     await button(page, "Photography").click();
     await expect(page.locator(".lp-frame-note time")).toHaveText("02:05");
@@ -853,6 +870,7 @@ test("signed-in users can inspect the public page without losing their workspace
 
 test("Mistake Notebook persists CRUD, resolve/reopen, and flashcard creation", async ({ page }) => {
   const { uid } = await login(page);
+  const root = store.doc("users/" + uid);
   await page.goto("/mistakes");
   await expect(page.getByRole("heading", { name: "Mistake Notebook" })).toBeVisible();
   await button(page, "Add mistake").click();
@@ -864,18 +882,27 @@ test("Mistake Notebook persists CRUD, resolve/reopen, and flashcard creation", a
   await button(page, "Flashcard").click();
   await expect(page.getByText("Flashcard added to Revision")).toBeVisible();
   await button(page, "Mark resolved").click();
+  await expect(page.getByText("Mistake marked resolved")).toBeVisible();
+  await expect
+    .poll(async () => (await root.collection("mistakes").get()).docs[0]?.data().resolved)
+    .toBe(true);
   await page.getByLabel("Filter mistake status").selectOption("resolved");
   await expect(page.getByText("Two Sum duplicate index")).toBeVisible();
   await button(page, "Reopen").click();
+  await expect(page.getByText("Mistake reopened")).toBeVisible();
+  await expect
+    .poll(async () => (await root.collection("mistakes").get()).docs[0]?.data().resolved)
+    .toBe(false);
   await page.reload();
+  await expect(page.getByLabel("Filter mistake status")).toHaveValue("unresolved");
   await expect(page.getByText("Two Sum duplicate index")).toBeVisible();
-  const root = store.doc("users/" + uid);
   expect((await root.collection("mistakes").get()).size).toBe(1);
   expect((await root.collection("cards").get()).size).toBe(1);
 });
 
 test("Beta Feedback sanitizes route query strings and persists resolve/reopen", async ({ page }) => {
   const { uid } = await login(page);
+  const col = store.collection("users/" + uid + "/feedback");
   await page.goto("/feedback");
   await expect(page.getByRole("heading", { name: "Beta feedback" })).toBeVisible();
   await button(page, "Record issue").click();
@@ -887,33 +914,49 @@ test("Beta Feedback sanitizes route query strings and persists resolve/reopen", 
   await expect(page.locator("code", { hasText: "/practice" })).toBeVisible();
   await expect(page.getByText("secret")).toHaveCount(0);
   await button(page, "Resolve").click();
+  await expect(page.getByText("Feedback resolved")).toBeVisible();
   await expect(button(page, "Reopen")).toBeVisible();
+  await expect.poll(async () => (await col.get()).docs[0]?.data().resolved).toBe(true);
   await page.reload();
   await expect(page.getByText("Timer alignment check")).toBeVisible();
   await expect(button(page, "Reopen")).toBeVisible();
-  const docs = (await store.collection("users/" + uid + "/feedback").get()).docs;
+  const docs = (await col.get()).docs;
   expect(docs).toHaveLength(1);
   expect(docs[0].data().route).toBe("/practice");
   expect(docs[0].data().resolved).toBe(true);
 });
 
-test("lesson understanding check-in persists independently across reload", async ({ page }) => {
+test("lesson understanding check-in persists all levels and clear independently across reload", async ({ page }) => {
   const root = await startDemo(page);
   const group = page.getByRole("group", { name: "Lesson understanding check-in" });
-  const partial = group.getByRole("button", { name: "Partially understood" });
-  await partial.click();
-  await expect(partial).toHaveAttribute("aria-pressed", "true");
+  const levels = [
+    ["Need to revisit", "revisit"],
+    ["Partially understood", "partial"],
+    ["Understood", "understood"],
+    ["Can apply independently", "independent"],
+  ] as const;
+  for (const [label, expected] of levels) {
+    const btn = group.getByRole("button", { name: label });
+    await btn.click();
+    await expect(btn).toHaveAttribute("aria-pressed", "true");
+    await expect(button(page, "Mark complete")).toBeVisible();
+    await expect
+      .poll(async () => (await root.collection("progress").get()).docs[0]?.data().understanding)
+      .toBe(expected);
+  }
+  await page.reload();
+  const last = group.getByRole("button", { name: "Can apply independently" });
+  await expect(last).toHaveAttribute("aria-pressed", "true");
   await expect(button(page, "Mark complete")).toBeVisible();
+  // Clicking the active button clears the understanding value back to null.
+  await last.click();
+  await expect(last).toHaveAttribute("aria-pressed", "false");
   await expect
     .poll(async () => (await root.collection("progress").get()).docs[0]?.data().understanding)
-    .toBe("partial");
+    .toBe(null);
   await page.reload();
-  await expect(partial).toHaveAttribute("aria-pressed", "true");
-  await expect(button(page, "Mark complete")).toBeVisible();
-  const understood = group.getByRole("button", { name: "Can apply independently" });
-  await understood.click();
-  await expect(understood).toHaveAttribute("aria-pressed", "true");
-  await expect(partial).toHaveAttribute("aria-pressed", "false");
-  await page.reload();
-  await expect(understood).toHaveAttribute("aria-pressed", "true");
+  for (const [label] of levels) {
+    await expect(group.getByRole("button", { name: label })).toHaveAttribute("aria-pressed", "false");
+  }
+  expect((await root.collection("progress").get()).docs[0]?.data().completed).toBe(null);
 });

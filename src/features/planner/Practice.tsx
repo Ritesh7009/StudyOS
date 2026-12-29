@@ -80,6 +80,12 @@ function CodingArea({ item }: { item: PracticeItem }) {
         Edits stay on this device until you save a draft or submit a snapshot.
         This editor does not run code.
       </div>
+      {code === "" && Boolean(item.starter_code) && (
+        <small role="status" className="muted">
+          An empty editor stays local on this device, but saving an empty draft
+          reverts to starter code on reload. Use Reset to restore starter code cleanly.
+        </small>
+      )}
       {item.examples && (
         <div className="text-sm">
           <strong>Examples:</strong>

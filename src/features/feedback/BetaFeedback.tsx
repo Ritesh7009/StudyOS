@@ -153,10 +153,12 @@ function FeedbackModal({
 
 export default function BetaFeedback() {
   const loc = useLocation();
-  const { data, error } = useData<BetaFeedbackItem[]>("feedback");
+  const { data, error, refetch, isFetching } = useData<BetaFeedbackItem[]>("feedback");
   const [catFilter, setCatFilter] = useState("all");
   const [prioFilter, setPrioFilter] = useState("all");
   const [editing, setEditing] = useState<BetaFeedbackItem | "new" | null>(null);
+  const [rowBusy, setRowBusy] = useState<Record<string, boolean>>({});
+  const [rowError, setRowError] = useState<Record<string, string>>({});
 
   const filtered = useMemo(() => {
     const list = data || [];
@@ -167,17 +169,63 @@ export default function BetaFeedback() {
     });
   }, [data, catFilter, prioFilter]);
 
+  async function toggleResolved(item: BetaFeedbackItem) {
+    if (rowBusy[item.id]) return;
+    const nextResolved = !item.resolved;
+    setRowBusy((prev) => ({ ...prev, [item.id]: true }));
+    setRowError((prev) => {
+      if (!prev[item.id]) return prev;
+      const copy = { ...prev };
+      delete copy[item.id];
+      return copy;
+    });
+    try {
+      const ok = await save("feedback/" + item.id, { resolved: nextResolved }, "PATCH");
+      if (!ok) {
+        setRowError((prev) => ({
+          ...prev,
+          [item.id]: `Could not ${nextResolved ? "resolve" : "reopen"} this entry. Please retry.`,
+        }));
+        return;
+      }
+      toast.success(nextResolved ? "Feedback resolved" : "Feedback reopened");
+    } finally {
+      setRowBusy((prev) => {
+        const copy = { ...prev };
+        delete copy[item.id];
+        return copy;
+      });
+    }
+  }
+
   if (error) {
+    const code = String((error as { code?: unknown })?.code || "");
+    const lower = `${code} ${error.message}`.toLowerCase();
+    const guidance = lower.includes("verify your email")
+      ? "Verify your email address, then retry loading your private feedback log."
+      : lower.includes("permission")
+        ? "Access to the feedback collection was denied by Firestore security rules. Ensure updated firestore.rules are published for this database."
+        : lower.includes("offline") || lower.includes("unavailable") || lower.includes("could not reach")
+          ? "Cloud Firestore could not be reached. Check your connection and retry."
+          : "A temporary error prevented loading your feedback log. Please retry.";
     return (
       <section className="card stack" role="alert">
         <div className="row !gap-2">
           <AlertCircle className="w-4 h-4 text-[var(--amber)] shrink-0" />
           <strong>Private feedback log could not load yet</strong>
         </div>
-        <p className="text-sm muted">
-          {error.message}. Deploy updated <code>firestore.rules</code> to enable
-          the private <code>feedback</code> collection.
-        </p>
+        <p className="text-sm muted">{guidance}</p>
+        <div className="row wrap !gap-2">
+          <Button
+            variant="secondary"
+            disabled={isFetching}
+            onClick={() => void refetch()}
+          >
+            <RotateCcw />
+            {isFetching ? "Retrying…" : "Retry"}
+          </Button>
+          {code && <small className="muted font-mono">Code: {code}</small>}
+        </div>
       </section>
     );
   }
@@ -269,19 +317,19 @@ export default function BetaFeedback() {
                 <div className="row wrap !gap-1.5">
                   <Button
                     variant="secondary"
-                    onClick={() =>
-                      save(
-                        "feedback/" + item.id,
-                        { resolved: !item.resolved },
-                        "PATCH",
-                      )
-                    }
+                    disabled={Boolean(rowBusy[item.id])}
+                    onClick={() => void toggleResolved(item)}
                   >
                     {item.resolved ? <RotateCcw /> : <CheckCircle2 />}
-                    {item.resolved ? "Reopen" : "Resolve"}
+                    {rowBusy[item.id]
+                      ? "Saving…"
+                      : item.resolved
+                        ? "Reopen"
+                        : "Resolve"}
                   </Button>
                   <Button
                     variant="ghost"
+                    disabled={Boolean(rowBusy[item.id])}
                     aria-label={`Edit ${item.title}`}
                     onClick={() => setEditing(item)}
                   >
@@ -289,6 +337,7 @@ export default function BetaFeedback() {
                   </Button>
                   <Button
                     variant="ghost"
+                    disabled={Boolean(rowBusy[item.id])}
                     aria-label={`Delete ${item.title}`}
                     onClick={() =>
                       remove("feedback/" + item.id, item.title, {
@@ -302,6 +351,11 @@ export default function BetaFeedback() {
                   </Button>
                 </div>
               </div>
+              {rowError[item.id] && (
+                <small role="alert" className="text-[var(--danger)]">
+                  {rowError[item.id]}
+                </small>
+              )}
               {item.description && <p className="text-sm">{item.description}</p>}
               {item.repro_steps && (
                 <pre className="text-xs font-mono whitespace-pre-wrap muted m-0">

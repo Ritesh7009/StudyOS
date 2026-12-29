@@ -310,6 +310,7 @@ export async function save<T = unknown>(
         notes:["notes","analytics","search"], tasks:["tasks","analytics"], planner:["tasks","analytics"], routines:["routines","tasks","analytics"],
         attempts:["practice","attempts","analytics"], practice:["practice","attempts","search","analytics"],
         sessions:["sessions","analytics"], resources:["resources","analytics","search"], bookmarks:["bookmarks","analytics"],
+        mistakes:["mistakes","search","analytics"], feedback:["feedback"],
       };
       await qc.invalidateQueries({predicate: q => !affected[domain] ||
         affected[domain].includes(String(q.queryKey[0]).split(/[/?]/)[0])});

@@ -47,7 +47,14 @@ test("sanitizeRoutePath strips query strings and hashes for private feedback", (
     "/courses/abc/learn/123",
   );
   assert.equal(sanitizeRoutePath("notes?q=private"), "/notes");
+  assert.equal(sanitizeRoutePath("   "), "/");
   assert.equal(sanitizeRoutePath(""), "/");
+  const longNoSlash = "a".repeat(200) + "?token=secret#top";
+  const clamped = sanitizeRoutePath(longNoSlash);
+  assert.equal(clamped.length, 160);
+  assert.ok(clamped.startsWith("/"));
+  assert.ok(!clamped.includes("?"));
+  assert.ok(!clamped.includes("#"));
 });
 
 test("buildQuickStudyPlan returns useful fallback for new accounts", () => {

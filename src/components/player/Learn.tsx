@@ -129,6 +129,9 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
     [draggingPane, setDraggingPane] = useState(false),
     [tab, choose] = useState("Notes"),
     [q, search] = useState(""),
+    [savingUnderstanding, setSavingUnderstanding] = useState(false),
+    [understandingError, setUnderstandingError] = useState(""),
+    understandingSeqRef = useRef(0),
     player = useRef<Player | null>(null),
     activeLessonRef = useRef<HTMLAnchorElement | null>(null);
 
@@ -278,6 +281,7 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
   }, [l.id, index]);
 
   async function checkpoint(seconds: number, end: boolean) {
+    const seqAtStart = understandingSeqRef.current;
     const stored = await save<Progress>(
       base + "/progress",
       { seconds, ended: end, course_id: c.id },
@@ -304,6 +308,12 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
                             ...stored,
                             completed:
                               x.progress?.completed ?? stored.completed,
+                            understanding:
+                              seqAtStart !== understandingSeqRef.current
+                                ? (x.progress?.understanding ?? null)
+                                : (x.progress?.understanding ??
+                                  stored.understanding ??
+                                  null),
                           },
                         },
                   ),
@@ -315,6 +325,74 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
     if (end && prefs?.auto_complete && !done) await save(base + "/complete");
     if (end && prefs?.auto_next && lessons[index + 1])
       nav(url(lessons[index + 1]));
+  }
+
+  async function updateUnderstanding(nextLevel: Progress["understanding"]) {
+    if (savingUnderstanding) return;
+    setSavingUnderstanding(true);
+    setUnderstandingError("");
+    const seq = ++understandingSeqRef.current;
+    const res = await save<{
+      ok: boolean;
+      understanding: Progress["understanding"];
+      progress?: Progress;
+    }>(base + "/understanding", { understanding: nextLevel }, "PUT", false);
+    if (!res) {
+      setUnderstandingError(
+        "Could not save understanding check-in. Please retry.",
+      );
+      setSavingUnderstanding(false);
+      return;
+    }
+    const savedLevel = res.understanding ?? null;
+    qc.setQueryData<Full>(
+      ["courses/" + c.id, useAuth.getState().user?.id],
+      (old) =>
+        old && {
+          ...old,
+          modules: old.modules.map((m) =>
+            m.id !== l.module_id
+              ? m
+              : {
+                  ...m,
+                  lessons: m.lessons.map((x) =>
+                    x.id !== l.id
+                      ? x
+                      : {
+                          ...x,
+                          progress: {
+                            seconds:
+                              x.progress?.seconds ??
+                              res.progress?.seconds ??
+                              0,
+                            ended:
+                              x.progress?.ended ?? res.progress?.ended ?? false,
+                            completed:
+                              x.progress?.completed ??
+                              res.progress?.completed ??
+                              null,
+                            accessed:
+                              x.progress?.accessed ??
+                              res.progress?.accessed ??
+                              "",
+                            understanding:
+                              seq === understandingSeqRef.current
+                                ? savedLevel
+                                : (x.progress?.understanding ?? savedLevel),
+                          },
+                        },
+                  ),
+                },
+          ),
+        },
+    );
+    await qc.invalidateQueries({
+      predicate: (query) => {
+        const key = String(query.queryKey[0]);
+        return key === "courses/" + c.id || key.startsWith("analytics");
+      },
+    });
+    setSavingUnderstanding(false);
   }
 
   const paneTabs = ["Notes", "Practice", "Resources", "Summary"];
@@ -639,39 +717,46 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
               </Button>
             </div>
 
-            <div
-              className="row wrap !gap-2 items-center text-xs"
-              role="group"
-              aria-label="Lesson understanding check-in"
-            >
-              <span className="muted">How well did you understand this lesson?</span>
-              {(
-                [
-                  ["revisit", "Need to revisit"],
-                  ["partial", "Partially understood"],
-                  ["understood", "Understood"],
-                  ["independent", "Can apply independently"],
-                ] as const
-              ).map(([value, label]) => {
-                const active = l.progress?.understanding === value;
-                return (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={active}
-                    className={"btn " + (active ? "secondary" : "ghost") + " !min-h-[28px] !px-2.5 text-xs"}
-                    onClick={() =>
-                      save(
-                        base + "/understanding",
-                        { understanding: active ? null : value },
-                        "PUT",
-                      )
-                    }
-                  >
-                    {label}
-                  </button>
-                );
-              })}
+            <div className="stack !gap-1.5">
+              <div
+                className="row wrap !gap-2 items-center text-xs"
+                role="group"
+                aria-label="Lesson understanding check-in"
+              >
+                <span className="muted">How well did you understand this lesson?</span>
+                {(
+                  [
+                    ["revisit", "Need to revisit"],
+                    ["partial", "Partially understood"],
+                    ["understood", "Understood"],
+                    ["independent", "Can apply independently"],
+                  ] as const
+                ).map(([value, label]) => {
+                  const active = l.progress?.understanding === value;
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      disabled={savingUnderstanding}
+                      aria-pressed={active}
+                      className={"btn " + (active ? "secondary" : "ghost") + " !min-h-[28px] !px-2.5 text-xs"}
+                      onClick={() => void updateUnderstanding(active ? null : value)}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+                {savingUnderstanding && (
+                  <small className="muted" role="status">
+                    Saving…
+                  </small>
+                )}
+              </div>
+              {understandingError && (
+                <small role="alert" className="text-[var(--danger)]">
+                  {understandingError}
+                </small>
+              )}
             </div>
 
             {!focus && (

@@ -428,14 +428,21 @@ export default function Settings() {
                   try {
                     const exportData = await api<{
                       routineExportWarning?: string;
-                      export_notes?: { warnings?: string[] };
+                      export_notes?: {
+                        warnings?: string[];
+                        failed_collections?: string[];
+                      };
                     }>("users/me/export");
+                    const failedCols = exportData.export_notes?.failed_collections || [];
                     const warnings = [
                       exportData.routineExportWarning,
                       ...(exportData.export_notes?.warnings || []),
                     ].filter(Boolean);
-                    if (warnings.length) {
-                      toast.warning(warnings.join(" "), { duration: Infinity });
+                    if (warnings.length || failedCols.length) {
+                      const prefix = failedCols.length
+                        ? `Incomplete export (${failedCols.join(", ")}): `
+                        : "Incomplete export: ";
+                      toast.warning(prefix + warnings.join(" "), { duration: Infinity });
                       download("currio-personal-incomplete.json", exportData);
                     } else download("currio-personal.json", exportData);
                   } catch (e) {

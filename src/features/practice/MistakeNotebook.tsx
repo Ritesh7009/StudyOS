@@ -254,7 +254,7 @@ function MistakeForm({
 }
 
 export default function MistakeNotebook() {
-  const { data, error } = useData<MistakeItem[]>("mistakes");
+  const { data, error, refetch, isFetching } = useData<MistakeItem[]>("mistakes");
   const courses = useData<Summary[]>("courses");
   const decks = useData<Deck[]>("decks");
 
@@ -264,6 +264,8 @@ export default function MistakeNotebook() {
   const [courseFilter, setCourseFilter] = useState("all");
   const [editing, setEditing] = useState<MistakeItem | "new" | null>(null);
   const [busyId, setBusyId] = useState("");
+  const [rowBusy, setRowBusy] = useState<Record<string, boolean>>({});
+  const [rowError, setRowError] = useState<Record<string, string>>({});
 
   const today = day();
 
@@ -312,18 +314,63 @@ export default function MistakeNotebook() {
     }
   }
 
+  async function toggleResolved(m: MistakeItem) {
+    if (rowBusy[m.id]) return;
+    const nextResolved = !m.resolved;
+    setRowBusy((prev) => ({ ...prev, [m.id]: true }));
+    setRowError((prev) => {
+      if (!prev[m.id]) return prev;
+      const copy = { ...prev };
+      delete copy[m.id];
+      return copy;
+    });
+    try {
+      const ok = await save("mistakes/" + m.id, { resolved: nextResolved }, "PATCH");
+      if (!ok) {
+        setRowError((prev) => ({
+          ...prev,
+          [m.id]: `Could not ${nextResolved ? "resolve" : "reopen"} this entry. Please retry.`,
+        }));
+        return;
+      }
+      toast.success(nextResolved ? "Mistake marked resolved" : "Mistake reopened");
+    } finally {
+      setRowBusy((prev) => {
+        const copy = { ...prev };
+        delete copy[m.id];
+        return copy;
+      });
+    }
+  }
+
   if (error) {
+    const code = String((error as { code?: unknown })?.code || "");
+    const lower = `${code} ${error.message}`.toLowerCase();
+    const guidance = lower.includes("verify your email")
+      ? "Verify your email address, then retry loading your Mistake Notebook."
+      : lower.includes("permission")
+        ? "Access to the mistakes collection was denied by Firestore security rules. Ensure updated firestore.rules are published for this database."
+        : lower.includes("offline") || lower.includes("unavailable") || lower.includes("could not reach")
+          ? "Cloud Firestore could not be reached. Check your connection and retry."
+          : "A temporary error prevented loading your Mistake Notebook. Please retry.";
     return (
       <section className="card stack" role="alert">
         <div className="row !gap-2">
           <AlertCircle className="w-4 h-4 text-[var(--amber)] shrink-0" />
           <strong>Mistake Notebook could not load yet</strong>
         </div>
-        <p className="text-sm muted">
-          {error.message}. If Firestore rules have not been redeployed after the
-          latest update, deploy <code>firestore.rules</code> to enable the{" "}
-          <code>mistakes</code> collection.
-        </p>
+        <p className="text-sm muted">{guidance}</p>
+        <div className="row wrap !gap-2">
+          <Button
+            variant="secondary"
+            disabled={isFetching}
+            onClick={() => void refetch()}
+          >
+            <RotateCcw />
+            {isFetching ? "Retrying…" : "Retry"}
+          </Button>
+          {code && <small className="muted font-mono">Code: {code}</small>}
+        </div>
       </section>
     );
   }
@@ -458,7 +505,7 @@ export default function MistakeNotebook() {
                   <div className="row wrap !gap-1.5">
                     <Button
                       variant="ghost"
-                      disabled={busyId === m.id}
+                      disabled={busyId === m.id || Boolean(rowBusy[m.id])}
                       onClick={() => createFlashcard(m)}
                       title="Create flashcard in Revision"
                     >
@@ -467,15 +514,19 @@ export default function MistakeNotebook() {
                     </Button>
                     <Button
                       variant="secondary"
-                      onClick={() =>
-                        save("mistakes/" + m.id, { resolved: !m.resolved }, "PATCH")
-                      }
+                      disabled={Boolean(rowBusy[m.id])}
+                      onClick={() => void toggleResolved(m)}
                     >
                       {m.resolved ? <RotateCcw /> : <CheckCircle2 />}
-                      {m.resolved ? "Reopen" : "Mark resolved"}
+                      {rowBusy[m.id]
+                        ? "Saving…"
+                        : m.resolved
+                          ? "Reopen"
+                          : "Mark resolved"}
                     </Button>
                     <Button
                       variant="ghost"
+                      disabled={Boolean(rowBusy[m.id])}
                       aria-label={`Edit ${m.title}`}
                       onClick={() => setEditing(m)}
                     >
@@ -483,6 +534,7 @@ export default function MistakeNotebook() {
                     </Button>
                     <Button
                       variant="ghost"
+                      disabled={Boolean(rowBusy[m.id])}
                       aria-label={`Delete ${m.title}`}
                       onClick={() =>
                         remove("mistakes/" + m.id, m.title, {
@@ -497,6 +549,11 @@ export default function MistakeNotebook() {
                     </Button>
                   </div>
                 </div>
+                {rowError[m.id] && (
+                  <small role="alert" className="text-[var(--danger)]">
+                    {rowError[m.id]}
+                  </small>
+                )}
 
                 {m.question && (
                   <p className="text-sm">

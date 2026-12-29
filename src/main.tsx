@@ -6,7 +6,7 @@ import { Toaster, toast } from "sonner";
 import { reloadWorkspace } from "./lib/reloadWorkspace";
 import { buildAuthRedirect, readSafeNext } from "./lib/safeRedirect";
 import { qc, refresh, useAuth } from "./services/api";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { MotionConfig } from "motion/react";
 import { Logo } from "./components/ui/common";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
@@ -90,6 +90,30 @@ function App() {
   );
 }
 
+function ResponsiveToaster() {
+  const [mobile, setMobile] = useState(() =>
+    typeof window !== "undefined"
+      ? window.matchMedia("(max-width: 820px)").matches
+      : false,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 820px)");
+    const onChange = (e: MediaQueryListEvent) => setMobile(e.matches);
+    setMobile(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  return (
+    <Toaster
+      richColors
+      closeButton
+      position={mobile ? "top-center" : "bottom-right"}
+      offset={mobile ? 64 : 20}
+      mobileOffset={{ top: 64, left: 12, right: 12 }}
+    />
+  );
+}
+
 createRoot(document.getElementById("root")!).render(
   <ErrorBoundary>
     <MotionConfig reducedMotion="user">
@@ -98,7 +122,7 @@ createRoot(document.getElementById("root")!).render(
           <Suspense fallback={<BootScreen />}>
             <App />
           </Suspense>
-          <Toaster richColors />
+          <ResponsiveToaster />
         </BrowserRouter>
       </QueryClientProvider>
     </MotionConfig>
