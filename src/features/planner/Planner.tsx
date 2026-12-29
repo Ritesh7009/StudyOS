@@ -465,9 +465,10 @@ export default function Planner() {
               <button
                 type="button"
                 className="link"
+                disabled={prefs.isFetching}
                 onClick={() => void prefs.refetch()}
               >
-                Couldn&apos;t load target (retry)
+                {prefs.isFetching ? "Retrying…" : "Couldn't load target (retry)"}
               </button>
             ) : (
               <span className="muted" role="status">Loading…</span>
@@ -597,7 +598,7 @@ export default function Planner() {
         const availableMin = cap !== null ? Math.max(0, cap - plannedMin) : null;
         const overCap = cap !== null && plannedMin > cap;
         return (
-          <div className="card stack">
+          <section className="card stack" aria-label="Today's capacity">
             <div className="row wrap">
               <strong className="text-sm grow">Today&apos;s capacity</strong>
               {cap !== null ? (
@@ -644,7 +645,7 @@ export default function Planner() {
                 </strong>
               </div>
             </div>
-          </div>
+          </section>
         );
       })()}
 

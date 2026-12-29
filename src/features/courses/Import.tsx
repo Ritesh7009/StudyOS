@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Modal, time, mins, values } from "../../components/ui/common";
+import { pluralize } from "../../lib/format";
 import { Button } from "../../components/ui/button";
 import { api, qc, save, useAuth, useData } from "../../services/api";
 import {
@@ -2273,7 +2274,7 @@ export default function Import({ scratch = false }: { scratch?: boolean }) {
                 </div>
                 <div>
                   <h3>
-                    {reviewModules.size} modules · {included.length} lessons ·{" "}
+                    {pluralize(reviewModules.size, "module")} · {pluralize(included.length, "lesson")} ·{" "}
                     {time(totalTime)}
                   </h3>
                   <p>
@@ -2286,7 +2287,7 @@ export default function Import({ scratch = false }: { scratch?: boolean }) {
                     <div className="line row" key={key}>
                       <span className="grow">{m.title}</span>
                       <small>
-                        {m.count} lessons · {time(m.duration)}
+                        {pluralize(m.count, "lesson")} · {time(m.duration)}
                       </small>
                     </div>
                   ))}

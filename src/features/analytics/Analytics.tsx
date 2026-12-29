@@ -331,7 +331,7 @@ export default function Analytics() {
                     aria-pressed={logMinutes === String(m)}
                     onClick={() => setLogMinutes(String(m))}
                   >
-                    +{m}m
+                    +{formatDurationMinutes(m)}
                   </button>
                 ))}
               </div>
@@ -451,9 +451,9 @@ export default function Analytics() {
                 <small className="tabular">
                   {[
                     dl.bookmarked && "Bookmarked",
-                    dl.note_count > 0 && `${dl.note_count} note(s)`,
+                    dl.note_count > 0 && pluralize(dl.note_count, "note"),
                     dl.failed_attempts > 0 &&
-                      `${dl.failed_attempts} missed attempt(s)`,
+                      pluralize(dl.failed_attempts, "missed attempt"),
                   ]
                     .filter(Boolean)
                     .join(" · ")}

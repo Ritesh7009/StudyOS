@@ -485,7 +485,9 @@ test("explicit quiz answer, dirty form cancellation, editing and validation", as
   await button(page, "Discard changes").click();
   await expect(dialog(page)).toHaveCount(0);
   await page.goto("/planner");
-  await expect(page.getByText("0 of 60 minutes scheduled")).toBeVisible();
+  const capacity = page.getByRole("region", { name: "Today's capacity" });
+  await expect(capacity.getByText("0 min of 1h scheduled", { exact: true })).toBeVisible();
+  await expect(page.getByText("Loading your daily target…")).toHaveCount(0);
   await button(page, "New task").click();
   await page.getByLabel("Task title").fill("Draft");
   await button(page, "Close").click();
@@ -634,7 +636,9 @@ test("templates, navigation, theme persistence and CSV import", async ({
   await dialog(page).locator("select").selectOption({ label: "Test deck" });
   await save(page, "Import cards");
   await expect(page.getByText("What?", { exact: true })).toBeVisible();
-  await expect(page.getByText(/1 cards · 1 decks/)).toBeVisible();
+  await expect(
+    page.getByText("Spaced repetition · 1 due today · 1 card · 1 deck", { exact: true }),
+  ).toBeVisible();
 });
 
 if (process.env.TEST_GAPI === "1")
@@ -1006,3 +1010,115 @@ test("lesson understanding check-in persists all levels and clear independently 
   expect(cleared?.seconds).toBe(82);
   expect(cleared?.completed).toBe(null);
 });
+
+test("landing subject switcher keeps demo link synchronized across rapid switches, keyboard, reduced motion, and mobile", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/welcome");
+
+  const cta = page.getByRole("link", { name: "Open in demo workspace" });
+  const sequence = [
+    ["Video editing", "/demo?subject=editing&lesson=trim", "Edit your first travel film"],
+    ["Photography", "/demo?subject=photo&lesson=frame", "Take better landscape photos"],
+    ["Python", "/demo?subject=python&lesson=py-1", "Python foundations"],
+    ["Video editing", "/demo?subject=editing&lesson=trim", "Edit your first travel film"],
+  ] as const;
+
+  for (const [label, expectedHref] of sequence) {
+    await button(page, label).click();
+    await expect(cta).toHaveCount(1);
+    await expect(cta).toHaveAttribute("href", expectedHref);
+  }
+
+  // Keyboard activation switches subject cleanly and navigates to matching course.
+  await button(page, "Photography").focus();
+  await page.keyboard.press("Enter");
+  await expect(cta).toHaveCount(1);
+  await expect(cta).toHaveAttribute("href", "/demo?subject=photo&lesson=frame");
+  await cta.click();
+  await expect(page).toHaveURL(/\/demo\?subject=photo&lesson=frame$/);
+  await expect(page.getByRole("heading", { name: "Take better landscape photos" })).toBeVisible();
+
+  // Verify rapid switches and click navigation on mobile 390x844 viewport.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/welcome");
+  await button(page, "Python").click();
+  await button(page, "Video editing").click();
+  await button(page, "Python").click();
+  await expect(cta).toHaveCount(1);
+  await expect(cta).toHaveAttribute("href", "/demo?subject=python&lesson=py-1");
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(391);
+  await cta.click();
+  await expect(page).toHaveURL(/\/demo\?subject=python&lesson=py-1$/);
+  await expect(page.getByRole("heading", { name: "Python foundations" })).toBeVisible();
+});
+
+test("planner waits for real daily target without flashing 60 min fallback", async ({ page, browser }) => {
+  const { uid } = await login(page);
+  await store.doc("users/" + uid).update({ daily: 300 });
+
+  await page.addInitScript(() => {
+    const flashes: string[] = [];
+    (window as unknown as { __currioCapFlashes?: string[] }).__currioCapFlashes = flashes;
+    const check = () => {
+      const region = document.querySelector('[aria-label="Today\'s capacity"]');
+      if (!region) return;
+      const text = region.textContent || "";
+      if (/\b(1h|60 min|over target)\b/i.test(text)) {
+        flashes.push(text.trim());
+      }
+    };
+    const obs = new MutationObserver(check);
+    document.addEventListener("DOMContentLoaded", () => {
+      check();
+      obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+    });
+  });
+
+  await page.goto("/planner");
+  const capacity = page.getByRole("region", { name: "Today's capacity" });
+  await expect(capacity.getByText("0 min of 5h scheduled", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Daily target · 5h/)).toBeVisible();
+  await expect(page.getByText("Loading your daily target…")).toHaveCount(0);
+  const flashes = await page.evaluate(
+    () => (window as unknown as { __currioCapFlashes?: string[] }).__currioCapFlashes || [],
+  );
+  expect(flashes).toEqual([]);
+
+  // Switching to 120 minutes updates target cleanly on reload.
+  await store.doc("users/" + uid).update({ daily: 120 });
+  await page.reload();
+  await expect(capacity.getByText("0 min of 2h scheduled", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Daily target · 2h/)).toBeVisible();
+
+  // A new user without a custom daily target still resolves to the 1h default.
+  const origin = new URL(page.url()).origin;
+  const freshCtx = await browser.newContext({ baseURL: origin });
+  const freshErrors: string[] = [];
+  try {
+    const freshPage = await freshCtx.newPage();
+    freshPage.on("pageerror", (e) => freshErrors.push(e.message));
+    await freshPage.route("**/*", (route) =>
+      new URL(route.request().url()).hostname === "127.0.0.1"
+        ? route.continue()
+        : route.abort(),
+    );
+    const fresh = await login(freshPage);
+    await freshPage.goto("/planner");
+    await expect(
+      freshPage
+        .getByRole("region", { name: "Today's capacity" })
+        .getByText("0 min of 1h scheduled", { exact: true }),
+    ).toBeVisible();
+    await expect(freshPage.getByText(/Daily target · 1h/)).toBeVisible();
+    expect(fresh.uid).not.toBe(uid);
+    expect(freshErrors).toEqual([]);
+  } finally {
+    await freshCtx.close();
+  }
+});
+

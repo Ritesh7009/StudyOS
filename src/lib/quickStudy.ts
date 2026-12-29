@@ -3,6 +3,7 @@ import type { QuickStudyStep, Summary } from "../types";
 export type QuickStudyPracticeItem = {
   id: string;
   title: string;
+  done?: boolean;
   course_id?: string | null;
   lesson_id?: string | null;
   scheduled_date?: string | null;
@@ -13,9 +14,19 @@ export type QuickStudyTaskItem = {
   id: string;
   title: string;
   minutes: number;
+  done?: boolean;
   date?: string | null;
   course_id?: string | null;
   lesson_id?: string | null;
+};
+
+export type QuickStudyMistakeItem = {
+  id: string;
+  title: string;
+  topic?: string;
+  resolved?: boolean;
+  course_id?: string | null;
+  next_review?: string | null;
 };
 
 export type QuickStudyInput = {
@@ -27,10 +38,11 @@ export type QuickStudyInput = {
     title: string;
     duration?: number;
     seconds?: number;
+    completed?: boolean | string | null;
   } | null;
   dueCards?: number;
   pendingPractice?: QuickStudyPracticeItem[];
-  unresolvedMistakes?: { id: string; title: string; topic?: string; course_id?: string | null }[];
+  unresolvedMistakes?: QuickStudyMistakeItem[];
   revisitLessons?: { id: string; course_id: string; title: string }[];
   todayTasks?: QuickStudyTaskItem[];
 };
@@ -40,23 +52,129 @@ export function clampStudyMinutes(raw: number): number {
   return Math.max(5, Math.min(240, Math.round(raw)));
 }
 
+function compareText(a?: string | null, b?: string | null): number {
+  return (a || "").localeCompare(b || "");
+}
+
+function compareOptionalDate(a?: string | null, b?: string | null): number {
+  if (a && b) return a.localeCompare(b);
+  if (a) return -1;
+  if (b) return 1;
+  return 0;
+}
+
+function dedupeById<T extends { id: string }>(items: T[]): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const item of items) {
+    if (!item?.id || seen.has(item.id)) continue;
+    seen.add(item.id);
+    out.push(item);
+  }
+  return out;
+}
+
+function practiceBucket(
+  item: QuickStudyPracticeItem,
+  currentCourseId?: string | null,
+  currentLessonId?: string | null,
+  today?: string,
+): number {
+  const hasDate = Boolean(item.scheduled_date);
+  const isOverdue = Boolean(today && hasDate && item.scheduled_date! < today);
+  const isDueToday = Boolean(today && hasDate && item.scheduled_date! === today);
+  const isFuture = Boolean(today && hasDate && item.scheduled_date! > today);
+  const matchesLesson = Boolean(currentLessonId && item.lesson_id === currentLessonId);
+  const matchesCourse = Boolean(currentCourseId && item.course_id === currentCourseId);
+
+  // Strict tier ordering: overdue -> due today -> unscheduled -> future.
+  // Future work can never tie with or displace overdue/due/unscheduled work.
+  if (isOverdue) return matchesLesson ? 0 : matchesCourse ? 1 : 2;
+  if (isDueToday) return matchesLesson ? 3 : matchesCourse ? 4 : 5;
+  if (!isFuture) return matchesLesson ? 6 : matchesCourse ? 7 : 8;
+  return matchesLesson ? 9 : matchesCourse ? 10 : 11;
+}
+
 function rankPractice(
   items: QuickStudyPracticeItem[],
   currentCourseId?: string | null,
   currentLessonId?: string | null,
   today?: string,
 ): QuickStudyPracticeItem[] {
-  const score = (item: QuickStudyPracticeItem) => {
-    const isFuture = Boolean(today && item.scheduled_date && item.scheduled_date > today);
-    const isDueNow = Boolean(today && item.scheduled_date && item.scheduled_date <= today);
-    if (currentLessonId && item.lesson_id === currentLessonId) return isFuture ? 2 : 0;
-    if (isDueNow && currentCourseId && item.course_id === currentCourseId) return 1;
-    if (isDueNow) return 2;
-    if (currentCourseId && item.course_id === currentCourseId && !isFuture) return 3;
-    if (!item.scheduled_date) return 4;
-    return isFuture ? 6 : 5;
+  const open = dedupeById(items.filter((item) => !item.done));
+  return open.sort((a, b) => {
+    const bucketDiff =
+      practiceBucket(a, currentCourseId, currentLessonId, today) -
+      practiceBucket(b, currentCourseId, currentLessonId, today);
+    if (bucketDiff !== 0) return bucketDiff;
+    const dateDiff = compareOptionalDate(a.scheduled_date, b.scheduled_date);
+    if (dateDiff !== 0) return dateDiff;
+    const createdDiff = compareOptionalDate(a.created_at, b.created_at);
+    if (createdDiff !== 0) return createdDiff;
+    const titleDiff = compareText(a.title, b.title);
+    if (titleDiff !== 0) return titleDiff;
+    return compareText(a.id, b.id);
+  });
+}
+
+function rankTasks(
+  items: QuickStudyTaskItem[],
+  currentCourseId?: string | null,
+  currentLessonId?: string | null,
+  today?: string,
+): QuickStudyTaskItem[] {
+  const eligible = dedupeById(
+    items.filter((t) => {
+      if (t.done) return false;
+      if (today && t.date && t.date > today) return false;
+      return true;
+    }),
+  );
+  const score = (t: QuickStudyTaskItem) => {
+    const isOverdue = Boolean(today && t.date && t.date < today);
+    const isToday = Boolean(today && t.date && t.date === today);
+    if (isOverdue) return 0;
+    if (isToday && currentLessonId && t.lesson_id === currentLessonId) return 1;
+    if (isToday && currentCourseId && t.course_id === currentCourseId) return 2;
+    if (isToday) return 3;
+    return 4;
   };
-  return [...items].sort((a, b) => score(a) - score(b));
+  return eligible.sort((a, b) => {
+    const scoreDiff = score(a) - score(b);
+    if (scoreDiff !== 0) return scoreDiff;
+    const dateDiff = compareOptionalDate(a.date, b.date);
+    if (dateDiff !== 0) return dateDiff;
+    const titleDiff = compareText(a.title, b.title);
+    if (titleDiff !== 0) return titleDiff;
+    return compareText(a.id, b.id);
+  });
+}
+
+function rankMistakes(
+  items: QuickStudyMistakeItem[],
+  currentCourseId?: string | null,
+  today?: string,
+): QuickStudyMistakeItem[] {
+  const eligible = dedupeById(items.filter((m) => !m.resolved));
+  const score = (m: QuickStudyMistakeItem) => {
+    const isOverdue = Boolean(today && m.next_review && m.next_review < today);
+    const isDueToday = Boolean(today && m.next_review && m.next_review === today);
+    const isFuture = Boolean(today && m.next_review && m.next_review > today);
+    const matchesCourse = Boolean(currentCourseId && m.course_id === currentCourseId);
+    if (isOverdue) return matchesCourse ? 0 : 1;
+    if (isDueToday) return matchesCourse ? 2 : 3;
+    if (!isFuture) return matchesCourse ? 4 : 5;
+    return matchesCourse ? 6 : 7;
+  };
+  return eligible.sort((a, b) => {
+    const scoreDiff = score(a) - score(b);
+    if (scoreDiff !== 0) return scoreDiff;
+    const dateDiff = compareOptionalDate(a.next_review, b.next_review);
+    if (dateDiff !== 0) return dateDiff;
+    const titleDiff = compareText(a.title, b.title);
+    if (titleDiff !== 0) return titleDiff;
+    return compareText(a.id, b.id);
+  });
 }
 
 /**
@@ -65,54 +183,68 @@ function rankPractice(
 export function buildQuickStudyPlan(input: QuickStudyInput): QuickStudyStep[] {
   const total = clampStudyMinutes(input.targetMinutes);
   const steps: QuickStudyStep[] = [];
+  const seenStepIds = new Set<string>();
   let remaining = total;
 
   const push = (step: Omit<QuickStudyStep, "done">) => {
+    if (seenStepIds.has(step.id)) return;
     const mins = Math.max(1, Math.min(remaining, Math.round(step.minutes)));
     if (mins <= 0 || remaining <= 0) return;
+    seenStepIds.add(step.id);
     steps.push({ ...step, minutes: mins, done: false });
     remaining -= mins;
   };
 
   const today = input.today;
   const hasDueCards = (input.dueCards || 0) > 0;
-  const sortedTasks = [...(input.todayTasks || [])].sort((a, b) => {
-    const aOverdue = today && a.date && a.date < today ? 0 : 1;
-    const bOverdue = today && b.date && b.date < today ? 0 : 1;
-    return aOverdue - bOverdue;
-  });
+  const activeLesson =
+    input.currentCourse && input.currentLesson && !input.currentLesson.completed
+      ? input.currentLesson
+      : null;
+
+  const sortedTasks = rankTasks(
+    input.todayTasks || [],
+    input.currentCourse?.id,
+    activeLesson?.id,
+    today,
+  );
   const firstTask = sortedTasks[0];
-  const revisit = input.revisitLessons?.[0];
+  const revisit = dedupeById(input.revisitLessons || [])[0];
 
-  const sortedMistakes = [...(input.unresolvedMistakes || [])].sort((a, b) => {
-    const aMatch = input.currentCourse?.id && a.course_id === input.currentCourse.id ? 0 : 1;
-    const bMatch = input.currentCourse?.id && b.course_id === input.currentCourse.id ? 0 : 1;
-    return aMatch - bMatch;
-  });
-  const firstMistake = sortedMistakes[0];
+  const sortedMistakes = rankMistakes(
+    input.unresolvedMistakes || [],
+    input.currentCourse?.id,
+    today,
+  );
+  const firstNonFutureMistake = sortedMistakes.find(
+    (m) => !(today && m.next_review && m.next_review > today),
+  );
+  const hasPrimaryAlternatives = Boolean(
+    activeLesson || revisit || firstTask || hasDueCards,
+  );
 
+  // Determine eligibility BEFORE selection so a future item can never hide an eligible item.
   const rankedPractice = rankPractice(
     input.pendingPractice || [],
     input.currentCourse?.id,
-    input.currentLesson?.id,
+    activeLesson?.id,
     today,
   );
-  const topPractice = rankedPractice[0];
-  const topPracticeIsFuture = Boolean(
-    topPractice && today && topPractice.scheduled_date && topPractice.scheduled_date > today,
+  const eligiblePractice = rankedPractice.filter(
+    (item) => !(today && item.scheduled_date && item.scheduled_date > today),
   );
   const hasRelevantAlternatives = Boolean(
-    (input.currentCourse && input.currentLesson) ||
-      revisit ||
-      firstTask ||
-      hasDueCards ||
-      firstMistake,
+    hasPrimaryAlternatives || firstNonFutureMistake,
   );
-  // Skip future-week exercises when higher-priority learning work exists.
   const firstPractice =
-    topPractice && !(topPracticeIsFuture && hasRelevantAlternatives) ? topPractice : undefined;
+    eligiblePractice[0] ??
+    (!hasRelevantAlternatives ? rankedPractice[0] : undefined);
 
-  // Compute balanced slices so short sessions (e.g., 15 min) always stay within targetMinutes.
+  const firstMistake =
+    firstNonFutureMistake ??
+    (!hasPrimaryAlternatives && !firstPractice ? sortedMistakes[0] : undefined);
+
+  // Compute balanced slices so short sessions (e.g., 5–15 min) never exceed targetMinutes.
   const cardSlice = hasDueCards
     ? Math.min(total >= 45 ? 10 : 5, Math.max(3, Math.round(total * 0.2)))
     : 0;
@@ -123,11 +255,11 @@ export function buildQuickStudyPlan(input: QuickStudyInput): QuickStudyStep[] {
     ? Math.min(total >= 45 ? 10 : 5, Math.max(3, Math.round(total * 0.2)))
     : 0;
 
-  // 1. Primary focus: Continue current lesson, revisit lesson, or overdue/today task.
-  if (input.currentCourse && input.currentLesson && remaining > 0) {
+  // 1. Primary focus: Continue current incomplete lesson, revisit lesson, or overdue/today task.
+  if (input.currentCourse && activeLesson && remaining > 0) {
     const leftSec = Math.max(
       0,
-      (input.currentLesson.duration || 0) - (input.currentLesson.seconds || 0),
+      (activeLesson.duration || 0) - (activeLesson.seconds || 0),
     );
     const estLessonMin = leftSec > 0 ? Math.max(5, Math.ceil(leftSec / 60)) : Math.round(total * 0.5);
     const reserved = cardSlice + practiceSlice + mistakeSlice;
@@ -136,12 +268,12 @@ export function buildQuickStudyPlan(input: QuickStudyInput): QuickStudyStep[] {
       Math.min(estLessonMin, Math.max(1, total - reserved)),
     );
     push({
-      id: "lesson-" + input.currentLesson.id,
+      id: "lesson-" + activeLesson.id,
       kind: "lesson",
-      title: `Continue: ${input.currentLesson.title}`,
+      title: `Continue: ${activeLesson.title}`,
       subtitle: input.currentCourse.title,
       minutes: lessonBudget,
-      href: `/courses/${input.currentCourse.id}/learn/${input.currentLesson.id}`,
+      href: `/courses/${input.currentCourse.id}/learn/${activeLesson.id}`,
     });
   } else if (revisit && remaining > 0) {
     push({
@@ -154,12 +286,13 @@ export function buildQuickStudyPlan(input: QuickStudyInput): QuickStudyStep[] {
     });
   } else if (firstTask && remaining > 0) {
     const isOverdue = Boolean(today && firstTask.date && firstTask.date < today);
+    const fallbackTaskMin = firstTask.minutes > 0 ? firstTask.minutes : 15;
     push({
       id: "task-" + firstTask.id,
       kind: "task",
       title: firstTask.title,
       subtitle: isOverdue ? "Overdue task" : "From today’s plan",
-      minutes: Math.min(firstTask.minutes || 15, Math.max(Math.min(5, remaining), total - cardSlice - practiceSlice)),
+      minutes: Math.min(fallbackTaskMin, Math.max(Math.min(5, remaining), total - cardSlice - practiceSlice)),
       href:
         firstTask.course_id && firstTask.lesson_id
           ? `/courses/${firstTask.course_id}/learn/${firstTask.lesson_id}`
@@ -179,12 +312,15 @@ export function buildQuickStudyPlan(input: QuickStudyInput): QuickStudyStep[] {
     });
   }
 
-  // 3. Today's scheduled task (when a current lesson is already included)
-  if (input.currentCourse && input.currentLesson && firstTask && remaining > 0 && steps.length < 4) {
+  // 3. Overdue or today's scheduled task (when a current/revisit lesson is already included)
+  if (firstTask && remaining > 0 && steps.length < 4 && !seenStepIds.has("task-" + firstTask.id)) {
     const isOverdue = Boolean(today && firstTask.date && firstTask.date < today);
-    if (isOverdue || firstTask.date === today) {
-      const taskMin = Math.min(firstTask.minutes || 5, Math.max(1, remaining - practiceSlice));
-      if (taskMin >= 3 && firstTask.lesson_id !== input.currentLesson.id) {
+    if (!today || isOverdue || firstTask.date === today) {
+      const taskMin = Math.min(
+        firstTask.minutes > 0 ? firstTask.minutes : 5,
+        Math.max(1, remaining - practiceSlice),
+      );
+      if (taskMin >= 3 && (!activeLesson || firstTask.lesson_id !== activeLesson.id)) {
         push({
           id: "task-" + firstTask.id,
           kind: "task",
@@ -200,13 +336,23 @@ export function buildQuickStudyPlan(input: QuickStudyInput): QuickStudyStep[] {
     }
   }
 
-  // 4. Relevant practice activity (current lesson/course/due first; future-week skipped)
+  // 4. Eligible practice activity (future fallback only when no other relevant work exists)
   if (firstPractice && remaining > 0) {
+    const isFuturePractice = Boolean(
+      today && firstPractice.scheduled_date && firstPractice.scheduled_date > today,
+    );
+    const isOverduePractice = Boolean(
+      today && firstPractice.scheduled_date && firstPractice.scheduled_date < today,
+    );
     push({
       id: "practice-" + firstPractice.id,
       kind: "practice",
       title: `Practice: ${firstPractice.title}`,
-      subtitle: "Practice what you’ve learned",
+      subtitle: isOverduePractice
+        ? "Overdue practice"
+        : isFuturePractice
+          ? `Scheduled for ${firstPractice.scheduled_date}`
+          : "Practice what you’ve learned",
       minutes: Math.min(practiceSlice || 10, remaining),
       href: "/practice",
     });

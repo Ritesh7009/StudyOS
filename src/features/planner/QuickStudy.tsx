@@ -18,6 +18,7 @@ import { mins } from "../../components/ui/common";
 import { SpotlightCard } from "../../components/ui/effects";
 import { ListPageSkeleton } from "../../components/ui/Skeletons";
 import { buildQuickStudyPlan, clampStudyMinutes } from "../../lib/quickStudy";
+import { formatDurationMinutes } from "../../lib/format";
 import { isLessonTimerRunning } from "../../lib/studyClock";
 import { safeRemoveStorageItem, safeSetStorageItem } from "../../lib/storage";
 import { confirmDialog } from "../../stores/confirm";
@@ -91,31 +92,41 @@ export default function QuickStudy() {
   const [saving, setSaving] = useState(false);
   const loggingRef = useRef(false);
 
+  const [today, setToday] = useState(() => day());
+  useEffect(() => {
+    const syncDay = () => {
+      const next = day();
+      setToday((prev) => (prev === next ? prev : next));
+    };
+    const id = window.setInterval(syncDay, 60_000);
+    window.addEventListener("focus", syncDay);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("focus", syncDay);
+    };
+  }, []);
+
   const recommended = useMemo(() => {
-    const today = day();
-    const earliestTaskDateByLesson = new Map<string, string>();
-    const earliestTaskDateByCourse = new Map<string, string>();
+    // Only infer practice scheduling from incomplete Practice tasks matched to the exact lesson.
+    // Never copy unrelated course-level or video-lesson task dates onto other practice exercises.
+    const earliestPracticeTaskByLesson = new Map<string, string>();
     for (const t of tasks.data || []) {
-      if (t.done || !t.date) continue;
-      if (t.lesson_id) {
-        const prev = earliestTaskDateByLesson.get(t.lesson_id);
-        if (!prev || t.date < prev) earliestTaskDateByLesson.set(t.lesson_id, t.date);
-      }
-      if (t.course_id) {
-        const prev = earliestTaskDateByCourse.get(t.course_id);
-        if (!prev || t.date < prev) earliestTaskDateByCourse.set(t.course_id, t.date);
-      }
+      if (t.done || !t.date || !t.lesson_id || t.kind !== "Practice") continue;
+      const prev = earliestPracticeTaskByLesson.get(t.lesson_id);
+      if (!prev || t.date < prev) earliestPracticeTaskByLesson.set(t.lesson_id, t.date);
     }
     const pendingPractice = (practice.data || [])
       .filter((p) => !p.done)
       .map((p) => ({
         id: p.id,
         title: p.title,
+        done: p.done,
         course_id: p.course_id,
         lesson_id: p.lesson_id,
+        created_at: p.created_at,
         scheduled_date:
-          (p.lesson_id ? earliestTaskDateByLesson.get(p.lesson_id) : undefined) ??
-          (p.course_id ? earliestTaskDateByCourse.get(p.course_id) : undefined) ??
+          (p as { scheduled_date?: string | null }).scheduled_date ??
+          (p.lesson_id ? earliestPracticeTaskByLesson.get(p.lesson_id) : undefined) ??
           null,
       }));
     const unresolvedMistakes = (mistakes.data || [])
@@ -124,7 +135,9 @@ export default function QuickStudy() {
         id: m.id,
         title: m.title,
         topic: m.topic,
+        resolved: m.resolved,
         course_id: m.course_id,
+        next_review: m.next_review,
       }));
     const todayTasks = (tasks.data || [])
       .filter((t) => !!t.date && t.date <= today && !t.done)
@@ -132,6 +145,7 @@ export default function QuickStudy() {
         id: t.id,
         title: t.title,
         minutes: t.minutes,
+        done: t.done,
         date: t.date,
         course_id: t.course_id,
         lesson_id: t.lesson_id,
@@ -157,6 +171,7 @@ export default function QuickStudy() {
             title: currentLesson.title,
             duration: currentLesson.duration,
             seconds: currentLesson.progress?.seconds || 0,
+            completed: currentLesson.progress?.completed,
           }
         : null,
       dueCards: analytics.data?.due_cards || 0,
@@ -167,6 +182,7 @@ export default function QuickStudy() {
     });
   }, [
     targetMinutes,
+    today,
     currentCourse,
     currentLesson,
     analytics.data?.due_cards,
@@ -502,7 +518,7 @@ export default function QuickStudy() {
                 >
                   {s.title}
                 </span>
-                <small className="tabular muted">{s.minutes}m</small>
+                <small className="tabular muted">{formatDurationMinutes(s.minutes)}</small>
               </div>
             ))}
           </div>

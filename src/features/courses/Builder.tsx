@@ -976,7 +976,7 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
                   .filter((x) => x.id !== moveDelMod.id)
                   .map((x) => (
                     <option key={x.id} value={x.id}>
-                      {x.title} ({x.lessons.length} lessons)
+                      {x.title} ({pluralize(x.lessons.length, "lesson")})
                     </option>
                   ))}
               </select>
