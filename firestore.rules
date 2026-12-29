@@ -47,6 +47,14 @@ service cloud.firestore {
       return !(key in data) || (data[key] is list && data[key].size() <= maxLen);
     }
 
+    function isValidOptId(data, key) {
+      return !(key in data) || data[key] == null || data[key] == '' || isValidId(data[key]);
+    }
+
+    function isOptHttpUrl(data, key, maxLen) {
+      return !(key in data) || data[key] == null || data[key] == '' || (data[key] is string && data[key].size() <= maxLen && data[key].matches('^https?://.+'));
+    }
+
     function isValidUserProfile(data, userId) {
       return data.ownerId is string
         && data.ownerId == userId
@@ -56,7 +64,7 @@ service cloud.firestore {
         && (!( 'demo' in data ) || data.demo is bool)
         && data.daily is number && data.daily >= 1 && data.daily <= 1440
         && data.days is list && data.days.size() <= 7
-        && (data.days.size() == 0 || data.days[0] is number)
+        && data.days.hasOnly([0, 1, 2, 3, 4, 5, 6])
         && data.auto_complete is bool
         && data.auto_next is bool
         && data.theme is string && data.theme in ['dark', 'light']
@@ -109,7 +117,7 @@ service cloud.firestore {
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
         && isOptString(data, 'original', 240)
         && data.kind is string && data.kind.size() >= 1 && data.kind.size() <= 40
-        && isOptString(data, 'url', 2000)
+        && isOptHttpUrl(data, 'url', 2000)
         && isOptString(data, 'description', 40000)
         && data.duration is number && data.duration >= 0 && data.duration <= 604800
         && isOptString(data, 'difficulty', 32)
@@ -119,7 +127,7 @@ service cloud.firestore {
         && isOptNumber(data, 'end', 0, 604800)
         && isOptString(data, 'creator', 120)
         && isOptString(data, 'video_id', 32)
-        && isOptString(data, 'thumbnail', 1000)
+        && isOptHttpUrl(data, 'thumbnail', 1000)
         && (!( 'embeddable' in data ) || data.embeddable is bool)
         && data.position is number && data.position >= 0 && data.position <= 100000
         && data.createdAt is timestamp
@@ -162,8 +170,8 @@ service cloud.firestore {
       return data.ownerId is string
         && data.ownerId == userId
         && data.ownerId == request.auth.uid
-        && isOptString(data, 'courseId', 128)
-        && isOptString(data, 'lessonId', 128)
+        && isValidOptId(data, 'courseId')
+        && isValidOptId(data, 'lessonId')
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
         && data.body is string && data.body.size() <= 60000
         && isOptString(data, 'tags', 255)
@@ -204,8 +212,8 @@ service cloud.firestore {
       return data.ownerId is string
         && data.ownerId == userId
         && data.ownerId == request.auth.uid
-        && isOptString(data, 'courseId', 128)
-        && isOptString(data, 'lessonId', 128)
+        && isValidOptId(data, 'courseId')
+        && isValidOptId(data, 'lessonId')
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
         && data.kind is string && data.kind.size() >= 1 && data.kind.size() <= 32
         && isOptString(data, 'date', 10)
@@ -229,7 +237,7 @@ service cloud.firestore {
       return data.ownerId == userId && data.ownerId == request.auth.uid
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
         && data.kind is string && data.kind.size() >= 1 && data.kind.size() <= 32
-        && isOptString(data, 'courseId', 128)
+        && isValidOptId(data, 'courseId')
         && data.startDate is string && data.startDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && (data.endDate == null || (data.endDate is string && data.endDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && data.endDate >= data.startDate))
         && data.weekdays is list && data.weekdays.size() >= 1 && data.weekdays.size() <= 7
@@ -245,7 +253,7 @@ service cloud.firestore {
       return data.ownerId is string
         && data.ownerId == userId
         && data.ownerId == request.auth.uid
-        && isOptString(data, 'lessonId', 128)
+        && isValidOptId(data, 'lessonId')
         && data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
         && data.seconds is number && data.seconds >= 1 && data.seconds <= 86400
         && data.createdAt is timestamp
@@ -256,9 +264,9 @@ service cloud.firestore {
       return data.ownerId is string
         && data.ownerId == userId
         && data.ownerId == request.auth.uid
-        && isOptString(data, 'courseId', 128)
-        && isOptString(data, 'moduleId', 128)
-        && isOptString(data, 'lessonId', 128)
+        && isValidOptId(data, 'courseId')
+        && isValidOptId(data, 'moduleId')
+        && isValidOptId(data, 'lessonId')
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 2000
         && data.kind is string && data.kind.size() >= 1 && data.kind.size() <= 40
         && isOptString(data, 'topic', 80)
@@ -291,7 +299,7 @@ service cloud.firestore {
       return data.ownerId is string
         && data.ownerId == userId
         && data.ownerId == request.auth.uid
-        && isOptString(data, 'courseId', 128)
+        && isValidOptId(data, 'courseId')
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
         && isOptString(data, 'description', 2000)
         && isOptString(data, 'tags', 255)
@@ -304,8 +312,8 @@ service cloud.firestore {
         && data.ownerId == userId
         && data.ownerId == request.auth.uid
         && data.deckId is string && isValidId(data.deckId)
-        && isOptString(data, 'lessonId', 128)
-        && isOptString(data, 'noteId', 128)
+        && isValidOptId(data, 'lessonId')
+        && isValidOptId(data, 'noteId')
         && data.kind is string && data.kind in ['qa', 'code', 'concept']
         && data.front is string && data.front.size() >= 1 && data.front.size() <= 5000
         && data.back is string && data.back.size() >= 1 && data.back.size() <= 10000
@@ -344,9 +352,9 @@ service cloud.firestore {
         && isOptString(data, 'explanation', 5000)
         && data.category is string && data.category in ['Conceptual misunderstanding', 'Incorrect approach', 'Implementation mistake', 'Syntax error', 'Missed edge case', 'Time complexity', 'Calculation error', 'Other']
         && isOptString(data, 'custom_category', 80)
-        && isOptString(data, 'courseId', 128)
-        && isOptString(data, 'lessonId', 128)
-        && isOptString(data, 'practiceId', 128)
+        && isValidOptId(data, 'courseId')
+        && isValidOptId(data, 'lessonId')
+        && isValidOptId(data, 'practiceId')
         && isOptString(data, 'topic', 80)
         && isOptString(data, 'difficulty', 32)
         && data.confidence is string && data.confidence in ['low', 'medium', 'high']
@@ -661,7 +669,8 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['deckId', 'lessonId', 'noteId', 'kind', 'front', 'back', 'code_language', 'ease_factor', 'interval', 'repetitions', 'lapses', 'due_date', 'suspended', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['deckId', 'lessonId', 'noteId', 'kind', 'front', 'back', 'code_language', 'ease_factor', 'interval', 'repetitions', 'lapses', 'due_date', 'suspended', 'updatedAt'])
+          && (incoming().deckId == existing().deckId || exists(/databases/$(database)/documents/users/$(userId)/decks/$(incoming().deckId)));
         allow delete: if isValidId(userId) && isValidId(cardId) && isVerifiedOwner(userId);
       }
 

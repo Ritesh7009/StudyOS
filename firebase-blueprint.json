@@ -37,6 +37,8 @@
         "archived": { "type": "boolean" },
         "version": { "type": "number" },
         "accessed": { "type": "string", "maxLength": 40 },
+        "playlistThumbnail": { "type": "string", "maxLength": 1000, "pattern": "^https://i[.]ytimg[.]com/[^ ]+$" },
+        "usePlaylistCover": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -50,6 +52,7 @@
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 2000 },
         "position": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -116,6 +119,7 @@
         "milestones": { "type": "string", "maxLength": 1000 },
         "milestones_list": { "type": "array" },
         "deadline": { "type": "string", "maxLength": 10 },
+        "archived": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -184,11 +188,37 @@
         "kind": { "type": "string", "maxLength": 32 },
         "date": { "type": "string", "maxLength": 10 },
         "minutes": { "type": "number" },
+        "startMinute": { "type": "number" },
+        "timeZone": { "type": "string", "maxLength": 64 },
+        "reminderMinutes": { "type": "number" },
+        "cancelled": { "type": "boolean" },
         "done": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "title", "kind", "minutes", "done", "createdAt", "updatedAt"]
+    },
+    "StudyRoutine": {
+      "title": "StudyRoutine",
+      "description": "Recurring study schedule template that materializes dated tasks.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "kind": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "startDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "endDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "weekdays": { "type": "array" },
+        "startMinute": { "type": "number" },
+        "minutes": { "type": "number" },
+        "timeZone": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "reminderMinutes": { "type": "number" },
+        "archived": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "kind", "courseId", "startDate", "endDate", "weekdays", "startMinute", "minutes", "timeZone", "reminderMinutes", "archived", "createdAt", "updatedAt"]
     },
     "StudySession": {
       "title": "StudySession",
@@ -386,6 +416,10 @@
     "/users/{userId}/tasks/{taskId}": {
       "schema": { "$ref": "#/entities/StudyTask" },
       "description": "Planner study tasks."
+    },
+    "/users/{userId}/routines/{routineId}": {
+      "schema": { "$ref": "#/entities/StudyRoutine" },
+      "description": "Recurring study routine templates (archived instead of deleted)."
     },
     "/users/{userId}/sessions/{sessionId}": {
       "schema": { "$ref": "#/entities/StudySession" },

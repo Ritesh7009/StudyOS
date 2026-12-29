@@ -37,8 +37,8 @@ export default defineConfig({
           "A personal learning workspace that transforms scattered educational content into structured courses, personalized learning paths, study plans and measurable progress.",
         start_url: "/",
         display: "standalone",
-        theme_color: "#080a0d",
-        background_color: "#080a0d",
+        theme_color: "#09090b",
+        background_color: "#09090b",
         icons: [
           {
             src: "/icon-192.png",
@@ -57,17 +57,57 @@ export default defineConfig({
       workbox: {
         // Keep each deployed app shell and its lazy chunks together.
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-        globPatterns: ["**/*.{html,js,css,woff2,webp,svg,png}"],
-        globIgnores: ["**/assets/aistudio/**"],
+        globPatterns: ["**/*.{html,js,css,woff2,svg,png}"],
+        globIgnores: ["**/assets/aistudio/**", "alpine.webp", "lake.webp", "coast.webp"],
         // Prefer the current HTML online; retain an offline app-shell fallback.
         navigateFallback: null,
         directoryIndex: null,
         cleanupOutdatedCaches: true,
-        runtimeCaching: [{
-          urlPattern: ({ request, url, sameOrigin }) => sameOrigin && request.mode === "navigate" && !/^\/(assets|api|health)(\/|$)/.test(url.pathname),
-          handler: "NetworkOnly",
-          options: { precacheFallback: { fallbackURL: "/index.html" } },
-        }],
+        runtimeCaching: [
+          {
+            urlPattern: ({ request, url, sameOrigin }) =>
+              sameOrigin &&
+              request.mode === "navigate" &&
+              !/^\/(assets|api|health)(\/|$)/.test(url.pathname),
+            handler: "NetworkOnly",
+            options: { precacheFallback: { fallbackURL: "/index.html" } },
+          },
+          {
+            urlPattern: ({ request, sameOrigin }) =>
+              sameOrigin && request.destination === "image",
+            handler: "CacheFirst",
+            options: {
+              cacheName: "currio-images",
+              expiration: {
+                maxEntries: 60,
+                maxAgeSeconds: 30 * 24 * 60 * 60,
+              },
+            },
+          },
+          {
+            urlPattern: ({ url }) => url.origin === "https://fonts.googleapis.com",
+            handler: "StaleWhileRevalidate",
+            options: {
+              cacheName: "google-fonts-stylesheets",
+              expiration: {
+                maxEntries: 10,
+                maxAgeSeconds: 30 * 24 * 60 * 60,
+              },
+            },
+          },
+          {
+            urlPattern: ({ url }) => url.origin === "https://fonts.gstatic.com",
+            handler: "CacheFirst",
+            options: {
+              cacheName: "google-fonts-webfonts",
+              expiration: {
+                maxEntries: 20,
+                maxAgeSeconds: 365 * 24 * 60 * 60,
+              },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+        ],
       },
     }),
   ],

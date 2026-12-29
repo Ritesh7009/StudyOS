@@ -15,7 +15,17 @@ if (emulator && (process.env.FIREBASE_AUTH_EMULATOR_HOST !== "127.0.0.1:9099" ||
     process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:8089")) throw new Error("Missing local emulators");
 if (!emulator && (process.env.FIREBASE_AUTH_EMULATOR_HOST || process.env.FIRESTORE_EMULATOR_HOST))
   throw new Error("Emulator variables require explicit test mode");
-const config = JSON.parse(fs.readFileSync(firebaseConfigPath, "utf8"));
+let config: { projectId?: string; firestoreDatabaseId?: string };
+try {
+  config = JSON.parse(fs.readFileSync(firebaseConfigPath, "utf8")) as {
+    projectId?: string;
+    firestoreDatabaseId?: string;
+  };
+} catch (err) {
+  throw new Error(
+    `Failed to load firebase-applet-config.json: ${err instanceof Error ? err.message : "invalid JSON"}`,
+  );
+}
 const FIREBASE_PROJECT_ID = emulator ? "demo-currio" : config.projectId;
 const databaseId = emulator ? "(default)" : config.firestoreDatabaseId;
 if (!databaseId || !FIREBASE_PROJECT_ID) throw new Error("Firebase configuration missing");
@@ -28,15 +38,48 @@ class HttpError extends Error {
   }
 }
 
+const MAX_RATE_BUCKETS = 5_000;
+const RATE_WINDOW_MS = 60_000;
 const rateHits = new Map<string, number[]>();
-function checkRateLimit(bucket: string, limit: number, windowMs = 60_000) {
+
+function pruneRateHits(now = Date.now(), windowMs = RATE_WINDOW_MS) {
+  for (const [key, timestamps] of rateHits) {
+    const fresh = timestamps.filter((t) => now - t < windowMs);
+    if (fresh.length === 0) rateHits.delete(key);
+    else if (fresh.length !== timestamps.length) rateHits.set(key, fresh);
+  }
+}
+
+const ratePruneTimer = setInterval(() => pruneRateHits(), 5 * 60_000);
+ratePruneTimer.unref?.();
+
+function checkRateLimit(bucket: string, limit: number, windowMs = RATE_WINDOW_MS) {
   const now = Date.now();
   const list = (rateHits.get(bucket) || []).filter((t) => now - t < windowMs);
   if (list.length >= limit) {
     throw new HttpError(429, "Too many requests. Please wait a moment and try again.");
   }
+  if (!rateHits.has(bucket) && rateHits.size >= MAX_RATE_BUCKETS) {
+    pruneRateHits(now, windowMs);
+    if (rateHits.size >= MAX_RATE_BUCKETS) {
+      const oldest = rateHits.keys().next().value;
+      if (oldest !== undefined) rateHits.delete(oldest);
+    }
+  }
   list.push(now);
   rateHits.set(bucket, list);
+}
+
+function safeHttpsThumbnail(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 1000) return "";
+  try {
+    const u = new URL(trimmed);
+    return u.protocol === "https:" ? u.toString() : "";
+  } catch {
+    return "";
+  }
 }
 
 type AuthedRequest = Request & { firebaseUid?: string; emailVerified?: boolean };
@@ -190,7 +233,17 @@ async function fetchYouTubeApi(endpoint: string, params: Record<string, string>)
 }
 
 const app = express();
+app.disable("x-powered-by");
 app.set("trust proxy", 1);
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  if (process.env.NODE_ENV === "production" && req.secure) {
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
+  next();
+});
 app.use(express.json({ limit: "256kb" }));
 
 app.get("/health/live", (_req, res) => res.json({ ok: true }));
@@ -207,7 +260,9 @@ app.get("/health/ready", (_req, res) =>
 const api = express.Router();
 api.use((req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Vary", "Origin");
   if (req.method === "OPTIONS") {
+    res.setHeader("Allow", "GET, HEAD, POST, DELETE, OPTIONS");
     res.sendStatus(204);
     return;
   }
@@ -275,7 +330,7 @@ async function fetchPlaylistEntries(key: string): Promise<{
   const playlistTitle = String(sn.title ?? "").trim() || `Playlist ${key}`;
   const description = String(sn.description ?? "").trim().slice(0, 2000);
   const creator = String(sn.channelTitle ?? "").trim();
-  const thumbnail = th.high?.url || th.medium?.url || th.default?.url || "";
+  const thumbnail = safeHttpsThumbnail(th.high?.url || th.medium?.url || th.default?.url || "");
 
   const videoIds: string[] = [];
   let pageToken: string | undefined;
@@ -474,7 +529,7 @@ async function handleYouTubePreview(req: AuthedRequest, res: Response, next: Nex
             creator: String(sn.channelTitle ?? ""),
             duration: parseIsoDuration(String(cd.duration ?? "")),
             embeddable: st.embeddable !== false,
-            thumbnail: th.medium?.url || th.default?.url || "",
+            thumbnail: safeHttpsThumbnail(th.medium?.url || th.default?.url || ""),
           });
         }
       } catch (err) {
@@ -619,9 +674,17 @@ async function start() {
     });
     app.use(vite.middlewares);
   }
-  app.listen(PORT, HOST, () => {
+  const server = app.listen(PORT, HOST, () => {
     console.log(`Currio running at http://${HOST}:${PORT}`);
   });
+  const shutdown = (signal: string) => {
+    console.log(`Received ${signal}, shutting down gracefully...`);
+    clearInterval(ratePruneTimer);
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(1), 10_000).unref?.();
+  };
+  process.once("SIGTERM", () => shutdown("SIGTERM"));
+  process.once("SIGINT", () => shutdown("SIGINT"));
 }
 
 void start();

@@ -118,7 +118,7 @@ export default function YouTube({
         </p>
       )}
       {link && (
-        <a className="link text-sm" href={link} target="_blank" rel="noreferrer">
+        <a className="link text-sm" href={link} target="_blank" rel="noopener noreferrer">
           Open on YouTube ↗
         </a>
       )}

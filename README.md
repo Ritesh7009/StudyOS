@@ -12,7 +12,7 @@
 
 ## Run locally
 
-Use Node 24, Bun 1.5.0, and the repository root:
+Docker and CI pin **Node 24** and **Bun 1.5.0**; local runs also work on **Node 22.6+** and **Bun 1.4+**:
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts

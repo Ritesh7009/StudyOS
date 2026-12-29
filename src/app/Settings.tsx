@@ -9,6 +9,7 @@ import {
   updateProfile,
 } from "firebase/auth";
 import { auth } from "../lib/firebase";
+import { clearUserBrowserStorage } from "../lib/storage";
 import {
   useAuth,
   save,
@@ -133,9 +134,7 @@ export default function Settings() {
           }).catch(() => { throw new Error("Deletion status unknown. Sign in again and retry if your account remains."); });
           const result = await res.json();
           if (!res.ok || !result.ok) throw new Error(result.detail || "Deletion incomplete. Retry from Settings.");
-          localStorage.removeItem("studyos:lastLesson:" + current.uid);
-          localStorage.removeItem("currio:onboarding-dismissed:" + current.uid);
-          sessionStorage.removeItem("studyos:courses-filters:" + current.uid);
+          clearUserBrowserStorage(current.uid);
           await signOut(auth);
           accept();
           location.replace("/");

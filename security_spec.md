@@ -3,14 +3,16 @@
 ## 1. Data Invariants
 1. Every document lives under `/users/{userId}` and MUST carry `ownerId == request.auth.uid == userId`.
 2. Users cannot read, list, create, update, or delete any document under another user's `/users/{otherUid}` subtree.
-3. All document IDs (`userId`, `courseId`, `moduleId`, `lessonId`, `pathId`, `noteId`, `bookmarkId`, `resourceId`, `taskId`, `sessionId`, `practiceId`, `attemptId`, `deckId`, `cardId`, `reviewId`) must match `^[a-zA-Z0-9_-]+$` and be ≤128 chars.
-4. Subcollection records referencing a parent (`module`, `lesson` -> `course`; `attempt` -> `practice`; `card` -> `deck`) must verify parent existence via `exists()` on `create`.
+3. All document IDs (`userId`, `courseId`, `moduleId`, `lessonId`, `pathId`, `noteId`, `bookmarkId`, `resourceId`, `taskId`, `routineId`, `sessionId`, `practiceId`, `attemptId`, `deckId`, `cardId`, `reviewId`, `mistakeId`, `feedbackId`) and non-empty optional foreign keys (`courseId`, `moduleId`, `lessonId`, `practiceId`, `noteId`) must match `^[a-zA-Z0-9_-]+$` and be ≤128 chars.
+4. Subcollection records referencing a parent (`module`, `lesson` -> `course`; `attempt` -> `practice`; `card` -> `deck` on create and when moving decks on update; `card_review` -> `card`) must verify parent existence via `exists()`.
 5. `ownerId`, `createdAt`, `courseId`, `practiceId`, and `cardId` are immutable after creation.
 6. All `createdAt`, `updatedAt`, and `reviewedAt` timestamps must equal `request.time`.
-7. Standard writes require `request.auth.token.email_verified == true`.
-8. Arrays are strictly bounded (`days <= 7`, `courses/entries/milestones_list/lessons/checklist <= 50`, `options <= 10`).
-9. Review logs (`card_reviews`) and practice attempts (`attempts`) are append-only (no client `update` or `delete`).
+7. Standard writes require `request.auth.token.email_verified == true` and no active `accountCleanup/{userId}` lock marker.
+8. Arrays are strictly bounded (`days`/`weekdays <= 7` with `hasOnly([0..6])`, `courses/entries/milestones_list/lessons/checklist <= 50`, `options <= 10`).
+9. Review logs (`card_reviews`) and practice attempts (`attempts`) are append-only (no client `update` or `delete`); `routines` archive instead of client delete.
 10. No shadow/ghost fields are allowed on `create` (`hasAll` + `hasOnly`) or `update` (`affectedKeys().hasOnly(...)`).
+11. Optional external URLs (`Lesson.url`, `Lesson.thumbnail`) and required `Resource.url` must use `http://` or `https://`; `Course.playlistThumbnail` must use `https://i.ytimg.com/...`.
+12. Private beta `feedback.route` must start with `/` and exclude query strings and hashes (`^/[^?#]*$`, ≤160 chars).
 
 ## 2. The "Dirty Dozen" Attack Payloads (All Must Return PERMISSION_DENIED)
 1. **Cross-account read**: User A calls `getDoc(/users/userB/notes/note1)` → Denied (`userId != auth.uid`).

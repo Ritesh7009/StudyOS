@@ -12,12 +12,15 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useAuth, useData, save } from "../../services/api";
+import { download, useAuth, useData, save } from "../../services/api";
 import { Button } from "../../components/ui/button";
 import { mins } from "../../components/ui/common";
 import { SpotlightCard } from "../../components/ui/effects";
 import { ListPageSkeleton } from "../../components/ui/Skeletons";
 import { buildQuickStudyPlan, clampStudyMinutes } from "../../lib/quickStudy";
+import { isLessonTimerRunning } from "../../lib/studyClock";
+import { safeRemoveStorageItem, safeSetStorageItem } from "../../lib/storage";
+import { confirmDialog } from "../../stores/confirm";
 import { day, type Task } from "./Planner";
 import {
   latest,
@@ -38,6 +41,8 @@ type ActiveSession = {
   elapsedSeconds: number;
   startedAt: number | null;
   plannedMinutes: number;
+  date?: string;
+  pendingSave?: boolean;
 };
 
 function storageKey(uid: string) {
@@ -83,6 +88,7 @@ export default function QuickStudy() {
     logged: boolean;
   } | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [saving, setSaving] = useState(false);
   const loggingRef = useRef(false);
 
   const recommended = useMemo(() => {
@@ -144,12 +150,8 @@ export default function QuickStudy() {
   const plan = draftSteps ?? recommended;
 
   useEffect(() => {
-    try {
-      if (session) localStorage.setItem(storageKey(user.id), JSON.stringify(session));
-      else localStorage.removeItem(storageKey(user.id));
-    } catch {
-      // ignore storage errors
-    }
+    if (session) safeSetStorageItem(storageKey(user.id), JSON.stringify(session));
+    else safeRemoveStorageItem(storageKey(user.id));
     window.dispatchEvent(new Event("currio:timer-change"));
   }, [session, user.id]);
 
@@ -168,11 +170,15 @@ export default function QuickStudy() {
 
   function startSession() {
     if (!plan.length) return;
-    // Prevent simultaneous study timers by notifying the lesson timer if active
-    const existingTimer = localStorage.getItem(`currio:timer:${user.id}`);
-    if (existingTimer && existingTimer.includes('"running":true')) {
-      toast.info("Pause your lesson timer first to avoid counting study time twice.");
-      return;
+    // Prevent simultaneous study timers by checking the lesson timer's real StudyInterval shape.
+    try {
+      const existingTimer = localStorage.getItem(`currio:timer:${user.id}`);
+      if (isLessonTimerRunning(existingTimer)) {
+        toast.info("Pause your lesson timer first to avoid counting study time twice.");
+        return;
+      }
+    } catch {
+      // Ignore storage read errors
     }
     const next: ActiveSession = {
       id: crypto.randomUUID(),
@@ -183,6 +189,8 @@ export default function QuickStudy() {
       elapsedSeconds: 0,
       startedAt: Date.now(),
       plannedMinutes: plan.reduce((sum, s) => sum + s.minutes, 0),
+      date: day(),
+      pendingSave: false,
     };
     setSummary(null);
     setSession(next);
@@ -229,30 +237,64 @@ export default function QuickStudy() {
   async function finishSession(overrideSteps?: QuickStudyStep[]) {
     if (!session || loggingRef.current) return;
     loggingRef.current = true;
-    const finalSteps = overrideSteps || session.steps;
-    const totalSec =
-      session.elapsedSeconds +
-      (session.running && session.startedAt
-        ? Math.max(0, Math.floor((Date.now() - session.startedAt) / 1000))
-        : 0);
-    const cappedSec = Math.min(86400, totalSec);
-    let logged = false;
-    if (cappedSec >= 30) {
-      const res = await save("sessions", {
-        timer_id: session.timerId,
-        date: day(),
-        seconds: cappedSec,
+    setSaving(true);
+    try {
+      const finalSteps = overrideSteps || session.steps;
+      const totalSec = session.pendingSave
+        ? session.elapsedSeconds
+        : session.elapsedSeconds +
+          (session.running && session.startedAt
+            ? Math.max(0, Math.floor((Date.now() - session.startedAt) / 1000))
+            : 0);
+      const cappedSec = Math.min(86400, totalSec);
+      const sessionDate = session.date || day();
+      if (cappedSec >= 30) {
+        const res = await save("sessions", {
+          timer_id: session.timerId,
+          date: sessionDate,
+          seconds: cappedSec,
+        });
+        if (!res) {
+          setSession({
+            ...session,
+            steps: finalSteps,
+            running: false,
+            startedAt: null,
+            elapsedSeconds: cappedSec,
+            date: sessionDate,
+            pendingSave: true,
+          });
+          toast.error("Session could not be synced yet. It is kept on this device so you can retry or export it.");
+          return;
+        }
+      }
+      setSummary({
+        actualSeconds: cappedSec,
+        completedCount: finalSteps.filter((s) => s.done).length,
+        totalCount: finalSteps.length,
+        logged: cappedSec >= 30,
       });
-      logged = Boolean(res);
+      setSession(null);
+    } finally {
+      setSaving(false);
+      loggingRef.current = false;
     }
-    setSummary({
-      actualSeconds: cappedSec,
-      completedCount: finalSteps.filter((s) => s.done).length,
-      totalCount: finalSteps.length,
-      logged,
-    });
+  }
+
+  async function discardPendingSession() {
+    if (
+      !session ||
+      !(await confirmDialog({
+        title: "Discard unsaved session?",
+        description:
+          "This removes the completed Quick Study session from this device without adding it to Analytics.",
+        confirmLabel: "Discard session",
+        destructive: true,
+      }))
+    ) {
+      return;
+    }
     setSession(null);
-    loggingRef.current = false;
   }
 
   if (!courses.data || !analytics.data || !practice.data || !tasks.data) {
@@ -309,7 +351,7 @@ export default function QuickStudy() {
                   ? "Saved to Analytics"
                   : summary.actualSeconds < 30
                     ? "Under 30s (not logged)"
-                    : "Saved locally"}
+                    : "Not logged"}
               </strong>
             </div>
           </div>
@@ -323,6 +365,53 @@ export default function QuickStudy() {
       )}
 
       {session ? (
+        session.pendingSave ? (
+          <SpotlightCard as="section" className="card stack">
+            <div className="row wrap !gap-3">
+              <TimerIcon className="w-5 h-5 text-[var(--amber)]" />
+              <div className="grow">
+                <small className="uppercase tracking-wider muted">
+                  Waiting to sync
+                </small>
+                <h2>Session kept on this device</h2>
+                <small className="muted">
+                  Could not save to Analytics yet. Retry when your connection or account access is ready.
+                </small>
+              </div>
+              <div className="text-right">
+                <div className="text-2xl font-mono font-semibold tabular">
+                  {mins(session.elapsedSeconds)}
+                </div>
+                <small className="muted">
+                  {session.steps.filter((s) => s.done).length} / {session.steps.length} done
+                </small>
+              </div>
+            </div>
+            <div className="row wrap !gap-2">
+              <Button disabled={saving} onClick={() => void finishSession()}>
+                <RotateCcw />
+                {saving ? "Saving…" : "Retry saving"}
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() =>
+                  download(`quick-study-${session.date || day()}.json`, {
+                    timer_id: session.timerId,
+                    date: session.date || day(),
+                    seconds: session.elapsedSeconds,
+                    steps: session.steps,
+                  })
+                }
+              >
+                Export session
+              </Button>
+              <Button variant="ghost" disabled={saving} onClick={() => void discardPendingSession()}>
+                <Trash2 />
+                Discard session
+              </Button>
+            </div>
+          </SpotlightCard>
+        ) : (
         <SpotlightCard as="section" className="card stack">
           <div className="row wrap !gap-3">
             <TimerIcon className="w-5 h-5 text-[var(--accent)]" />
@@ -365,9 +454,9 @@ export default function QuickStudy() {
               <SkipForward />
               Skip
             </Button>
-            <Button variant="ghost" onClick={() => void finishSession()}>
+            <Button variant="ghost" disabled={saving} onClick={() => void finishSession()}>
               <Square />
-              End session
+              {saving ? "Saving…" : "End session"}
             </Button>
           </div>
 
@@ -389,6 +478,7 @@ export default function QuickStudy() {
             ))}
           </div>
         </SpotlightCard>
+        )
       ) : (
         <section className="card stack">
           <div className="row wrap !gap-2 items-center">

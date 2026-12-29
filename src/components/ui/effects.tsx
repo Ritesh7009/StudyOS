@@ -17,7 +17,12 @@ import {
 import { Link } from "react-router-dom";
 import { Pause, Play, ArrowUpRight, Check, Timer as TimerIcon } from "lucide-react";
 import { EASE_CURRIO, SPRING_SNAPPY, ProgressRing } from "./Motion";
-import { elapsed, paused, type StudyInterval } from "../../lib/studyClock";
+import {
+  elapsed,
+  paused,
+  readStudyInterval,
+  type StudyInterval,
+} from "../../lib/studyClock";
 import { time } from "./common";
 
 /** Motion Primitives-inspired hairline scroll progress indicator. */
@@ -268,27 +273,6 @@ export function CopyConfirmButton({
   );
 }
 
-function readTimerStorage(key: string): StudyInterval | null {
-  try {
-    const s = JSON.parse(localStorage.getItem(key) || "null");
-    if (
-      s &&
-      typeof s.id === "string" &&
-      typeof s.lesson === "string" &&
-      ["Stopwatch", "Focus", "Break"].includes(s.mode) &&
-      s.limit > 0 &&
-      s.limit <= 86400000 &&
-      Number.isFinite(s.accumulated) &&
-      (s.since === null || Number.isFinite(s.since))
-    ) {
-      return s;
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return null;
-}
-
 /**
  * Cult UI Dynamic Island HUD for the signed-in workspace.
  * Syncs seamlessly with Timer.tsx via localStorage + custom `currio:timer-change` events.
@@ -301,13 +285,13 @@ export function DynamicIsland({
   fallbackCourseId?: string;
 }) {
   const key = "currio:timer:" + uid;
-  const [session, setSession] = useState<StudyInterval | null>(() => readTimerStorage(key));
+  const [session, setSession] = useState<StudyInterval | null>(() => readStudyInterval(key));
   const [expanded, setExpanded] = useState(false);
   const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
     const sync = () => {
-      setSession(readTimerStorage(key));
+      setSession(readStudyInterval(key));
       setNow(Date.now());
     };
     window.addEventListener("storage", sync);

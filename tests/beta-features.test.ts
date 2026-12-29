@@ -12,6 +12,46 @@ import {
   mistakeFingerprint,
 } from "../src/lib/mistakeHelpers.ts";
 import { templates } from "../src/features/learning-paths/templates.ts";
+import {
+  isLessonTimerRunning,
+  isQuickStudyRunning,
+  parseStudyInterval,
+} from "../src/lib/studyClock.ts";
+import {
+  clearUserBrowserStorage,
+  collectDeviceDrafts,
+  effectiveDesktopAlerts,
+  hasOfflineNote,
+  readOfflineNotes,
+  removeOfflineNote,
+  writeOfflineNote,
+  type StorageLike,
+} from "../src/lib/storage.ts";
+
+function memoryStorage(initial: Record<string, string> = {}, failWrites = false): StorageLike & { dump(): Record<string, string> } {
+  const map = new Map(Object.entries(initial));
+  return {
+    get length() {
+      return map.size;
+    },
+    key(i: number) {
+      return Array.from(map.keys())[i] ?? null;
+    },
+    getItem(k: string) {
+      return map.has(k) ? map.get(k)! : null;
+    },
+    setItem(k: string, v: string) {
+      if (failWrites) throw new Error("QuotaExceededError");
+      map.set(k, v);
+    },
+    removeItem(k: string) {
+      map.delete(k);
+    },
+    dump() {
+      return Object.fromEntries(map.entries());
+    },
+  };
+}
 
 test("safeRedirect preserves valid internal deep links, query strings, and hashes", () => {
   assert.equal(
@@ -175,4 +215,161 @@ test("templates include requested non-programming customizable learning outlines
   ]) {
     assert.ok(titles.has(required), `Missing template: ${required}`);
   }
+});
+
+test("studyClock detects real running lesson timers and active Quick Study sessions", () => {
+  const now = 1_700_000_000_000;
+  const active = JSON.stringify({
+    id: "t1",
+    lesson: "l1",
+    date: "2026-12-29",
+    mode: "Focus",
+    limit: 25 * 60_000,
+    accumulated: 60_000,
+    since: now - 5_000,
+  });
+  const pausedInterval = JSON.stringify({
+    id: "t1",
+    lesson: "l1",
+    date: "2026-12-29",
+    mode: "Focus",
+    limit: 25 * 60_000,
+    accumulated: 60_000,
+    since: null,
+  });
+  const finishedInterval = JSON.stringify({
+    id: "t1",
+    lesson: "l1",
+    date: "2026-12-29",
+    mode: "Focus",
+    limit: 60_000,
+    accumulated: 60_000,
+    since: now - 5_000,
+  });
+  assert.ok(parseStudyInterval(active));
+  assert.equal(parseStudyInterval('{"running":true}'), null);
+  assert.equal(isLessonTimerRunning(active, now), true);
+  assert.equal(isLessonTimerRunning(pausedInterval, now), false);
+  assert.equal(isLessonTimerRunning(finishedInterval, now), false);
+  assert.equal(isLessonTimerRunning("not-json", now), false);
+
+  assert.equal(isQuickStudyRunning(JSON.stringify({ running: true })), true);
+  assert.equal(isQuickStudyRunning(JSON.stringify({ running: false })), false);
+  assert.equal(isQuickStudyRunning(JSON.stringify({ running: true, pendingSave: true })), false);
+  assert.equal(isQuickStudyRunning("invalid"), false);
+});
+
+test("clearUserBrowserStorage clears all learner keys on sign-out and isolates user keys on deletion", () => {
+  const makeLocal = () =>
+    memoryStorage({
+      "currio:timer:u1": '{"id":"1"}',
+      "currio:quick-study:u1": '{"running":false}',
+      "currio:study-reminders:u1:desktop": "1",
+      "currio:study-reminders:u1:sent": '{"k":1}',
+      "currio:onboarding-dismissed:u1": "1",
+      "currio:note-draft:u1:n1": '{"title":"a"}',
+      "currio:note-cache:u1:n1": '{"uid":"u1","note":{"id":"n1"}}',
+      "currio:practice-draft:u1:p1": "print(1)",
+      "studyos:lastLesson:u1": "c1/l1",
+      "note:n1": JSON.stringify({ uid: "u1", note: { id: "n1" } }),
+      "currio:timer:u2": '{"id":"2"}',
+      "currio:quick-study:u2": '{"running":true}',
+      "note:n2": JSON.stringify({ uid: "u2", note: { id: "n2" } }),
+      "theme-pref": "dark",
+    });
+  const makeSession = () =>
+    memoryStorage({
+      "studyos:courses-filters:u1": "{}",
+      "studyos:courses-filters:u2": "{}",
+      "unrelated": "keep",
+    });
+
+  // Account deletion scoped to u1 must preserve u2 and unrelated keys.
+  const localDelete = makeLocal();
+  const sessionDelete = makeSession();
+  clearUserBrowserStorage("u1", localDelete, sessionDelete);
+  assert.deepEqual(Object.keys(localDelete.dump()).sort(), [
+    "currio:quick-study:u2",
+    "currio:timer:u2",
+    "note:n2",
+    "theme-pref",
+  ]);
+  assert.deepEqual(Object.keys(sessionDelete.dump()).sort(), [
+    "studyos:courses-filters:u2",
+    "unrelated",
+  ]);
+
+  // Sign-out clear removes all learner-scoped keys but preserves non-learner keys.
+  const localSignOut = makeLocal();
+  const sessionSignOut = makeSession();
+  clearUserBrowserStorage(undefined, localSignOut, sessionSignOut);
+  assert.deepEqual(Object.keys(localSignOut.dump()), ["theme-pref"]);
+  assert.deepEqual(Object.keys(sessionSignOut.dump()), ["unrelated"]);
+});
+
+test("scoped offline note cache supports legacy reads, migrates cleanly, and handles quota errors", () => {
+  const sampleNote = {
+    id: "n1",
+    course_id: null,
+    lesson_id: null,
+    title: "FastAPI Notes",
+    body: "Use Pydantic models.",
+    tags: "",
+    pinned: false,
+    created_at: "2026-12-29T00:00:00Z",
+    updated_at: "2026-12-29T00:00:00Z",
+  };
+  const storage = memoryStorage({
+    "note:n1": JSON.stringify({ uid: "u1", note: sampleNote, draft: "legacy draft" }),
+    "note:n2": JSON.stringify({ uid: "u2", note: { ...sampleNote, id: "n2" } }),
+  });
+
+  assert.equal(hasOfflineNote("u1", "n1", storage), true);
+  assert.equal(readOfflineNotes("u1", storage).length, 1);
+  assert.equal(readOfflineNotes("u1", storage)[0].legacy, true);
+  assert.equal(readOfflineNotes("u1", storage)[0].entry.draft, "legacy draft");
+
+  // Writing scoped entry removes legacy duplicate for the same note id.
+  assert.equal(writeOfflineNote({ uid: "u1", note: sampleNote, draft: "new draft" }, storage), true);
+  assert.equal(storage.getItem("note:n1"), null);
+  assert.equal(readOfflineNotes("u1", storage)[0].legacy, false);
+  assert.equal(readOfflineNotes("u1", storage)[0].entry.draft, "new draft");
+
+  removeOfflineNote("u1", "n1", storage);
+  assert.equal(hasOfflineNote("u1", "n1", storage), false);
+
+  // Quota errors fail safely without throwing.
+  const fullStorage = memoryStorage({}, true);
+  assert.equal(writeOfflineNote({ uid: "u1", note: sampleNote }, fullStorage), false);
+});
+
+test("collectDeviceDrafts includes Quick Study and scoped offline caches while skipping corrupt unscoped notes", () => {
+  const storage = memoryStorage({
+    "currio:timer:u1": '{"id":"t1"}',
+    "currio:quick-study:u1": '{"id":"qs1","pendingSave":true}',
+    "currio:note-draft:u1:n1": '{"title":"draft"}',
+    "currio:note-cache:u1:n2": '{"uid":"u1","note":{"id":"n2"}}',
+    "currio:practice-draft:u1:p1": "def solve(): pass",
+    "note:legacy-u1": JSON.stringify({ uid: "u1", note: { id: "legacy-u1" } }),
+    "note:legacy-u2": JSON.stringify({ uid: "u2", note: { id: "legacy-u2" } }),
+    "note:corrupt": "{not-valid-json",
+    "currio:quick-study:u2": '{"id":"qs2"}',
+  });
+  const keys = collectDeviceDrafts("u1", storage).map((d) => d.key).sort();
+  assert.deepEqual(keys, [
+    "currio:note-cache:u1:n2",
+    "currio:note-draft:u1:n1",
+    "currio:practice-draft:u1:p1",
+    "currio:quick-study:u1",
+    "currio:timer:u1",
+    "note:legacy-u1",
+  ]);
+});
+
+test("effectiveDesktopAlerts reflects live browser notification permission", () => {
+  assert.equal(effectiveDesktopAlerts(true, "granted"), true);
+  assert.equal(effectiveDesktopAlerts(true, "denied"), false);
+  assert.equal(effectiveDesktopAlerts(true, "default"), false);
+  assert.equal(effectiveDesktopAlerts(true, "unsupported"), false);
+  assert.equal(effectiveDesktopAlerts(false, "granted"), false);
 });

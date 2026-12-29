@@ -1,5 +1,10 @@
 import { NotesSkeleton } from "../../components/ui/Skeletons";
 import { onTabKeyDown } from "../../lib/tabs";
+import {
+  hasOfflineNote,
+  removeOfflineNote,
+  writeOfflineNote,
+} from "../../lib/storage";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Markdown from "react-markdown";
@@ -290,7 +295,8 @@ export function Editor({
           setSaveFailed(false);
           setStatus(latest.current === content ? "Saved" : "Unsaved changes");
         }
-        if (localStorage.getItem("note:" + out.id)) cache(out);
+        const activeUid = useAuth.getState().user?.id;
+        if (activeUid && hasOfflineNote(activeUid, out.id)) cache(out);
         void qc.invalidateQueries({
           predicate: (q) => String(q.queryKey[0]).startsWith("notes"),
         });
@@ -644,11 +650,10 @@ function CardFromNote({ note, close }: { note: Note; close: () => void }) {
   );
 }
 
-function cache(note: Note) {
-  localStorage.setItem(
-    "note:" + note.id,
-    JSON.stringify({ note, uid: useAuth.getState().user!.id }),
-  );
+function cache(note: Note): boolean {
+  const uid = useAuth.getState().user?.id;
+  if (!uid) return false;
+  return writeOfflineNote({ note, uid });
 }
 
 export default function Notes({ lesson, position, seek }: Props) {
@@ -738,10 +743,15 @@ export default function Notes({ lesson, position, seek }: Props) {
               label: "Save for offline use",
               icon: <WifiOff />,
               onSelect: () => {
-                cache(n);
-                toast.success(
-                  "Saved offline in plain text on this device. Sign out to clear.",
-                );
+                if (cache(n)) {
+                  toast.success(
+                    "Saved offline in plain text on this device. Sign out to clear.",
+                  );
+                } else {
+                  toast.error(
+                    "Could not save offline copy. Browser storage may be full or restricted.",
+                  );
+                }
               },
             },
             {
@@ -758,7 +768,8 @@ export default function Notes({ lesson, position, seek }: Props) {
                     confirmLabel: "Delete note",
                   })
                 ) {
-                  localStorage.removeItem("note:" + n.id);
+                  const uid = useAuth.getState().user?.id;
+                  if (uid) removeOfflineNote(uid, n.id);
                 }
               },
             },

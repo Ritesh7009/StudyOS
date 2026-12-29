@@ -11,34 +11,18 @@ import { day } from "../../features/planner/Planner";
 import { confirmDialog } from "../../stores/confirm";
 import {
   elapsed,
+  isQuickStudyRunning,
   paused,
+  readStudyInterval,
   type IntervalMode,
   type StudyInterval,
 } from "../../lib/studyClock";
 
-function read(key: string): StudyInterval | null {
-  try {
-    const s = JSON.parse(localStorage.getItem(key) || "null");
-    if (
-      s &&
-      typeof s.id === "string" &&
-      typeof s.lesson === "string" &&
-      ["Stopwatch", "Focus", "Break"].includes(s.mode) &&
-      s.limit > 0 &&
-      s.limit <= 86400000 &&
-      Number.isFinite(s.accumulated) &&
-      (s.since === null || Number.isFinite(s.since))
-    )
-      return s;
-  } catch {
-    /* Storage may be unavailable in private windows. */
-  }
-  return null;
-}
 export default function Timer({ lesson }: { lesson: string }) {
   const { id: courseId } = useParams();
-  const key = useAuth((s) => "currio:timer:" + s.user?.id);
-  const [session, set] = useState(() => read(key));
+  const uid = useAuth((s) => s.user?.id);
+  const key = "currio:timer:" + uid;
+  const [session, set] = useState(() => readStudyInterval(key));
   const [mode, choose] = useState<IntervalMode>("Stopwatch");
   const [minutes, configure] = useState({ Focus: "25", Break: "5" });
   const [now, tick] = useState(Date.now);
@@ -62,7 +46,7 @@ export default function Timer({ lesson }: { lesson: string }) {
   useEffect(() => {
     function sync(e: StorageEvent) {
       if (e.key === key || !e.key) {
-        set(read(key));
+        set(readStudyInterval(key));
         tick(Date.now());
       }
     }
@@ -75,6 +59,16 @@ export default function Timer({ lesson }: { lesson: string }) {
     return () => clearInterval(interval);
   }, [session, finished]);
   function start() {
+    if (uid && mode !== "Break") {
+      try {
+        if (isQuickStudyRunning(localStorage.getItem(`currio:quick-study:${uid}`))) {
+          toast.info("Pause your Quick Study session first to avoid counting study time twice.");
+          return;
+        }
+      } catch {
+        // Ignore storage read errors
+      }
+    }
     const n = Date.now();
     update({
       id: crypto.randomUUID(),
@@ -100,7 +94,7 @@ export default function Timer({ lesson }: { lesson: string }) {
           seconds: Math.floor(stop.accumulated / 1000),
         })
       ) {
-        if (!read(key) || read(key)?.id === s.id) update(null);
+        if (!readStudyInterval(key) || readStudyInterval(key)?.id === s.id) update(null);
         choose("Break");
         toast.success("Study session recorded");
       }

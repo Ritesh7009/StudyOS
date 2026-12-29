@@ -401,3 +401,86 @@ test("progress understanding validates enum values, supports null, and preserves
   await assertFails(updateDoc(doc(foreignDb, pPath), { understanding: "understood", updatedAt: stamp }));
 });
 
+test("Phase 2 rules validate lesson URLs, optional IDs, full weekday list, and card deck existence on move", async () => {
+  const student = uid + "p2";
+  const ownDb = env.authenticatedContext(student, { email_verified: true }).firestore();
+  const sBase = "users/" + student;
+
+  // Profile days must contain only integers 0..6 across every element.
+  const profile = {
+    ownerId: student,
+    name: "Learner",
+    email: "learner@example.com",
+    daily: 60,
+    days: [1, 2, 3, 4, 5],
+    auto_complete: true,
+    auto_next: true,
+    theme: "dark",
+    createdAt: stamp,
+    updatedAt: stamp,
+  };
+  await assertSucceeds(setDoc(doc(ownDb, sBase), profile));
+  await assertFails(updateDoc(doc(ownDb, sBase), { days: [1, 99], updatedAt: stamp }));
+  await assertFails(updateDoc(doc(ownDb, sBase), { days: [1, "bad"], updatedAt: stamp }));
+
+  // Course and lesson URL/thumbnail scheme validation.
+  const cPath = sBase + "/courses/c1";
+  await assertSucceeds(setDoc(doc(ownDb, cPath), { ...data, ownerId: student }));
+  const validLesson = {
+    ownerId: student,
+    courseId: "c1",
+    moduleId: "m1",
+    title: "HTTP Lesson",
+    kind: "Video",
+    url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    thumbnail: "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg",
+    duration: 120,
+    required: true,
+    position: 0,
+    createdAt: stamp,
+    updatedAt: stamp,
+  };
+  await assertSucceeds(setDoc(doc(ownDb, cPath + "/lessons/l1"), validLesson));
+  await assertSucceeds(updateDoc(doc(ownDb, cPath + "/lessons/l1"), { url: "", thumbnail: null, updatedAt: stamp }));
+  await assertFails(updateDoc(doc(ownDb, cPath + "/lessons/l1"), { url: "javascript:alert(1)", updatedAt: stamp }));
+  await assertFails(updateDoc(doc(ownDb, cPath + "/lessons/l1"), { thumbnail: "data:text/html,x", updatedAt: stamp }));
+
+  // Optional foreign key validation rejects path-traversal-like strings.
+  const notePath = sBase + "/notes/n1";
+  const validNote = {
+    ownerId: student,
+    title: "Study note",
+    body: "Hello",
+    pinned: false,
+    courseId: "c1",
+    lessonId: null,
+    createdAt: stamp,
+    updatedAt: stamp,
+  };
+  await assertSucceeds(setDoc(doc(ownDb, notePath), validNote));
+  await assertFails(updateDoc(doc(ownDb, notePath), { courseId: "../other", updatedAt: stamp }));
+
+  // Moving a card to another deck requires the destination deck to exist.
+  await assertSucceeds(setDoc(doc(ownDb, sBase + "/decks/d1"), { ownerId: student, title: "Deck 1", createdAt: stamp, updatedAt: stamp }));
+  await assertSucceeds(setDoc(doc(ownDb, sBase + "/decks/d2"), { ownerId: student, title: "Deck 2", createdAt: stamp, updatedAt: stamp }));
+  const cardPath = sBase + "/cards/card1";
+  await assertSucceeds(setDoc(doc(ownDb, cardPath), {
+    ownerId: student,
+    deckId: "d1",
+    kind: "qa",
+    front: "Q",
+    back: "A",
+    ease_factor: 2.5,
+    interval: 1,
+    repetitions: 0,
+    lapses: 0,
+    due_date: "2026-12-30",
+    suspended: false,
+    createdAt: stamp,
+    updatedAt: stamp,
+  }));
+  await assertSucceeds(updateDoc(doc(ownDb, cardPath), { deckId: "d2", updatedAt: stamp }));
+  await assertFails(updateDoc(doc(ownDb, cardPath), { deckId: "missing-deck", updatedAt: stamp }));
+});
+
+

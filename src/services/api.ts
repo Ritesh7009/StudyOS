@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { toast } from "sonner";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { auth, parseFriendlyError } from "../lib/firebase";
+import { clearUserBrowserStorage, collectDeviceDrafts } from "../lib/storage";
 
 
 export type User = {
@@ -81,9 +82,7 @@ async function checkServerHealth() {
 
 export function accept(s?: Session) {
   if (!s || (localStorage.workspace && localStorage.workspace !== s.user.id)) {
-    Object.keys(localStorage)
-      .filter((k) => k.startsWith("note:") || k.startsWith("currio:note-draft:") || k.startsWith("currio:practice-draft:") || k.startsWith("currio:timer:"))
-      .forEach((k) => localStorage.removeItem(k));
+    clearUserBrowserStorage();
   }
   if (s) localStorage.workspace = s.user.id;
   else localStorage.removeItem("workspace");
@@ -199,30 +198,36 @@ export async function api<T = unknown>(
     if (!user) throw new Error("Sign in first.");
     const data = await (await import("./firestoreApi")).firestoreRequest<Record<string, unknown>>(clean);
     if (user !== auth.currentUser) throw new Error("Account changed. Please retry.");
-    const res = await fetch("/api/v1/account/attempts", {
-      headers: { Authorization: "Bearer " + await user.getIdToken() },
-    });
-    if (!res.ok) throw new Error("Could not verify historical practice attempts. Retry export.");
-    const extra = await res.json();
-    if (user !== auth.currentUser) throw new Error("Account changed. Please retry.");
-    if (extra.available) data.allAttempts = extra.attempts;
-    else {
-      data.exportWarning = "Attempts belonging to previously deleted exercises could not be checked.";
-      toast.warning(String(data.exportWarning));
-    }
-    data.deviceDrafts = Object.keys(localStorage).flatMap(key => {
-      if (key.startsWith("currio:practice-draft:"+user.uid+":"))return [{key,value:localStorage.getItem(key)}];
-      if (key !== "currio:timer:"+user.uid && !key.startsWith("currio:note-draft:" + user.uid + ":") && !key.startsWith("note:")) return [];
-      const raw = localStorage.getItem(key);
-      let value;
-      try {
-        value = JSON.parse(raw || "null");
-      } catch {
-        if (key.startsWith("note:")) return []; // Cannot attribute corrupt, unscoped entries.
-        value = raw;
+    const appendWarning = (message: string) => {
+      data.exportWarning = data.exportWarning ? `${String(data.exportWarning)} ${message}` : message;
+      toast.warning(message);
+    };
+    const fetchAttempts = async (forceRefresh: boolean) => {
+      const token = await user.getIdToken(forceRefresh);
+      return fetch("/api/v1/account/attempts", {
+        headers: { Authorization: "Bearer " + token },
+        signal: AbortSignal.timeout(10_000),
+      });
+    };
+    try {
+      let res = await fetchAttempts(false);
+      if (res.status === 401 && user === auth.currentUser) {
+        res = await fetchAttempts(true);
       }
-      return key.startsWith("note:") && value?.uid !== user.uid ? [] : [{key, value}];
-    });
+      if (user !== auth.currentUser) throw new Error("Account changed. Please retry.");
+      if (!res.ok) {
+        appendWarning("Attempts belonging to previously deleted exercises could not be checked right now.");
+      } else {
+        const extra = (await res.json()) as { available?: boolean; attempts?: unknown[] };
+        if (user !== auth.currentUser) throw new Error("Account changed. Please retry.");
+        if (extra.available) data.allAttempts = extra.attempts;
+        else appendWarning("Attempts belonging to previously deleted exercises could not be checked.");
+      }
+    } catch (err) {
+      if (user !== auth.currentUser) throw err;
+      appendWarning("Historical practice attempts were skipped because the server could not be reached.");
+    }
+    data.deviceDrafts = collectDeviceDrafts(user.uid);
     return data as T;
   }
 

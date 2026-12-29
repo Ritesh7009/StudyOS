@@ -156,7 +156,20 @@ function userDoc(userId: string, name: string, id: string) {
 
 // Only read-only views share snapshots. Destructive operations and exports always read fresh.
 const snapshots = new Map<string, { expires: number; value: Promise<Record<string, unknown>[]> }>();
-export function clearStudyCache() { snapshots.clear(); }
+const lessonCourseCache = new Map<string, string>();
+const MAX_LESSON_COURSE_CACHE = 2_000;
+function rememberLessonCourse(userId: string, lessonId: string, courseId: string) {
+  const key = `${userId}:${lessonId}`;
+  if (!lessonCourseCache.has(key) && lessonCourseCache.size >= MAX_LESSON_COURSE_CACHE) {
+    const oldest = lessonCourseCache.keys().next().value;
+    if (oldest !== undefined) lessonCourseCache.delete(oldest);
+  }
+  lessonCourseCache.set(key, courseId);
+}
+export function clearStudyCache() {
+  snapshots.clear();
+  lessonCourseCache.clear();
+}
 export const readMetrics = { documents: 0, queries: 0, lessons: 0 };
 function shared(userId: string, name: string, loader: () => Promise<Record<string, unknown>[]>) {
   const key = userId + "/" + name;
@@ -836,19 +849,42 @@ async function listCoursesSummary(userId: string) {
 
 async function lookupLesson(userId: string, courseId: string, lessonId: string) {
   const snap = await getDoc(doc(db, "users", userId, "courses", courseId, "lessons", lessonId));
-  if (!snap.exists()) return null;
+  if (!snap.exists()) {
+    if (lessonCourseCache.get(`${userId}:${lessonId}`) === courseId) {
+      lessonCourseCache.delete(`${userId}:${lessonId}`);
+    }
+    return null;
+  }
+  rememberLessonCourse(userId, lessonId, courseId);
   return { courseId, moduleId: String(snap.data().moduleId), lesson: mapDoc(lessonId, snap.data()) };
 }
 
 async function findCourseForLesson(userId: string, lessonId: string): Promise<{ courseId: string; moduleId: string; lesson: Record<string, unknown> } | null> {
-  const courses = await listAllCol(userId, "courses");
-  for (const c of courses) {
-    const ref = doc(db, "users", userId, "courses", String(c.id), "lessons", lessonId);
-    const snap = await getDoc(ref);
-    if (snap.exists()) {
-      const data = snap.data();
-      return { courseId: String(c.id), moduleId: String(data.moduleId), lesson: mapDoc(snap.id, data) };
-    }
+  const cachedCourseId = lessonCourseCache.get(`${userId}:${lessonId}`);
+  if (cachedCourseId) {
+    const hit = await lookupLesson(userId, cachedCourseId, lessonId);
+    if (hit) return hit;
+  }
+  const courses = (await listAllCol(userId, "courses")).filter(
+    (c) => String(c.id) !== cachedCourseId,
+  );
+  // Check remaining courses in small parallel batches to cut round-trip latency without read spikes.
+  const batchSize = 5;
+  for (let i = 0; i < courses.length; i += batchSize) {
+    const slice = courses.slice(i, i + batchSize);
+    const results = await Promise.all(
+      slice.map(async (c) => {
+        const ref = doc(db, "users", userId, "courses", String(c.id), "lessons", lessonId);
+        const snap = await getDoc(ref);
+        if (!snap.exists()) return null;
+        const data = snap.data();
+        const courseId = String(c.id);
+        rememberLessonCourse(userId, lessonId, courseId);
+        return { courseId, moduleId: String(data.moduleId), lesson: mapDoc(snap.id, data) };
+      }),
+    );
+    const found = results.find(Boolean);
+    if (found) return found;
   }
   return null;
 }

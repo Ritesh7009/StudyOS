@@ -1,26 +1,30 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, download, qc, useAuth } from "../services/api";
+import {
+  readOfflineNotes,
+  writeOfflineNote,
+  type OfflineCachedNote,
+} from "../lib/storage";
 import type { Note } from "../types";
 import { Logo } from "../components/ui/common";
 import { Button } from "../components/ui/button";
 import { StripeGuides } from "../components/ui/effects";
-type Cached = { note: Note; uid: string; draft?: string };
-function cached(): Cached[] {
-  const out: Cached[] = [];
-  for (const k of Object.keys(localStorage)) {
-    if (!k.startsWith("note:")) continue;
+
+function readWorkspaceOfflineNotes(): OfflineCachedNote[] {
+  const uid = (() => {
     try {
-      const parsed = JSON.parse(localStorage.getItem(k) || "");
-      if (parsed?.note?.id && parsed?.uid && parsed.uid === localStorage.workspace) out.push(parsed as Cached);
+      return localStorage.getItem("workspace") || "";
     } catch {
-      // Ignore malformed cached note entry
+      return "";
     }
-  }
-  return out;
+  })();
+  return readOfflineNotes(uid).map((item) => item.entry);
 }
+
 export function Offline() {
-  const [items, set] = useState(cached);
+  const [items, set] = useState(readWorkspaceOfflineNotes);
+  const [storageWarning, setStorageWarning] = useState(false);
   return (
     <main className="offline-shell">
       <StripeGuides />
@@ -32,6 +36,11 @@ export function Offline() {
             Only notes saved on this device are available. Edits sync automatically
             after you reconnect and sign in.
           </p>
+          {storageWarning && (
+            <p role="alert" className="text-sm text-[var(--danger)]">
+              Could not update this offline draft. Browser storage may be full or restricted.
+            </p>
+          )}
         </div>
         {items.map((c) => (
           <label key={c.note.id} className="stack !gap-1.5">
@@ -40,11 +49,9 @@ export function Offline() {
               rows={8}
               value={c.draft ?? c.note.body}
               onChange={(e) => {
-                localStorage.setItem(
-                  "note:" + c.note.id,
-                  JSON.stringify({ ...c, draft: e.target.value }),
-                );
-                set(cached());
+                const ok = writeOfflineNote({ ...c, draft: e.target.value });
+                setStorageWarning(!ok);
+                set(readWorkspaceOfflineNotes());
               }}
             />
           </label>
@@ -56,9 +63,13 @@ export function Offline() {
     </main>
   );
 }
+
 export function useConnectivity() {
   const user = useAuth((s) => s.user);
   const [online, set] = useState(navigator.onLine);
+  const syncAttemptsRef = useRef(new Map<string, number>());
+  const inFlightRef = useRef(new Set<string>());
+
   useEffect(() => {
     function check() {
       set(navigator.onLine);
@@ -70,19 +81,38 @@ export function useConnectivity() {
       window.removeEventListener("offline", check);
     };
   }, []);
+
   useEffect(() => {
     if (!online || !user) return;
-    async function sync(c: Cached) {
-      if (c.uid !== user?.id || c.draft === undefined) return;
-      const key = "note:" + c.note.id;
+    const uid = user.id;
+
+    async function sync(c: OfflineCachedNote) {
+      if (c.uid !== uid || c.draft === undefined) return;
+      const noteId = c.note.id;
+      if (inFlightRef.current.has(noteId)) return;
+      const lastAttempt = syncAttemptsRef.current.get(noteId) || 0;
+      if (Date.now() - lastAttempt < 10_000) return;
+
+      inFlightRef.current.add(noteId);
+      syncAttemptsRef.current.set(noteId, Date.now());
+      const expectedDraft = c.draft;
+      const expectedUpdatedAt = c.note.updated_at;
+
       try {
-        const note = await api<Note>("notes/" + c.note.id, "PATCH", {
-          body: c.draft,
-          modified: c.note.updated_at,
+        const note = await api<Note>("notes/" + noteId, "PATCH", {
+          body: expectedDraft,
+          modified: expectedUpdatedAt,
         });
-        if (localStorage.getItem(key) === JSON.stringify(c)) {
-          localStorage.setItem(key, JSON.stringify({ note, uid: c.uid }));
-          void qc.invalidateQueries();
+        const latest = readOfflineNotes(uid).find((item) => item.entry.note.id === noteId)?.entry;
+        if (
+          !latest ||
+          (latest.draft === expectedDraft && latest.note.updated_at === expectedUpdatedAt)
+        ) {
+          writeOfflineNote({ note, uid });
+          syncAttemptsRef.current.delete(noteId);
+          void qc.invalidateQueries({
+            predicate: (q) => String(q.queryKey[0]).startsWith("notes"),
+          });
         }
       } catch {
         toast.error(
@@ -90,16 +120,21 @@ export function useConnectivity() {
             c.note.title +
             ". Your draft is saved on this device.",
           {
+            id: "offline-sync-" + noteId,
             duration: Infinity,
             action: {
               label: "Export draft",
-              onClick: () => download("draft.md", c.draft),
+              onClick: () => download("draft.md", expectedDraft),
             },
           },
         );
+      } finally {
+        inFlightRef.current.delete(noteId);
       }
     }
-    cached().forEach((c) => void sync(c));
+
+    readOfflineNotes(uid).forEach(({ entry }) => void sync(entry));
   }, [online, user?.id]);
+
   return online;
 }
