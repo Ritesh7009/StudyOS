@@ -436,11 +436,12 @@ test("removed dead code and unused dependencies remain absent", () => {
   assert.match(tooltip, /@radix-ui\/react-tooltip/);
 });
 
-// 29. Feedback safeRoute prepends "/" before clamping to 160 chars so rules never reject a 161-char route
-test("feedback safeRoute prepends leading slash before slicing to 160 characters", () => {
+// 29. Direct email feedback sanitizeRouteServer prepends "/" before slicing, and firestoreApi rejects new feedback writes
+test("feedback sanitizeRouteServer prepends leading slash before slicing and firestoreApi stays read-only", () => {
+  const srv = read("server/feedback.ts");
+  assert.match(srv, /function sanitizeRouteServer[\s\S]{0,360}startsWith\("\/"\)[\s\S]{0,160}\.slice\(0,\s*120\)/);
   const api = read("src/services/firestoreApi.ts");
-  assert.match(api, /safeRoute\s*=[\s\S]{0,220}startsWith\("\/"\)[\s\S]{0,120}\.slice\(0,\s*160\)/);
-  assert.ok(!api.includes('.slice(0, 160);\n      const finalRoute = safeRoute ? (safeRoute.startsWith("/")'));
+  assert.match(api, /New feedback is sent directly by email and is not stored in Firestore/);
 });
 
 // 30. Settings JSON export flags export_notes.warnings as incomplete instead of silent success
@@ -494,16 +495,18 @@ test("ResponsiveToaster docks top-center on mobile with closeButton and main.css
   assert.doesNotMatch(ws, /@media\s*\(max-width:\s*650px\)\s*\{[\s\S]*?\.shell\s+\.page\s*\{[^}]*\bpadding:\s*16px;/);
 });
 
-// 34. Mistake Notebook & Beta Feedback provide retry actions, per-row busy guards, and Settings surfaces failed_collections
-test("Mistake Notebook, Beta Feedback, and Settings export expose retry, per-row busy guards, and failed collections", () => {
+// 34. Mistake Notebook provides retry/busy guards, Feedback uses email-only API, and Settings surfaces failed_collections
+test("Mistake Notebook, Send feedback email flow, and Settings export safeguards hold", () => {
   const mistakes = read("src/features/practice/MistakeNotebook.tsx");
   assert.match(mistakes, /refetch/);
   assert.match(mistakes, /rowBusy/);
   assert.match(mistakes, /Mistake reopened/);
   const feedback = read("src/features/feedback/BetaFeedback.tsx");
-  assert.match(feedback, /refetch/);
-  assert.match(feedback, /rowBusy/);
-  assert.match(feedback, /Feedback reopened/);
+  assert.match(feedback, /feedback\/status/);
+  assert.match(feedback, /submissionId/);
+  assert.match(feedback, /Send feedback/);
+  assert.doesNotMatch(feedback, /save\("feedback"/);
+  assert.doesNotMatch(feedback, /Feedback reopened/);
   const api = read("src/services/firestoreApi.ts");
   assert.match(api, /failed_collections/);
   const settings = read("src/app/Settings.tsx");

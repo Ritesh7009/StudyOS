@@ -12,7 +12,7 @@ async function login(page: Page) {
   await page.locator("input[type=email]").fill(person.email);
   await page.locator("input[type=password]").fill(person.password);
   await page.locator("button[type=submit]").click();
-  await expect(page.getByRole("heading", { name: /^Welcome,/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^(Good (morning|afternoon|evening)|Late session),/ })).toBeVisible();
   return person;
 }
 const failures = new WeakMap<Page, string[]>();
@@ -671,9 +671,9 @@ if (process.env.TEST_GAPI === "1")
     await idp.locator("#sign-in").click();
     await expect(dialog(page)).toHaveAccessibleName("Set up your workspace");
     await save(page, "Skip for now");
-    await expect(page.getByRole("heading", { name: /Welcome,/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /^(Good (morning|afternoon|evening)|Late session),/ })).toBeVisible();
     await page.reload();
-    await expect(page.getByRole("heading", { name: /Welcome,/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /^(Good (morning|afternoon|evening)|Late session),/ })).toBeVisible();
   });
 
 async function startDemo(page: Page) {
@@ -921,7 +921,7 @@ test("signed-in users can inspect the public page without losing their workspace
   await expect(page.getByRole("heading", { name: "Turn curiosity into curriculum." })).toBeVisible();
   await expect(page.getByRole("link", { name: "Sign in", exact: true })).toHaveCount(0);
   await page.getByRole("link", { name: "Open workspace", exact: true }).first().click();
-  await expect(page.getByRole("heading", { name: /^Welcome,/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^(Good (morning|afternoon|evening)|Late session),/ })).toBeVisible();
 });
 
 test("Mistake Notebook persists CRUD, resolve/reopen, and flashcard creation", async ({ page }) => {
@@ -956,35 +956,62 @@ test("Mistake Notebook persists CRUD, resolve/reopen, and flashcard creation", a
   expect((await root.collection("cards").get()).size).toBe(1);
 });
 
-test("Beta Feedback sanitizes route query strings and persists resolve/reopen", async ({ page }) => {
+test("Send feedback sends directly via API, sanitizes route, keeps consent unchecked, and writes no Firestore docs", async ({ page }) => {
   const { uid } = await login(page);
   const col = store.collection("users/" + uid + "/feedback");
+  let capturedBody: Record<string, unknown> | null = null;
+  let attempt = 0;
+
+  await page.route("**/api/v1/feedback/status", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ enabled: true, configured: true }),
+    });
+  });
+  await page.route("**/api/v1/feedback", async (route) => {
+    attempt++;
+    capturedBody = route.request().postDataJSON() as Record<string, unknown>;
+    if (attempt === 1) {
+      await route.fulfill({
+        status: 502,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Temporary provider failure.", ref: "ERR12345" }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ ok: true, ref: "ABCD1234" }),
+    });
+  });
+
   await page.goto("/feedback");
-  await expect(page.getByRole("heading", { name: "Beta feedback" })).toBeVisible();
-  await button(page, "Record issue").click();
-  await dialog(page).locator("[name=title]").fill("Timer alignment check");
-  await dialog(page).locator("[name=route]").fill("/practice?token=secret#section");
-  await dialog(page).locator("[name=description]").fill("Check spacing at 320px.");
-  await save(page, "Save feedback");
-  await expect(page.getByText("Timer alignment check")).toBeVisible();
-  await expect(page.locator("code", { hasText: "/practice" })).toBeVisible();
-  await expect(page.getByText("secret")).toHaveCount(0);
-  await expect(page.locator("a[href^=mailto]")).toHaveCount(0);
-  await button(page,"Review & share").click();
-  await expect(dialog(page).locator("textarea")).toHaveValue(/Timer alignment check/);
-  await expect(dialog(page).locator("textarea")).not.toHaveValue(/secret/);
-  await page.keyboard.press("Escape");
-  await button(page, "Resolve").click();
-  await expect(page.getByText("Feedback resolved")).toBeVisible();
-  await expect(button(page, "Reopen")).toBeVisible();
-  await expect.poll(async () => (await col.get()).docs[0]?.data().resolved).toBe(true);
-  await page.reload();
-  await expect(page.getByText("Timer alignment check")).toBeVisible();
-  await expect(button(page, "Reopen")).toBeVisible();
-  const docs = (await col.get()).docs;
-  expect(docs).toHaveLength(1);
-  expect(docs[0].data().route).toBe("/practice");
-  expect(docs[0].data().resolved).toBe(true);
+  await expect(page.getByRole("heading", { name: "Help improve Currio" })).toBeVisible();
+  await expect(page.getByText("Record issue")).toHaveCount(0);
+  await expect(page.locator("input[name=allowContact]")).not.toBeChecked();
+  await expect(page.locator("input[name=includeDiagnostics]")).not.toBeChecked();
+
+  await page.locator("[name=title]").fill("Timer alignment check");
+  await page.locator("[name=route]").fill("/practice?token=secret#section");
+  await page.locator("[name=description]").fill("Check spacing at 320px width carefully.");
+  await button(page, "Send feedback").click();
+
+  // Failure retains entered text for retry
+  await expect(page.getByRole("alert")).toContainText("Temporary provider failure");
+  await expect(page.locator("[name=title]")).toHaveValue("Timer alignment check");
+
+  // Retry succeeds and resets form
+  await button(page, "Send feedback").click();
+  await expect(page.getByText("Thanks! Your feedback has been sent to the Currio developer.")).toBeVisible();
+  await expect(page.getByText(/ABCD1234/)).toBeVisible();
+  await expect(page.locator("[name=title]")).toHaveValue("");
+  expect(capturedBody?.route).toBe("/practice");
+  expect(capturedBody?.allowContact).toBe(false);
+  expect(capturedBody?.includeDiagnostics).toBe(false);
+  expect(String(capturedBody?.route)).not.toContain("secret");
+  expect((await col.get()).size).toBe(0);
 });
 
 test("lesson understanding check-in persists all levels and clear independently across reload", async ({ page }) => {
@@ -1181,7 +1208,7 @@ test("new email account persists setup through reload and Settings", async ({pag
   const profile = (await store.collection("users").doc(user.uid).get()).data();
   expect(profile).toMatchObject({daily:75,days:[1,2,3,4,5,6],preferred_subject:"Design",onboarding:"done"});
   await page.reload();
-  await expect(page.getByRole("heading",{name:/Welcome/})).toBeVisible();
+  await expect(page.getByRole("heading",{name:/^(Good (morning|afternoon|evening)|Late session),/})).toBeVisible();
   await expect(dialog(page)).toHaveCount(0);
   await page.goto("/settings");
   await expect(page.locator('[name="daily"]')).toHaveValue("75");
@@ -1263,7 +1290,7 @@ test("new Google account gets setup once via Firebase Auth emulator", async ({pa
   await save(page,"Skip for now");
   await expect(dialog(page)).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("heading",{name:/Welcome/})).toBeVisible();
+  await expect(page.getByRole("heading",{name:/^(Good (morning|afternoon|evening)|Late session),/})).toBeVisible();
   await expect(dialog(page)).toHaveCount(0);
 });
 

@@ -93,3 +93,136 @@ export function suggestPracticeSchedule<
     return { id: entry.item.id, date, week: entry.week };
   });
 }
+
+export type PracticeRecommendation<T> = {
+  item: T;
+  reason: string;
+};
+
+/**
+ * Selects the single best next practice exercise following deterministic priority:
+ * 1. Overdue incomplete exercises
+ * 2. Exercises linked to the current lesson (not scheduled in the future)
+ * 3. Exercises scheduled today
+ * 4. Eligible current-week exercises (only when an explicit courseStartDate exists)
+ * 5. Earliest unfinished unscheduled exercise (ascending week, then original order)
+ * 6. Future scheduled exercise only if nothing else exists
+ * Excludes completed and archived-course exercises.
+ */
+export function recommendNextPractice<
+  T extends Exercise & {
+    lesson_id?: string | null;
+    course_id?: string | null;
+  },
+>(
+  items: readonly T[],
+  options: {
+    todayDate: string;
+    currentLessonId?: string | null;
+    focusCourseId?: string | null;
+    archivedCourseIds?: ReadonlySet<string>;
+    courseStartDate?: string | null;
+  },
+): PracticeRecommendation<T> | undefined {
+  const archived = options.archivedCourseIds;
+  const pool = items
+    .map((item, idx) => ({ item, idx, week: inferExerciseWeek(item) }))
+    .filter(({ item }) => {
+      if (item.done) return false;
+      if (archived && item.course_id && archived.has(String(item.course_id))) return false;
+      return true;
+    });
+
+  const scoped = options.focusCourseId
+    ? pool.filter(({ item }) => item.course_id === options.focusCourseId)
+    : pool;
+  if (!scoped.length) return undefined;
+
+  const byWeekThenOrder = (
+    a: { item: T; idx: number; week: number | null },
+    b: { item: T; idx: number; week: number | null },
+  ) => (a.week ?? 9999) - (b.week ?? 9999) || a.idx - b.idx;
+
+  // 1. Overdue incomplete
+  const overdue = scoped
+    .filter(({ item }) => item.scheduled_date && item.scheduled_date < options.todayDate)
+    .sort(
+      (a, b) =>
+        String(a.item.scheduled_date).localeCompare(String(b.item.scheduled_date)) ||
+        byWeekThenOrder(a, b),
+    );
+  if (overdue.length) return { item: overdue[0].item, reason: "Overdue practice" };
+
+  // 2. Current-lesson relevant eligible now
+  if (options.currentLessonId) {
+    const lessonMatches = scoped
+      .filter(
+        ({ item }) =>
+          item.lesson_id === options.currentLessonId &&
+          (!item.scheduled_date || item.scheduled_date <= options.todayDate),
+      )
+      .sort(byWeekThenOrder);
+    if (lessonMatches.length) {
+      return { item: lessonMatches[0].item, reason: "For current lesson" };
+    }
+  }
+
+  // 3. Scheduled today
+  const dueToday = scoped
+    .filter(({ item }) => item.scheduled_date === options.todayDate)
+    .sort(byWeekThenOrder);
+  if (dueToday.length) return { item: dueToday[0].item, reason: "Scheduled today" };
+
+  // 4. Eligible current-week exercises (only when explicit start date exists)
+  if (options.courseStartDate && /^\d{4}-\d{2}-\d{2}$/.test(options.courseStartDate)) {
+    const startMs = Date.parse(options.courseStartDate + "T00:00:00Z");
+    const todayMs = Date.parse(options.todayDate + "T00:00:00Z");
+    if (Number.isFinite(startMs) && Number.isFinite(todayMs) && todayMs >= startMs) {
+      const currentWeek = Math.floor((todayMs - startMs) / (7 * 86400000)) + 1;
+      const inCurrentWeek = scoped
+        .filter(
+          (entry) =>
+            !entry.item.scheduled_date &&
+            entry.week !== null &&
+            entry.week <= currentWeek,
+        )
+        .sort(byWeekThenOrder);
+      if (inCurrentWeek.length) {
+        return {
+          item: inCurrentWeek[0].item,
+          reason: `Week ${inCurrentWeek[0].week} practice`,
+        };
+      }
+    }
+  }
+
+  // 5. Earliest unfinished unscheduled exercise
+  const unscheduled = scoped
+    .filter(({ item }) => !item.scheduled_date)
+    .sort(byWeekThenOrder);
+  if (unscheduled.length) {
+    const chosen = unscheduled[0];
+    return {
+      item: chosen.item,
+      reason: chosen.week !== null ? `Week ${chosen.week} · Next up` : "Up next",
+    };
+  }
+
+  // 6. Future scheduled exercise only if nothing else exists
+  const future = scoped
+    .filter(({ item }) => item.scheduled_date && item.scheduled_date > options.todayDate)
+    .sort(
+      (a, b) =>
+        String(a.item.scheduled_date).localeCompare(String(b.item.scheduled_date)) ||
+        byWeekThenOrder(a, b),
+    );
+  if (future.length) {
+    return {
+      item: future[0].item,
+      reason: `Scheduled ${future[0].item.scheduled_date}`,
+    };
+  }
+
+  return undefined;
+}
+

@@ -19,13 +19,13 @@ export function WeeklyActivity({
   const peak = Math.max(60, ...week.map((d) => stats.days[d] || 0));
 
   const daySummaryText = stats.weekly_seconds
-    ? `${mins(stats.weekly_seconds)} logged in the last 7 days${
+    ? `${mins(stats.weekly_seconds)} recorded in the last 7 days${
         stats.streak_days > 0 ? `, ${formatDays(stats.streak_days)} streak` : ""
       }`
-    : "No study time logged in the last 7 days";
+    : "No study time recorded in the last 7 days";
 
   return (
-    <section className="db-section db-activity" aria-label="Weekly activity">
+    <section className="db-section db-activity" aria-label="Study activity">
       <div className="desk-section-head">
         <div className="stack !gap-0.5 min-w-0">
           <h2>Activity</h2>
@@ -36,23 +36,11 @@ export function WeeklyActivity({
         </Link>
       </div>
 
-      <div className="db-activity-metrics" aria-label="Study pulse">
+      <div className="db-activity-metrics" aria-label="Last 7 days and overall totals">
         <Link to="/analytics" className="db-metric">
           <span className="db-metric-label">Last 7 days</span>
           <strong className="tabular">
             {stats.weekly_seconds ? mins(stats.weekly_seconds) : "0 min"}
-          </strong>
-        </Link>
-        <Link to="/analytics" className="db-metric">
-          <span className="db-metric-label">Lessons done</span>
-          <strong className="tabular">
-            <SlidingNumber value={stats.lessons} />
-          </strong>
-        </Link>
-        <Link to="/practice" className="db-metric">
-          <span className="db-metric-label">Practice done</span>
-          <strong className="tabular">
-            <SlidingNumber value={stats.practice} />
           </strong>
         </Link>
         <Link to="/analytics" className="db-metric">
@@ -61,12 +49,24 @@ export function WeeklyActivity({
             {stats.streak_days > 0 ? formatDays(stats.streak_days) : "0 days"}
           </strong>
         </Link>
+        <Link to="/analytics" className="db-metric">
+          <span className="db-metric-label">Total lessons completed</span>
+          <strong className="tabular">
+            <SlidingNumber value={stats.lessons} />
+          </strong>
+        </Link>
+        <Link to="/practice" className="db-metric">
+          <span className="db-metric-label">Total practice completed</span>
+          <strong className="tabular">
+            <SlidingNumber value={stats.practice} />
+          </strong>
+        </Link>
       </div>
 
       <Link
         to="/analytics"
         className="week-plot db-week-plot"
-        aria-label={`Study activity chart: ${daySummaryText}`}
+        aria-label={`Last 7 days study chart: ${daySummaryText}`}
       >
         {week.map((d, idx) => {
           const secs = stats.days[d] || 0;
@@ -102,18 +102,19 @@ export function WeeklyActivity({
         })}
       </Link>
 
-      <div className="db-activity-footnote tabular">
+      <div className="db-activity-footnote tabular" aria-label="Overall and future workload">
         <span>
-          <strong>Actual:</strong> {stats.actual_total_seconds ? mins(stats.actual_total_seconds) : "0 min"}
+          <strong>Total recorded:</strong>{" "}
+          {stats.actual_total_seconds ? mins(stats.actual_total_seconds) : "0 min"}
         </span>
         {stats.planned_total_minutes > 0 && (
           <span>
-            <strong>Planned:</strong> {mins(stats.planned_total_minutes * 60)}
+            <strong>Future scheduled workload:</strong> {mins(stats.planned_total_minutes * 60)}
           </span>
         )}
         {stats.estimated_remaining_seconds > 0 && (
           <span>
-            <strong>Est. remaining:</strong> {mins(stats.estimated_remaining_seconds)}
+            <strong>Estimated remaining coursework:</strong> {mins(stats.estimated_remaining_seconds)}
           </span>
         )}
       </div>

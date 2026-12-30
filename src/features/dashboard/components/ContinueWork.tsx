@@ -30,6 +30,7 @@ export function ContinueWork({
   stats,
   notes,
   practice,
+  practiceReason,
   unresolvedMistakes,
   path,
   hasActiveCourse,
@@ -37,6 +38,7 @@ export function ContinueWork({
   stats: AnalyticsData;
   notes?: Note[];
   practice?: PracticeItem;
+  practiceReason?: string;
   unresolvedMistakes?: MistakeItem[];
   path?: Path;
   hasActiveCourse: boolean;
@@ -85,7 +87,9 @@ export function ContinueWork({
           <Link className="db-work-row" to={`/practice?item=${practice.id}`}>
             <Code2 className="db-work-icon" aria-hidden="true" />
             <div className="db-work-copy">
-              <strong>Next practice</strong>
+              <strong>
+                {practiceReason ? `Next practice · ${practiceReason}` : "Next practice"}
+              </strong>
               <span className="truncate">{practice.title}</span>
             </div>
             <ArrowRight className="db-work-arrow" aria-hidden="true" />

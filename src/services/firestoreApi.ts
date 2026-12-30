@@ -1,4 +1,4 @@
-import { allocations, fillBlocks, capacityError, checkPrerequisiteOrder, interleaveByCourse, type Allocation } from "../lib/plan";
+import { allocations, fillBlocks, capacityError, checkPrerequisiteOrder, findMissingPrerequisites, interleaveByCourse, type Allocation } from "../lib/plan";
 import type { PlannerPreview, PlannedItem, PracticeScheduleBatchResult, SequenceMode } from "../types";
 import { preferencePatch, readPreferences } from "../lib/preferences";
 import { studyToday, setStudyZone } from "../lib/date";
@@ -2445,6 +2445,14 @@ async function request<T>(
       const unusedCapacity = Math.max(0, availableLessonMinutes - allocatedMinutes);
       const unrealistic = requiredMinutes > availableLessonMinutes;
       if (unrealistic) warnings.push(`Extend the deadline or free up ${requiredMinutes - availableLessonMinutes} minutes before saving. Only blocks that fit are shown.`);
+      if (sequenceMode === "prerequisites") {
+        const missingPrereqs = findMissingPrerequisites(items, coursePrereqs);
+        if (missingPrereqs.length) {
+          warnings.push(
+            `${missingPrereqs.length} prerequisite link${missingPrereqs.length === 1 ? " references" : "s reference"} a course outside this preview. Verify prerequisite completion before starting dependent lessons.`,
+          );
+        }
+      }
       return { capacity, fingerprint, replaceIds, items:items.map((item,slot)=>({...item,slot})), warnings, unrealistic,
         required_minutes: requiredMinutes, available_minutes: grossAvailable,
         revision_minutes: revisionMinutes, available_lesson_minutes: availableLessonMinutes,
@@ -2566,7 +2574,7 @@ async function request<T>(
     if (seg[1] === "recover" && method === "POST") {
       const targetStart = String(data.start || todayStr());
       const tasks = await scheduledTasks(userId);
-      const overdue = tasks.filter((t: Record<string, unknown>) => !t.cancelled && !t.done && t.date && t.startMinute == null && String(t.date) < targetStart);
+      const overdue = tasks.filter((t: Record<string, unknown>) => !t.cancelled && !t.done && t.date && t.startMinute == null && !isRoutineOccurrence(String(t.id)) && String(t.date) < targetStart);
       const ops: BatchOp[] = overdue.map((t: Record<string, unknown>, i: number) => ({
         type: "update" as const,
         ref: userDoc(userId, "tasks", String(t.id)),
@@ -2577,6 +2585,155 @@ async function request<T>(
       }));
       await commitOps(ops);
       return { moved: overdue.length } as T;
+    }
+    if (seg[1] === "recover-batch" && method === "POST") {
+      const rawItems = Array.isArray(data.items) ? (data.items as Record<string, unknown>[]) : [];
+      if (!rawItems.length) throw new Error("Select at least one overdue task to recover.");
+      if (rawItems.length > 100) throw new Error("Recover up to 100 tasks at a time.");
+      const mode = String(data.action || "reschedule");
+      if (!["distribute", "reschedule", "backlog"].includes(mode)) {
+        throw new Error("Invalid recovery action.");
+      }
+
+      const result = {
+        recovered: [] as string[],
+        changed: [] as Array<{ id: string; reason: string }>,
+        skipped: [] as Array<{ id: string; reason: string }>,
+        failed: [] as Array<{ id: string; reason: string }>,
+        unscheduled: [] as Array<{ id: string; reason: string }>,
+      };
+
+      const seen = new Set<string>();
+      const reservedByDate: Record<string, number> = {};
+      const dateUsageLoaded = new Map<string, number>();
+
+      for (const raw of rawItems) {
+        const id = String(raw?.id || "").trim();
+        if (!id || seen.has(id)) {
+          result.skipped.push({ id: id || "unknown", reason: "Duplicate or invalid task ID." });
+          continue;
+        }
+        seen.add(id);
+        if (isRoutineOccurrence(id)) {
+          result.skipped.push({ id, reason: "Routine occurrences require manual rescheduling." });
+          continue;
+        }
+
+        const expectedDate = typeof raw.expected_date === "string" ? raw.expected_date : null;
+        const expectedMinutes =
+          raw.expected_minutes !== undefined ? Number(raw.expected_minutes) : undefined;
+        const expectedUpdatedAt =
+          typeof raw.expected_updated_at === "string" && raw.expected_updated_at
+            ? raw.expected_updated_at
+            : undefined;
+        const expectedAllocCount =
+          raw.expected_allocations_count !== undefined
+            ? Number(raw.expected_allocations_count)
+            : undefined;
+
+        let targetDate: string | null = null;
+        if (mode !== "backlog") {
+          try {
+            targetDate = parseDate(String(raw.date || ""));
+          } catch {
+            result.failed.push({ id, reason: "Invalid target date." });
+            continue;
+          }
+        }
+
+        if (mode === "distribute" && targetDate && !dateUsageLoaded.has(targetDate)) {
+          try {
+            const snap = await getDocs(
+              query(userCol(userId, "tasks"), where("date", "==", targetDate)),
+            );
+            let used = 0;
+            snap.forEach((d) => {
+              const t = d.data() || {};
+              if (!t.cancelled && countsTowardStudy(t.kind)) {
+                used += Math.max(0, Number(t.minutes || 0));
+              }
+            });
+            dateUsageLoaded.set(targetDate, used);
+          } catch {
+            dateUsageLoaded.set(targetDate, 0);
+          }
+        }
+
+        try {
+          const outcome = await runTransaction(db, async (tx) => {
+            const profileSnap = await tx.get(doc(db, "users", userId));
+            const { daily, timezone } = readPreferences(profileSnap.data() || {});
+            const currentToday = studyToday(timezone);
+            const ref = userDoc(userId, "tasks", id);
+            const snap = await tx.get(ref);
+            if (!snap.exists()) {
+              return { status: "skipped" as const, reason: "Task no longer exists." };
+            }
+            const existing = snap.data() || {};
+            if (existing.ownerId && String(existing.ownerId) !== userId) {
+              return { status: "failed" as const, reason: "Not authorized to update this task." };
+            }
+            if (existing.done) {
+              return { status: "skipped" as const, reason: "Already completed." };
+            }
+            if (existing.cancelled) {
+              return { status: "skipped" as const, reason: "Task was cancelled." };
+            }
+            if (existing.startMinute != null || existing.timeZone) {
+              return { status: "changed" as const, reason: "Task is now timed and requires manual rescheduling." };
+            }
+            const currentDate = typeof existing.date === "string" ? existing.date : null;
+            if (!currentDate || currentDate >= currentToday) {
+              return { status: "changed" as const, reason: "Task is no longer overdue." };
+            }
+            if (expectedDate !== null && currentDate !== expectedDate) {
+              return { status: "changed" as const, reason: "Task date changed in another session." };
+            }
+            if (expectedMinutes !== undefined && Number(existing.minutes || 0) !== expectedMinutes) {
+              return { status: "changed" as const, reason: "Task duration changed in another session." };
+            }
+            if (expectedAllocCount !== undefined) {
+              const curAlloc = Array.isArray(existing.allocations) ? existing.allocations.length : 0;
+              if (curAlloc !== expectedAllocCount) {
+                return { status: "changed" as const, reason: "Task lesson allocations changed elsewhere." };
+              }
+            }
+            if (expectedUpdatedAt) {
+              const curUpdated = iso(existing.updatedAt);
+              if (curUpdated && curUpdated !== expectedUpdatedAt) {
+                return { status: "changed" as const, reason: "Task was updated in another session." };
+              }
+            }
+
+            if (mode === "distribute" && targetDate && countsTowardStudy(existing.kind)) {
+              const existingUsed = (dateUsageLoaded.get(targetDate) || 0) + (reservedByDate[targetDate] || 0);
+              const taskMinutes = Math.max(0, Number(existing.minutes || 0));
+              if (existingUsed + taskMinutes > daily) {
+                return { status: "unscheduled" as const, reason: `Target date ${targetDate} no longer has capacity.` };
+              }
+              reservedByDate[targetDate] = (reservedByDate[targetDate] || 0) + taskMinutes;
+            }
+
+            tx.update(ref, {
+              date: targetDate,
+              updatedAt: serverTimestamp(),
+            });
+            return { status: "recovered" as const };
+          });
+
+          if (outcome.status === "recovered") result.recovered.push(id);
+          else if (outcome.status === "changed") result.changed.push({ id, reason: outcome.reason });
+          else if (outcome.status === "skipped") result.skipped.push({ id, reason: outcome.reason });
+          else if (outcome.status === "unscheduled") result.unscheduled.push({ id, reason: outcome.reason });
+          else result.failed.push({ id, reason: outcome.reason });
+        } catch (err) {
+          result.failed.push({
+            id,
+            reason: err instanceof Error ? err.message : "Could not recover task.",
+          });
+        }
+      }
+      return result as T;
     }
     if (seg[1] === "clear" && method === "POST") {
       const res = await clearGeneratedTasks();
@@ -3312,54 +3469,14 @@ async function request<T>(
     }
   }
 
-  // Private beta feedback (owner-only, sanitized route)
+  // Historical beta feedback (read-only in Firestore; new feedback is sent via direct email API only)
   if (seg[0] === "feedback") {
-    const validCategories = ["Bug", "Confusing interaction", "Missing feature", "Performance problem", "Visual problem", "General suggestion"];
-    const validPriorities = ["low", "medium", "high"];
-    const safeRoute = (r: unknown) => {
-      const clean = String(r || "/").split("?")[0].split("#")[0].trim();
-      const prefixed = clean ? (clean.startsWith("/") ? clean : "/" + clean) : "/";
-      return prefixed.slice(0, 160);
-    };
     if (seg.length === 1 && method === "GET") {
       const rows = [...await view(userId, "feedback")];
       rows.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
       return rows as T;
     }
-    if (seg.length === 1 && method === "POST") {
-      const id = makeId();
-      const payload = {
-        ownerId: userId,
-        title: nonEmptyStr(data.title, 200, "Feedback title", false),
-        description: clampStr(data.description, 5000),
-        category: validCategories.includes(String(data.category)) ? String(data.category) : "General suggestion",
-        priority: validPriorities.includes(String(data.priority)) ? String(data.priority) : "medium",
-        route: safeRoute(data.route),
-        repro_steps: clampStr(data.repro_steps, 3000),
-        resolved: false,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
-      await setDoc(userDoc(userId, "feedback", id), payload);
-      return { ...payload, id, created_at: nowIso, updated_at: nowIso } as T;
-    }
-    if (seg.length === 2 && method === "PATCH") {
-      const ref = userDoc(userId, "feedback", seg[1]);
-      const patch: Record<string, unknown> = { updatedAt: serverTimestamp() };
-      if (data.title !== undefined) patch.title = nonEmptyStr(data.title, 200, "Feedback title", false);
-      if (data.description !== undefined) patch.description = clampStr(data.description, 5000);
-      if (data.category !== undefined) patch.category = validCategories.includes(String(data.category)) ? String(data.category) : "General suggestion";
-      if (data.priority !== undefined) patch.priority = validPriorities.includes(String(data.priority)) ? String(data.priority) : "medium";
-      if (data.route !== undefined) patch.route = safeRoute(data.route);
-      if (data.repro_steps !== undefined) patch.repro_steps = clampStr(data.repro_steps, 3000);
-      if (data.resolved !== undefined) patch.resolved = Boolean(data.resolved);
-      await updateDoc(ref, patch);
-      return { ok: true } as T;
-    }
-    if (seg.length === 2 && method === "DELETE") {
-      await deleteDoc(userDoc(userId, "feedback", seg[1]));
-      return { ok: true } as T;
-    }
+    throw new Error("New feedback is sent directly by email and is not stored in Firestore.");
   }
 
   // YouTube import (manual or previewed metadata written directly to Firestore)

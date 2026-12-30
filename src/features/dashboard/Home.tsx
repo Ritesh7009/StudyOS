@@ -17,7 +17,9 @@ import {
   type Summary,
 } from "../../types";
 import { type Task } from "../planner/Planner";
-import { compareTasks, instant } from "../../lib/studySchedule";
+import { compareTasks, instant, nextTimelineBoundary } from "../../lib/studySchedule";
+import { archivedCourseIds, recommendNextPractice } from "../../lib/workload";
+import { classifyOverdueTasks } from "../../lib/plan";
 import { DashboardGreeting } from "./components/DashboardGreeting";
 import { ContinueLearningHero } from "./components/ContinueLearningHero";
 import { QuickStudyControl } from "./components/QuickStudyControl";
@@ -59,12 +61,20 @@ export default function Home() {
       if (!document.hidden) tick(Date.now());
     };
     const timer = window.setInterval(refresh, 30000);
+    const nextEdge = tasks.data
+      ? nextTimelineBoundary(tasks.data, todayDate, now, prefs?.timezone)
+      : null;
+    const edgeTimer =
+      nextEdge !== null && nextEdge > now
+        ? window.setTimeout(refresh, Math.min(nextEdge - now + 250, 60 * 60000))
+        : null;
     document.addEventListener("visibilitychange", refresh);
     return () => {
       clearInterval(timer);
+      if (edgeTimer !== null) clearTimeout(edgeTimer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, []);
+  }, [tasks.data, todayDate, now, prefs?.timezone]);
 
   function priority(task: Task) {
     if (task.date === todayDate && task.startMinute != null && task.timeZone) {
@@ -119,9 +129,15 @@ export default function Home() {
     pending?.[0];
   const module = full.data?.modules.find((m) => m.id === lesson?.module_id);
 
-  const practice =
-    exercises.data?.find((p) => !p.done && p.lesson_id === lesson?.id) ??
-    exercises.data?.find((p) => !p.done && p.course_id === current?.id);
+  const archivedSet = archivedCourseIds((courses || []) as unknown as Record<string, unknown>[]);
+  const practiceRec = recommendNextPractice(exercises.data || [], {
+    todayDate,
+    currentLessonId: lesson?.id,
+    focusCourseId: chosen?.id ?? current?.id ?? null,
+    archivedCourseIds: archivedSet,
+  });
+  const practice = practiceRec?.item;
+  const practiceReason = practiceRec?.reason;
   const unresolved = mistakes.data?.filter(
     (m) => !m.resolved && (!chosen || m.course_id === chosen.id),
   );
@@ -152,9 +168,8 @@ export default function Home() {
   const today = tasks.data
     .filter((t) => t.date === todayDate)
     .sort(compareTasks);
-  const overdue = tasks.data.filter(
-    (t) => t.date && t.date < todayDate && !t.done,
-  ).length;
+  const overdueSummary = classifyOverdueTasks(tasks.data, todayDate);
+  const overdue = overdueSummary.all.length;
   const activeCount = activeCourses.length;
   const firstName =
     user.name === user.email?.split("@")[0]
@@ -256,6 +271,8 @@ export default function Home() {
         <TodayTimeline
           tasks={today}
           overdueCount={overdue}
+          overdueRecoverable={overdueSummary.untimed.length}
+          overdueManual={overdueSummary.manual.length}
           todayDate={todayDate}
           timezone={prefs?.timezone}
           now={now}
@@ -304,6 +321,7 @@ export default function Home() {
           stats={a}
           notes={notes.data}
           practice={practice}
+          practiceReason={practiceReason}
           unresolvedMistakes={unresolved}
           path={path}
           hasActiveCourse={activeCount > 0}

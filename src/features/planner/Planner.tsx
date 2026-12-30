@@ -1,4 +1,4 @@
-import { capacityError, distributeMissedTasks, type Allocation, type OverdueUnscheduledReason } from "../../lib/plan";
+import { capacityError, classifyOverdueTasks, distributeMissedTasks, type Allocation, type OverdueUnscheduledReason } from "../../lib/plan";
 import { countsTowardStudy, taskKinds } from "../../lib/workload";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -825,40 +825,73 @@ function RecoverOverdueModal({
             onClick={async () => {
               if (busy || !canApply) return;
               setBusy(true);
-              let updated = 0;
-              const failedIds: string[] = [];
-              const skippedCount = distribution.unscheduled.length;
-              for (const row of distribution.allocated) {
-                const nextDate = action === "backlog" ? null : row.date;
-                const ok = await save("tasks/" + row.task.id, { date: nextDate }, "PATCH", false);
-                if (ok) updated++;
-                else failedIds.push(row.task.id);
-              }
+              const payload = {
+                action,
+                items: distribution.allocated.map((row) => ({
+                  id: row.task.id,
+                  date: action === "backlog" ? null : row.date,
+                  expected_date: row.task.date ?? null,
+                  expected_minutes: Number(row.task.minutes || 0),
+                  expected_updated_at: row.task.updated_at || undefined,
+                  expected_allocations_count: Array.isArray(row.task.allocations)
+                    ? row.task.allocations.length
+                    : 0,
+                })),
+              };
+              const res = await save<{
+                recovered: string[];
+                changed: Array<{ id: string; reason: string }>;
+                skipped: Array<{ id: string; reason: string }>;
+                failed: Array<{ id: string; reason: string }>;
+                unscheduled: Array<{ id: string; reason: string }>;
+              }>("planner/recover-batch", payload, "POST", false);
               setBusy(false);
-              if (failedIds.length === 0 && skippedCount === 0) {
+
+              if (!res) {
+                setLastSummary("Could not recover tasks right now. Your selection is kept so you can retry.");
+                toast.error("Could not recover tasks. Please retry.");
+                return;
+              }
+
+              const recoveredCount = res.recovered.length;
+              const changedCount = res.changed.length;
+              const skippedCount = res.skipped.length;
+              const failedCount = res.failed.length;
+              const unscheduledCount = res.unscheduled.length + distribution.unscheduled.length;
+
+              if (
+                failedCount === 0 &&
+                changedCount === 0 &&
+                skippedCount === 0 &&
+                unscheduledCount === 0
+              ) {
                 toast.success(
                   action === "backlog"
-                    ? `Moved ${pluralize(updated, "task")} to backlog`
-                    : `Rescheduled ${pluralize(updated, "task")}`,
+                    ? `Moved ${pluralize(recoveredCount, "task")} to backlog`
+                    : `Recovered ${pluralize(recoveredCount, "task")}`,
                 );
                 close();
                 return;
               }
+
               const parts: string[] = [];
-              if (updated) parts.push(`${updated} updated`);
-              if (failedIds.length) parts.push(`${failedIds.length} failed`);
+              if (recoveredCount) parts.push(`${recoveredCount} recovered`);
+              if (changedCount) parts.push(`${changedCount} changed elsewhere`);
               if (skippedCount) parts.push(`${skippedCount} skipped`);
+              if (failedCount) parts.push(`${failedCount} failed`);
+              if (unscheduledCount) parts.push(`${unscheduledCount} unscheduled`);
               const summary = parts.join(" · ");
               setLastSummary(
-                failedIds.length
+                failedCount
                   ? `${summary}. Failed tasks remain selected so you can retry.`
-                  : `${summary}. Unscheduled tasks were left unchanged.`,
+                  : `${summary}. Unchanged tasks were left untouched.`,
               );
               setSelected([
-                ...failedIds,
+                ...res.failed.map((f) => f.id),
+                ...res.unscheduled.map((u) => u.id),
                 ...distribution.unscheduled.map((u) => u.task.id),
               ]);
-              if (failedIds.length > 0) toast.warning(summary);
+              if (failedCount > 0 || changedCount > 0) toast.warning(summary);
               else toast.success(summary);
             }}
           >
@@ -917,8 +950,10 @@ export default function Planner() {
               : t.date && range.includes(t.date),
       )
       .sort(compareTasks) || [];
-  const overdueCount =
-    data?.filter((t) => t.date && t.date < today && !t.done && t.startMinute == null).length || 0;
+  const overdueSummary = classifyOverdueTasks(data || [], today);
+  const overdueCount = overdueSummary.untimed.length;
+  const overdueTotal = overdueSummary.all.length;
+  const overdueManualCount = overdueSummary.manual.length;
 
   const prefsReady = prefs.data !== undefined;
   const prefsError = Boolean(prefs.error && !prefsReady);
@@ -951,6 +986,15 @@ export default function Planner() {
             <Link className="link" to="/settings">
               Edit preferences
             </Link>
+            {overdueTotal > 0 && (
+              <>
+                {" "}·{" "}
+                <span>
+                  {overdueTotal} overdue · {overdueCount} eligible for auto-recovery
+                  {overdueManualCount > 0 ? ` · ${overdueManualCount} require manual rescheduling` : ""}
+                </span>
+              </>
+            )}
           </p>
         </div>
         {overdueCount > 0 && (
@@ -1247,7 +1291,7 @@ export default function Planner() {
       {routineModal && <Routines close={() => setRoutineModal(false)} />}
       {recoverOpen && data && (
         <RecoverOverdueModal
-          overdue={data.filter((t) => t.date && t.date < today && !t.done && t.startMinute == null)}
+          overdue={overdueSummary.untimed}
           allTasks={data}
           today={today}
           prefs={prefs.data}

@@ -10,31 +10,27 @@ import {
 } from "lucide-react";
 import { save } from "../../../services/api";
 import type { Task } from "../../planner/Planner";
-import { instant, timeLabel } from "../../../lib/studySchedule";
+import {
+  formatClock,
+  taskTimelineStatus,
+  timelineStatusLabel,
+} from "../../../lib/studySchedule";
 import { countsTowardStudy } from "../../../lib/workload";
 import { formatDurationMinutes } from "../../../lib/format";
-
-function isTaskNow(task: Task, todayDate: string, now: number): boolean {
-  if (task.done || task.date !== todayDate || task.startMinute == null || !task.timeZone) {
-    return false;
-  }
-  try {
-    const start = instant(task.date, task.startMinute, task.timeZone);
-    return now >= start && now < start + task.minutes * 60000;
-  } catch {
-    return false;
-  }
-}
 
 export function TodayTimeline({
   tasks,
   overdueCount,
+  overdueRecoverable = overdueCount,
+  overdueManual = 0,
   todayDate,
   timezone,
   now,
 }: {
   tasks: Task[];
   overdueCount: number;
+  overdueRecoverable?: number;
+  overdueManual?: number;
   todayDate: string;
   timezone?: string;
   now: number;
@@ -56,8 +52,18 @@ export function TodayTimeline({
   };
 
   const renderRow = (task: Task) => {
-    const active = isTaskNow(task, todayDate, now);
-    const label = timeLabel(task);
+    const status = taskTimelineStatus(task, todayDate, now, timezone);
+    const active = status === "in_progress";
+    const missed = status === "missed";
+    const label =
+      task.startMinute != null
+        ? formatClock(task.startMinute) +
+          "–" +
+          formatClock(task.startMinute + task.minutes) +
+          (task.timeZone && task.timeZone !== sharedZone
+            ? " · " + task.timeZone.replace(/_/g, " ")
+            : "")
+        : "";
     const href = task.course_id
       ? `/courses/${task.course_id}${task.lesson_id ? "/learn/" + task.lesson_id : ""}`
       : "/planner";
@@ -65,7 +71,7 @@ export function TodayTimeline({
     return (
       <li
         key={task.id}
-        className={`db-timeline-item${task.done ? " is-done" : ""}${active ? " is-now" : ""}`}
+        className={`db-timeline-item${task.done ? " is-done" : ""}${active ? " is-now" : ""}${missed ? " is-missed" : ""}`}
       >
         <button
           type="button"
@@ -79,6 +85,8 @@ export function TodayTimeline({
             <CheckCircle2 aria-hidden="true" />
           ) : active ? (
             <Clock aria-hidden="true" />
+          ) : missed ? (
+            <AlertCircle aria-hidden="true" />
           ) : (
             <Circle aria-hidden="true" />
           )}
@@ -95,7 +103,7 @@ export function TodayTimeline({
           </div>
           <div className="db-timeline-meta">
             <span className="db-timeline-state">
-              {task.done ? "Completed" : active ? "In progress" : "Upcoming"}
+              {timelineStatusLabel(status)}
             </span>
             {label && <span className="tabular">{label}</span>}
             <span>{task.kind}</span>
@@ -104,6 +112,11 @@ export function TodayTimeline({
       </li>
     );
   };
+
+  const overdueText =
+    overdueManual > 0
+      ? `${overdueCount} overdue · ${overdueRecoverable} auto-recoverable · ${overdueManual} manual`
+      : `${overdueCount} overdue ${overdueCount === 1 ? "task" : "tasks"} waiting to reschedule`;
 
   return (
     <section className="db-section db-today" aria-label="Today's study timeline">
@@ -122,9 +135,7 @@ export function TodayTimeline({
       {overdueCount > 0 && (
         <Link className="db-overdue-note" to="/planner">
           <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span className="grow">
-            {overdueCount} overdue {overdueCount === 1 ? "task" : "tasks"} waiting to reschedule
-          </span>
+          <span className="grow">{overdueText}</span>
           <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         </Link>
       )}

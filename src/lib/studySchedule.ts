@@ -226,3 +226,77 @@ export function dueReminders<T extends ReminderTask>(tasks:T[],now=Date.now()) {
     return [{...entry,key:entry.task.id+":"+entry.start+":"+lead}];
   });
 }
+
+export type TimelineStatus =
+  | "completed"
+  | "in_progress"
+  | "upcoming"
+  | "missed"
+  | "planned"
+  | "overdue";
+
+/**
+ * Classifies a study task using start-inclusive / end-exclusive boundaries.
+ * Missing legacy timezones fall back to `fallbackZone`, or `"planned"` when
+ * no valid civil timestamp can be resolved. Handles midnight-spanning durations
+ * using real epoch milliseconds.
+ */
+export function taskTimelineStatus(
+  task: Timing & { done: boolean; cancelled?: boolean },
+  todayDate: string,
+  now = Date.now(),
+  fallbackZone?: string | null,
+): TimelineStatus {
+  if (task.done) return "completed";
+  if (!task.date) return "planned";
+  if (task.date < todayDate) return "overdue";
+  if (task.date > todayDate) return "upcoming";
+  if (task.startMinute == null) return "planned";
+  const zone = task.timeZone || fallbackZone || null;
+  if (!zone) return "planned";
+  try {
+    const start = instant(task.date, task.startMinute, zone);
+    const durationMs = Math.max(0, Number(task.minutes || 0)) * 60000;
+    const end = start + durationMs;
+    if (now >= start && now < end) return "in_progress";
+    if (now >= end) return "missed";
+    return "upcoming";
+  } catch {
+    return "planned";
+  }
+}
+
+export function timelineStatusLabel(status: TimelineStatus): string {
+  switch (status) {
+    case "completed": return "Completed";
+    case "in_progress": return "In progress";
+    case "upcoming": return "Upcoming";
+    case "missed": return "Missed";
+    case "planned": return "Planned";
+    case "overdue": return "Overdue";
+  }
+}
+
+export function nextTimelineBoundary(
+  tasks: (Timing & { done: boolean; cancelled?: boolean })[],
+  todayDate: string,
+  now = Date.now(),
+  fallbackZone?: string | null,
+): number | null {
+  let nearest: number | null = null;
+  for (const task of tasks) {
+    if (task.done || task.cancelled || task.date !== todayDate || task.startMinute == null) continue;
+    const zone = task.timeZone || fallbackZone || null;
+    if (!zone) continue;
+    try {
+      const start = instant(task.date, task.startMinute, zone);
+      const end = start + Math.max(0, Number(task.minutes || 0)) * 60000;
+      if (start > now && (nearest === null || start < nearest)) nearest = start;
+      if (end > now && (nearest === null || end < nearest)) nearest = end;
+    } catch {
+      /* ignore invalid legacy times */
+    }
+  }
+  return nearest;
+}
+

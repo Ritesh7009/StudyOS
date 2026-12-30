@@ -77,6 +77,11 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         runtimeCaching: [
           {
+            urlPattern: ({ url, sameOrigin }) =>
+              sameOrigin && /^\/api(\/|$)/.test(url.pathname),
+            handler: "NetworkOnly",
+          },
+          {
             urlPattern: ({ request, url, sameOrigin }) =>
               sameOrigin &&
               request.mode === "navigate" &&

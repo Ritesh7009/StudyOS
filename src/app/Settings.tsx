@@ -456,7 +456,10 @@ export default function Settings() {
               protected by owner-only Firestore security rules. PDFs and external
               study files are linked via URL rather than uploaded to server storage.
               Notes marked for offline reading are cached in browser local storage
-              and cleared on sign-out.
+              and cleared on sign-out. Direct feedback submitted through Send feedback
+              is emailed to the developer through Resend and is not stored in your
+              account history; any older feedback records saved before this change
+              remain included in your JSON export below.
             </small>
             <div className="row wrap">
               <ScheduleActionButton
@@ -508,7 +511,11 @@ export default function Settings() {
             </div>
             {!deletionEnabled && (
               <p role="status">
-                Account deletion is currently unavailable. You can still export your data.
+                Self-service account deletion is currently unavailable. You can still
+                export your JSON backup above
+                {import.meta.env.VITE_PRIVACY_EMAIL
+                  ? ` or contact ${import.meta.env.VITE_PRIVACY_EMAIL} to request manual deletion.`
+                  : " or contact the Currio administrator to request manual deletion."}
               </p>
             )}
             {deletionEnabled && !hasGoogle && hasPassword && (
@@ -524,7 +531,10 @@ export default function Settings() {
             )}
             <small>
               Permanently deleting your account removes your profile, courses,
-              modules, lessons, notes, flashcards, and progress. Export your JSON
+              modules, lessons, notes, flashcards, progress, and any historical
+              feedback stored in Firestore. Feedback already emailed to the
+              developer may remain in the developer&apos;s email system or Resend logs
+              and is not automatically deleted by account erasure. Export your JSON
               backup above first if you want a copy.
             </small>
             <div className="row wrap">

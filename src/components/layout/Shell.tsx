@@ -53,7 +53,7 @@ export const navGroups = [
     label: "Workspace",
     items: [
       ["analytics", "Analytics", ChartNoAxesColumn],
-      ["feedback", "Beta Feedback", MessageSquarePlus],
+      ["feedback", "Send feedback", MessageSquarePlus],
     ],
   },
 ] as const;
@@ -72,7 +72,7 @@ export const nav = [
   ["planner", "Plan", CalendarDays] as const,
   ["quick-study", "Quick Study", PlayCircle] as const,
   ["analytics", "Analytics", ChartNoAxesColumn] as const,
-  ["feedback", "Beta Feedback", MessageSquarePlus] as const,
+  ["feedback", "Send feedback", MessageSquarePlus] as const,
   ["settings", "Settings", Settings] as const,
   ["help", "Help & Docs", CircleHelp] as const,
 ];
@@ -310,7 +310,7 @@ export default function Shell({
                   to="/feedback"
                   className="row py-1 px-1.5 rounded interactive"
                 >
-                  <MessageSquarePlus className="w-3.5 h-3.5" /> Beta feedback
+                  <MessageSquarePlus className="w-3.5 h-3.5" /> Send feedback
                 </NavLink>
                 <NavLink
                   to="/help"

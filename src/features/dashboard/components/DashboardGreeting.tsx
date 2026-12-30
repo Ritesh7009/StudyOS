@@ -12,31 +12,28 @@ function timeOfDaySalutation(hour: number): string {
 
 export function DashboardGreeting({
   firstName,
-  hasAccessed,
   todayDate,
   prefs,
   todaySeconds,
   streakDays,
   todayTaskCount,
-  dueCards,
 }: {
   firstName: string;
-  hasAccessed: boolean;
+  hasAccessed?: boolean;
   todayDate: string;
   prefs?: Prefs;
   todaySeconds: number;
   streakDays: number;
   todayTaskCount: number;
-  dueCards: number;
+  dueCards?: number;
 }) {
   const salutation = timeOfDaySalutation(studyHour(prefs?.timezone));
   const summaryBits = [
     formatDisplayDate(todayDate, prefs?.timezone),
     streakDays > 0 ? `${formatDays(streakDays)} streak` : "",
     todayTaskCount > 0
-      ? `${todayTaskCount} task${todayTaskCount === 1 ? "" : "s"} today`
+      ? `${todayTaskCount} session${todayTaskCount === 1 ? "" : "s"} today`
       : "",
-    dueCards > 0 ? `${dueCards} card${dueCards === 1 ? "" : "s"} due` : "",
   ].filter(Boolean);
 
   const todayMinutes = Math.floor(Math.max(0, todaySeconds) / 60);
@@ -46,15 +43,14 @@ export function DashboardGreeting({
     <header className="db-header">
       <div className="db-header-copy">
         <div className="db-meta-line">
-          <span className="db-salutation">{salutation}</span>
-          {summaryBits.map((bit) => (
-            <span key={bit} className="db-meta-sep">
+          {summaryBits.map((bit, idx) => (
+            <span key={bit} className={idx > 0 ? "db-meta-sep" : undefined}>
               {bit}
             </span>
           ))}
         </div>
         <h1 className="db-greeting">
-          Welcome{hasAccessed ? " back" : ""}, {firstName}.
+          {salutation}, {firstName}.
         </h1>
       </div>
 

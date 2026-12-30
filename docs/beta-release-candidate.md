@@ -1,149 +1,267 @@
-# Currio 3.1 — Beta Release Candidate Verification Report
+# Currio 3.1.1 — Final Private Beta Stabilization & Direct Email Feedback Report
 
-**Product:** Currio  
+**Date:** 2026-12-30  
+**Product:** Currio (`currio`, `v2.2.0`)  
 **Repository:** `https://github.com/Ritesh7009/StudyOS`  
+**Last independently verified GitHub commit:** `d82160fd59f82956578b92d9d6a01f1833660255` (note: `.git` is not present in this workspace container)  
 **Production URL:** `https://currio.ai.studio/`  
 **Firebase Project ID:** `turnkey-pipe-6n96h`  
-**Named Firestore DB ID:** `ai-studio-studyos-fa133adf-acce-4b15-87c3-7802069fd2f0`  
-**Last independently inspected GitHub commit:** `fb930cf50756536c57aa8e221832c9a6894a65bf`  
-**Note on Git state:** `.git` directory is absent in this container (`hasGit: false`), so no branch, commit, push, or PR was fabricated.
+**Named Firestore Database ID:** `ai-studio-studyos-fa133adf-acce-4b15-87c3-7802069fd2f0`  
+**Final Verdict:** **CONDITIONALLY READY — EXTERNAL CONFIGURATION OR VERIFICATION REQUIRED**
 
 ---
 
-## Overall Verdict
+## 1. Executive Summary
 
-**CONDITIONALLY READY — SPECIFIC VERIFICATION REQUIRED**
+Currio 3.1.1 completes the final private beta stabilization pass and replaces the private Firestore feedback log with a **direct, server-side email feedback system powered by Resend**. All core stabilization fixes, unit/regression/route tests, typechecking, ESLint (including `firestore.rules`), production Vite/PWA build, secret scans, and live HTTP smoke checks pass in this workspace.
 
-All Currio 3.1 dashboard redesign work, scheduling/capacity fixes, concurrency-hardened practice batch scheduling, import cleanup fix, analytics optimization, typecheck, lint, unit tests (48/48), regression tests (34/34), route smoke test (1/1), production build, and live HTTP 200 smoke checks pass. Environmental constraints prevent running Firebase emulator tests (`java` absent), Docker build/probes (`docker` absent), and full authenticated Playwright E2E/visual verification in this container; those must be executed in CI/staging before expanding private beta access.
+External conditions remain required before opening the private beta to users: configuring Resend server secrets and verifying a sender domain, running real email delivery tests, and executing Firebase emulator + Playwright E2E + visual checks in an environment with Java/Docker/browser runners.
 
 ---
 
-## 1. Executive Summary — `PASS`
-Completed Currio 3.1 dashboard redesign with calm editorial hierarchy (`Newsreader` + `Geist Variable` + `JetBrains Mono Variable`), strict 3-tier artwork priority, progressive rendering, and subtle pointer tilt on desktop artwork only. Fixed unhandled rejection in structured course imports, revision capacity double-counting in `planner/preview`, prerequisite enforcement on edited previews in `planner/apply`, overdue task overflow/invalid-prefs handling, atomic `POST practice/schedule-batch` transactions, and redundant sequential Firestore reads in analytics `Time by course`.
+## 2. Environment & Constraints
 
-## 2. Repository & Environment Baseline — `PASS`
-- `package.json`: `currio@2.2.0` (`packageManager: bun@1.5.0`), zero new dependencies installed.
-- `.git`: absent (`hasGit: false`).
-- `java`: absent (Firebase emulators blocked).
-- `docker`: absent (container image build/probes blocked).
-- Preserved: Firebase project ID, named DB ID, Firestore ownership rules (not deployed), auth providers, `/welcome`, `/demo` 1024px fix, create-course modal fix, and all routes/deep links.
+| Capability | Status | Notes |
+| --- | --- | --- |
+| Node.js / npm / TypeScript / Vite | Available | Full typecheck, ESLint, unit/regression/route tests, and production build executed |
+| Git repository (`.git`) | Unavailable (`hasGit: false`) | No branch/commit/push possible from this container |
+| Java / Firebase Emulators | Unavailable | `npm run test:emulators` and Firestore rules unit suite (`21` tests) cannot execute here |
+| Docker | Unavailable | Container build not executed |
+| Playwright Chromium runtime | Unavailable in this pass | Tests updated cleanly on disk; full E2E suite must run in CI |
+| Resend credentials (`RESEND_API_KEY`) | Intentionally unconfigured | `feedback_enabled: false` confirmed on `/health/ready`; no real emails sent |
+| Account erasure (`ACCOUNT_ERASURE=erase-all`) | Disabled (`false`) | Confirmed `deletion_enabled: false` on `/health/ready` |
+| Production Firestore rules / data | Untouched | No rule deploys or production mutations performed |
 
-## 3. Authenticated Dashboard Redesign — `PASS`
-Created lean modular components under `src/features/dashboard/components/` orchestrated by `src/features/dashboard/Home.tsx`:
-- `DashboardGreeting.tsx`: timezone-aware time-of-day salutation (`studyHour(prefs?.timezone)`), date, real study summary, `<h1>` `Welcome back, {firstName}.` / `Welcome, {firstName}.` in `var(--font-editorial)`, and single daily goal bar linking to `/planner`.
-- `ContinueLearningHero.tsx` & `LearningArtwork.tsx`: horizontal 2-column hero with crossfade transition (`AnimatePresence`), `Resume lesson` CTA, `View curriculum`, `aria-label="Change focus course"` switcher, and layered card stack using strict 3-tier artwork priority with max `2.5°` desktop-only tilt (disabled on touch and `prefers-reduced-motion`; zero Three.js).
-- `QuickStudyControl.tsx`: compact `15 min` / `30 min` / `60 min` / `Custom` bar preserving exact `/quick-study?...&course=...&lesson=...` navigation.
-- `TodayTimeline.tsx`: vertical study timeline with shared timezone label, icon + text completion/active/upcoming states, overdue recovery banner, career/personal visual separation, and inline completion toggle.
-- `ActiveCourseCard.tsx`: responsive 3-column desktop grid (2 tablet / 1 mobile) with safe artwork fallback, non-nested `ActionMenu`, progress meter, and completion states.
-- `WeeklyActivity.tsx`: consolidated 7-day bar chart + real metrics distinguishing actual logged time, planned schedule, and estimated remaining time.
-- `ContinueWork.tsx`: folded-paper note previews with plain-text excerpts, single due-flashcards link (`/revision?mode=due`), pending practice, unresolved mistakes, active learning path, and bookmarks.
+---
 
-## 4. Visual Tokens, Typography & Theme Integrity — `PASS`
-All dashboard styling is strictly scoped under `.db-*` in `src/styles/workspace.css` using existing theme tokens (`--surface`, `--surface-2`, `--line`, `--text`, `--text-secondary`, `--muted`, `--accent`, `--font-editorial`, `--font-mono`). Both Dark Graphite and Light Warm Paper themes are supported without leaking styles to `/welcome`, `/demo`, or the player.
+## 3. Direct Email Feedback Architecture
 
-## 5. Progressive Dashboard Loading & Error Isolation — `PASS`
-`Home.tsx` blocks only on primary `courses`, `tasks`, and active `courses/{id}`. Secondary queries (`analytics`, `paths`, `practice`, `mistakes`, `notes`) load and fail independently without blocking the learner from resuming their lesson.
+- **Frontend (`src/features/feedback/BetaFeedback.tsx`, `src/components/layout/Shell.tsx`):**
+  - Navigation label updated to **Send feedback** (`/feedback` route preserved).
+  - Heading **Help improve Currio**, 9 categories, short title (3–120 chars), description (10–4,000 chars), optional priority (including `Blocking my work`), conditional expected behaviour and steps to reproduce for `Bug report`, page/feature selector, and sanitized affected route.
+  - Privacy consent checkboxes default **unchecked**: `"You can contact me about this feedback."` and `"Include minimal diagnostic info"` (with live preview of broad device category, browser family, OS family, app version, and sanitized route).
+  - Client generates a deterministic fingerprint + UUID `submissionId` in memory only for idempotent retries; text is retained on failure with a `"Copy feedback"` fallback.
+  - **Zero** feedback list, history, filters, resolve/reopen, or local/Firestore storage for new submissions.
+- **Transport (`src/services/api.ts`, `vite.config.ts`):**
+  - `GET /api/v1/feedback/status` and `POST /api/v1/feedback` bypass Firestore and call the server directly with `Authorization: Bearer <token>`, `X-StudyOS: 1`, `cache: "no-store"`, 15s timeout, and 1 token-refresh retry on `401`.
+  - Workbox `vite.config.ts` includes an explicit `NetworkOnly` rule for same-origin `/api(/|$)` before all other runtime caching rules.
+- **Backend (`server/feedback.ts`, `server.ts`):**
+  - Protected by `requireFirebaseAuth`; rejects unauthenticated requests (`401`) and unverified emails (`403`).
+  - Checks `FEEDBACK_ENABLED === "true"`, valid `RESEND_API_KEY`, `FEEDBACK_TO_EMAIL`, and `FEEDBACK_FROM_EMAIL`.
+  - Strict allowlist rejects unexpected fields (`to`, `cc`, `bcc`, `from`, `html`), enforces `32 KiB` body cap, validates enums/lengths, and blocks header control characters (`[\r\n\0]`).
+  - Renders escaped HTML + plain-text fallback email. Sets `Reply-To` **only** when `allowContact === true` using the verified Firebase ID token email.
+  - Computes scoped SHA-256 `Idempotency-Key` (`currio-feedback:${uid}:${submissionId}`).
+  - Bounded in-memory sliding-window rate limiter (`5/15m` per user, `20/24h` per user, `30/15m` per IP; `MAX_RATE_BUCKETS = 5_000`; never stores feedback bodies).
+  - 10s `AbortSignal.timeout` on Resend fetch; sanitized structured logs omit message bodies, titles, emails, and secrets.
+- **Historical Data Protection (`src/services/firestoreApi.ts`):**
+  - `POST`, `PATCH`, and `DELETE` on Firestore `/feedback` are blocked with a clear error.
+  - `GET /feedback` remains read-only so historical records continue to appear in JSON exports and account deletion cleanup.
 
-## 6. Artwork Accuracy & Fallback Safety — `PASS`
-`LearningArtwork.tsx` strictly enforces: (1) valid lesson-specific `https://i.ytimg.com/...` / `img.youtube.com` / `i9.ytimg.com` thumbnail verified `naturalWidth > 120` on load; (2) explicitly enabled `course.usePlaylistCover && course.playlistThumbnail` (or custom HTTPS cover) labeled `"Course artwork"`; (3) deterministic subject-specific typographic fallback via `getSubjectAccent(course.title, course.category)`. Keyed by course/lesson/thumbnail so stale images cannot persist across switches.
+---
 
-## 7. Structured Course Import Cleanup — `PASS`
-Replaced `void run.finally(...)` in `src/services/firestoreApi.ts` with safe `run.then(clearInFlight, clearInFlight)` so rejected imports clear `inFlightImports` cleanly without emitting unhandled promise rejections while still propagating the rejection to callers.
+## 4. Resend Setup & Operations Guide
 
-## 8. Planner Revision Capacity Accounting — `PASS`
-Fixed double-counting in `planner/preview` (`src/services/firestoreApi.ts`):
-- `grossAvailable` is summed **before** reserving revision blocks (e.g., `300`).
-- `revisionMinutes` is tracked explicitly (e.g., `20`).
-- `availableLessonMinutes = Math.max(0, grossAvailable - revisionMinutes)` (e.g., `280`).
-- `unusedCapacity = Math.max(0, availableLessonMinutes - allocatedMinutes)` (e.g., `80`, previously `60`).
-- `Generate` preview UI in `src/features/planner/Planner.tsx` displays revision and lesson-available minutes when revision blocks are present.
+To enable direct email feedback in production:
 
-## 9. Planner Sequencing, Prerequisites & Parallel Mode — `PASS`
-- Added `coursePrereqs` to `planner/preview` `fingerprint`.
-- Added pure `interleaveByCourse` in `src/lib/plan.ts` for round-robin parallel interleaving in `free`/`replace` mode while strictly preserving intra-course lesson order.
-- Added cycle-safe `checkPrerequisiteOrder` in `src/lib/plan.ts` and enforced it inside `planner/apply` when `applyMode === "prerequisites"`.
-- Stabilized default source selection in `Generate` modal so it waits for `paths`, `courses`, and `tasks` before locking initial selection and preserves explicit user choice across refreshes.
+1. **Create a Resend account** and verify a sending domain (e.g., `feedback@yourdomain.com`) with SPF/DKIM DNS records.
+2. **Create a server-only API key** scoped to sending emails.
+3. **Configure server environment variables** (never prefix with `VITE_`):
+   ```env
+   RESEND_API_KEY=re_...
+   FEEDBACK_TO_EMAIL=developer@yourdomain.com
+   FEEDBACK_FROM_EMAIL=Currio Beta <feedback@yourdomain.com>
+   FEEDBACK_ENABLED=true
+   ```
+4. **Optional privacy contact for manual account deletion copy:**
+   ```env
+   VITE_PRIVACY_EMAIL=privacy@yourdomain.com
+   ```
+5. **Restart the server** and verify `GET /health/ready` reports `"feedback_enabled": true`.
+6. **Verify end-to-end delivery** by submitting a test report from a verified account and confirming inbox delivery, `Reply-To` behavior (checked vs. unchecked), and idempotent retry deduplication.
+7. **Rollback / kill switch:** Set `FEEDBACK_ENABLED=false` (or unset `RESEND_API_KEY`) and restart. The UI automatically switches to draft-and-copy fallback mode without breaking the app.
 
-## 10. Overdue Task Recovery Hardening — `PASS`
-- Upgraded `distributeMissedTasks` (`src/lib/plan.ts`) to return `{ allocated, unscheduled }` with explicit reasons (`invalid_preferences`, `no_active_weekdays`, `oversized_for_daily_limit`, `no_capacity_in_horizon`) instead of silently falling back to all 7 days or forcing oversized tasks onto empty days.
-- Updated `RecoverOverdueModal` (`src/features/planner/Planner.tsx`) to require loaded `prefs` before enabling distribution, show retry UI on prefs error, display unscheduled reasons with guidance to reschedule to a single date or backlog, track `updated`/`failed`/`skipped` separately, and keep failed tasks selected for retry on partial failure.
+---
 
-## 11. Practice Batch Scheduling Concurrency & Labeling — `PASS`
-- Added atomic `POST practice/schedule-batch` in `src/services/firestoreApi.ts` running `runTransaction` per exercise to verify existence, `ownerId === userId`, `!done`, `!scheduled_date`, `(existing.week ?? null) === (expected_week ?? null)`, valid date, and valid week (`null` or `1..999`), patching only `scheduled_date`, optional `week`, and `updatedAt`.
-- Wired `ScheduleExistingModal` in `src/features/planner/Practice.tsx` to `POST practice/schedule-batch` with double-submit guard and separate `scheduled`/`skipped`/`failed` feedback.
-- Renamed `"Current week"` filter option label to `"Next 7 days"` to match `today .. today + 6`.
+## 5. Light-Mode Course Selector Chevron Fix
 
-## 12. Analytics `Time by course` Optimization — `PASS`
-Updated `analytics` in `src/services/firestoreApi.ts` to reuse `indexedLessons` already loaded for active courses, accept direct `s.courseId` when it matches a known course, and fetch archived courses only if any positive-duration session has an unmapped `lessonId` (bounded concurrency limit `5`). Reconciliation invariant (`sum(course_time.seconds) + unattributed_seconds === total positive recorded seconds`) is preserved.
+- **Root cause:** `src/styles/workspace.css` used `background: var(--bg);` shorthand on `.db-focus-select`, overriding `background-repeat: no-repeat`, `background-position`, and `background-size` from `src/styles/main.css` so the chevron SVG repeated across the entire dropdown.
+- **Fix:** Switched to `background-color: var(--bg); background-repeat: no-repeat; background-position: right 12px center; background-size: 14px; padding: 4px 36px 4px 12px;`.
 
-## 13. Account Deletion & Security Posture — `PASS`
-- `server/accounts.ts` remains properly gated behind `ACCOUNT_ERASURE === "erase-all"`, verifies revoked ID tokens, requires recent login, and uses `accountCleanup/{uid}` lock doc.
-- `/health/ready` confirmed `deletion_enabled: false`.
-- Not enabled in production pending staging/emulator verification.
-- Firestore rules were **not** modified or deployed.
+---
 
-## 14. Existing Test Selector & Regression Preservation — `PASS`
-All required anchors preserved without weakening tests:
-- `<h1>` matching `/^Welcome( back)?,/`
-- Link named `"Resume lesson"`
-- `aria-label="Change focus course"`
-- `.study-next-title`, `.study-next-course`
-- `paths.data?.find((p) => !p.archived)` in `Home.tsx`
-- `currio:onboarding-dismissed:` and `Getting started` in `Home.tsx`
-- `Generate study plan` and `Follow the recommended course order` in `Planner.tsx`
+## 6. Dashboard Greeting & Loading Skeleton
 
-## 15. Unit & Regression Test Results — `PASS`
-- `npm run typecheck`: PASS (app + server TypeScript clean)
-- `npm run lint`: PASS
-- `npx eslint firestore.rules`: PASS
-- `npm test`: **82/82 PASS** (48/48 unit tests incl. new Currio 3.1 cases + 34/34 regression tests, 0 failed, 0 skipped)
-- `npm run test:routes`: **1/1 PASS**
-- `compile_applet`: PASS
-- `lint_applet`: PASS
+- Simplified `DashboardGreeting.tsx` to one personalized time-of-day heading (`Good morning/afternoon/evening, {firstName}.` or `Late session, {firstName}.`) with a single concise metadata line (date, streak when active, session count today). Removed redundant due-card count repetition.
+- Updated `DashboardSkeleton` in `src/components/ui/Skeletons.tsx` to mirror the Currio 3.1 layout: greeting + daily goal bar, full-width hero, Quick Study bar, 2-column agenda/activity grid, and 3-column active course cards.
 
-## 16. Production Build & Bundle Comparison — `PASS`
-| Metric | Currio 3.0 Baseline | Currio 3.1 | Delta |
-| --- | ---: | ---: | ---: |
-| Files in `dist/` | 95 | 96 | +1 |
-| Total `dist/` bytes | 5,070,232 B | 5,117,778 B | +47,546 B (+0.9%) |
-| JS raw | 3,861,896 B | 3,893,740 B | +31,844 B (+0.8%) |
-| JS gzip | 1,088,049 B | 1,094,315 B | +6,266 B (+0.6%) |
-| CSS | 204,606 B | 220,308 B | +15,702 B |
-| WOFF2 fonts | 160,636 B | 160,636 B | 0 B |
-| WebP images | 707,586 B | 707,586 B | 0 B |
-| PNG images | 112,091 B | 112,091 B | 0 B |
-| PWA precache | 88 entries / 4,059.22 KiB | 89 entries / 4,105.57 KiB | +46.35 KiB |
-| Largest chunk | `Analytics` 505.62 kB raw | `Analytics` 505.62 kB raw | 0 kB |
-| `Home` chunk | — | 55.79 kB raw / 9.74 kB gzip | Modular |
+---
 
-Build completed in `17.89s`. `dist/assets/aistudio`: `false`. Secret scan hits: `[]`.
+## 7. Timeline Status Accuracy
 
-## 17. Runtime HTTP & Health Smoke Checks — `PASS`
-After `restart_dev_server`:
-- `GET /` → `200`
-- `GET /welcome` → `200`
-- `GET /demo` → `200`
-- `GET /login` → `200`
-- `GET /health/live` → `200 {"ok":true}`
-- `GET /health/ready` → `200 {"ok":true,"mode":"firebase-client-sdk","firebase_project_configured":true,"deletion_enabled":false,"youtube_configured":true}`
+- Added pure timezone-aware `taskTimelineStatus`, `timelineStatusLabel`, and `nextTimelineBoundary` in `src/lib/studySchedule.ts`.
+- Covers all 6 states with start-inclusive / end-exclusive boundaries: `Completed`, `In progress`, `Upcoming`, `Missed`, `Planned`, and `Overdue`.
+- Handles missing legacy timezones safely (falls back to profile timezone or `Planned`) and midnight-spanning sessions via real epoch milliseconds.
+- `TodayTimeline.tsx` displays the shared timezone once in the header and shows an individual task timezone only when it differs. `Home.tsx` refreshes on exact start/end boundaries, every 30s, and on visibility change.
 
-## 18. Firebase Emulator Security & Concurrency Tests — `BLOCKED`
-Blocked in this container because `java` is not installed (`java:missing`). Run `firestore.rules.test.ts` in CI or a Java-equipped staging environment before deploying rule changes or enabling account erasure.
+---
 
-## 19. Docker Build & Container Probes — `BLOCKED`
-Blocked in this container because `docker` is not installed (`docker:missing`). Run container image build and readiness probes in CI.
+## 8. Practice Recommendation Ordering
 
-## 20. Authenticated Playwright E2E & Visual Diff Verification — `NOT TESTED`
-Playwright browser suite was not executed in this container against live authenticated Firebase state. Must be executed in CI/staging across desktop (1440px), tablet (1024px/768px), and mobile (390px) viewports in both Dark Graphite and Light Warm Paper themes.
+- Added pure `recommendNextPractice` in `src/lib/workload.ts` with deterministic priority:
+  1. Overdue incomplete exercises
+  2. Current-lesson relevant eligible exercises
+  3. Exercises scheduled today
+  4. Eligible current-week exercises (only when an explicit `courseStartDate` is supplied)
+  5. Earliest unfinished unscheduled exercise (ascending week, e.g., W1 before W3, then original order)
+  6. Future scheduled exercise only if nothing else exists
+- Excludes completed exercises and archived-course exercises; respects focus course.
+- `ContinueWork.tsx` surfaces a short reason label (e.g., `Next practice · Overdue practice`, `For current lesson`, `Week 1 · Next up`).
 
-## 21. Lighthouse / Web Vitals Audit — `NOT TESTED`
-Not measured in this container. Run Lighthouse against staging before expanding beta access.
+---
 
-## 22. Production Data & Destructive Operations — `DEFERRED`
-Zero production data mutations, zero Firestore rule deploys, zero `.env` changes, and zero destructive migrations were performed. `ACCOUNT_ERASURE` remains disabled in production.
+## 9. Overdue Recovery Classification & Transactional Recovery
 
-## 23. Required Next Verification Steps Before Broader Beta
-1. Push changes from a Git-enabled environment and run full CI (including Firebase emulator rules/transaction tests and Docker build).
-2. Run authenticated Playwright suite and inspect Dark Graphite + Light Warm Paper screenshots at 1440px, 1024px, and 390px (including `/welcome`, `/demo`, `/`, `/planner`, `/practice`, and `/analytics`).
-3. Verify keyboard-only navigation, reduced-motion behavior, and screen reader labels on the redesigned dashboard.
-4. Keep `ACCOUNT_ERASURE` disabled until emulator/staging erasure tests pass and explicit approval is given.
+- Added shared `classifyOverdueTasks` in `src/lib/plan.ts` separating `untimed` (eligible for auto-recovery) from `timed` and `routine` (require manual rescheduling).
+- Dashboard (`TodayTimeline.tsx`) and Planner (`Planner.tsx`) now use the same classifier and display matching breakdowns (`X overdue · Y eligible for auto-recovery · Z require manual rescheduling`).
+- Added `POST planner/recover-batch` in `src/services/firestoreApi.ts` running a Firestore `runTransaction` per task to revalidate ownership, existence, `done === false`, `!cancelled`, untimed/non-routine status, original date, duration, allocation count, optional `updatedAt`, preferences, and target date capacity for `distribute`.
+- Returns `{ recovered, changed, skipped, failed, unscheduled }`. `RecoverOverdueModal` reports each count clearly, guards against duplicate submits, and retains failed/unscheduled tasks selected for retry.
+
+---
+
+## 10. Same-Day Prerequisite Validation
+
+- Upgraded `checkPrerequisiteOrder` in `src/lib/plan.ts` to compare real start/end timestamps on the same calendar date when both items have `startMinute` (allowing prerequisite end `<=` dependent start; rejecting overlap or reversed order).
+- Documented untimed date-level policy (untimed items on the same day are allowed).
+- Added `findMissingPrerequisites` and surfaced warnings in `planner/preview` when `sequenceMode === "prerequisites"` references courses outside the preview.
+- Preserved `parallel`, `strict`, and cycle-handling behavior.
+
+---
+
+## 11. Practice Batch Scheduling (100-Item Limit & Chunking)
+
+- Clarified `ScheduleExistingModal` copy in `src/features/planner/Practice.tsx` to accurately state **per-exercise transaction checks** (not a single cross-document atomic transaction) and the 100-exercise per-batch server limit.
+- Added safe sequential chunking (chunks of 100) with progress display (`Scheduling batch X of Y…`) and aggregated `scheduled`/`skipped`/`failed` summaries.
+
+---
+
+## 12. Activity Reporting Periods
+
+- Updated `WeeklyActivity.tsx` to clearly separate **Last 7 days** (`Last 7 days`, `Streak`, and daily bar chart) from **Overall / Future** (`Total lessons completed`, `Total practice completed`, `Total recorded`, `Future scheduled workload`, `Estimated remaining coursework`).
+- Avoids labeling lifetime completed lesson/practice counts as weekly totals because completion aggregates are not strictly 7-day scoped.
+
+---
+
+## 13. Privacy & Account Deletion Disclosures
+
+- Updated `src/app/Settings.tsx` (**Storage & privacy** and **Danger zone**) to clearly explain:
+  - Direct email feedback is sent to the developer via Resend, is **not** saved in account history, may be retained in the developer's email system or Resend logs, and is **not** automatically removed by Firestore account deletion.
+  - Historical Firestore feedback saved prior to this change remains included in JSON exports and account erasure.
+  - When `deletion_enabled` is `false`, manual deletion instructions reference `VITE_PRIVACY_EMAIL` only when configured (never inventing an address).
+
+---
+
+## 14. Security Review Notes
+
+- **Secret isolation:** `RESEND_API_KEY`, `FEEDBACK_TO_EMAIL`, and `FEEDBACK_FROM_EMAIL` exist strictly server-side; verified zero occurrences in browser JS bundles.
+- **Injection & spoofing protection:** Strict key allowlist blocks `to`/`cc`/`bcc`/`from`/`html` overrides; header control characters rejected; HTML body fully escaped; `Reply-To` comes only from the verified Firebase ID token email when explicitly consented.
+- **Origin, auth & abuse controls:** `requireFirebaseAuth`, email verification enforcement, same-origin protection (`403` on missing/bad origin), `32 KiB` payload cap, bounded sliding-window rate limits, SHA-256 idempotency key, and explicit `NetworkOnly` Workbox rule for `/api/*`.
+- **Rules & data safety:** `firestore.rules` unchanged and passes `npx eslint firestore.rules`.
+
+---
+
+## 15. Automated Test Results (This Session)
+
+| Check | Status | Details |
+| --- | --- | --- |
+| `npm run typecheck` | **PASS** | Client + server TypeScript clean (0 errors) |
+| `npm run lint` | **PASS** | ESLint clean across `src`, `server`, `server.ts`, `tests`, `firestore.rules`, configs |
+| `npx eslint firestore.rules` | **PASS** | 0 errors |
+| Unit tests (`node --import tsx --test ...`) | **PASS** | **58 / 58** passed (+10 new tests in `tests/feedback.test.ts` covering feedback backend, timeline statuses, practice priority, overdue classification, same-day prerequisites) |
+| Regression tests (`tests/studyos-regression.test.mjs`) | **PASS** | **34 / 34** passed (tests #29 and #34 updated for email-only feedback) |
+| Route test (`npm run test:routes`) | **PASS** | **1 / 1** passed |
+| `compile_applet` & `lint_applet` | **PASS** | Build & lint succeeded |
+| Firestore rules emulator tests (`21` tests) | **BLOCKED** | Java unavailable in container |
+| Integration emulator tests (`17` tests) | **BLOCKED** | Java unavailable in container |
+| Playwright E2E suite (`34` tests incl. updated feedback & greeting assertions) | **NOT TESTED** | Updated on disk; browser emulator runner unavailable in container |
+
+---
+
+## 16. Build & Bundle Delta (vs. Currio 3.1 Baseline)
+
+| Metric | Currio 3.1 Baseline | Currio 3.1.1 Current | Delta |
+| --- | --- | --- | --- |
+| Total files in `dist/` | `96` | `96` | `0` |
+| Total `dist/` bytes | `5,117,778 B` | `5,128,798 B` | `+11,020 B` (+0.22%) |
+| JS raw bytes | `3,893,740 B` | `3,903,261 B` | `+9,521 B` (+0.24%) |
+| JS gzip bytes | `1,094,315 B` | `1,097,010 B` | `+2,695 B` (+0.25%) |
+| CSS raw bytes | `220,308 B` | `221,807 B` | `+1,499 B` (+0.68%) |
+| PWA precache | `89 entries / 4,105.57 KiB` | `89 entries / 4,116.20 KiB` | `+10.63 KiB` (+0.26%) |
+| `Home` chunk (raw / gzip) | `55.79 kB / 9.74 kB` | `56.29 kB / 9.98 kB` | `+0.50 kB / +0.24 kB` |
+| `BetaFeedback` chunk (raw / gzip) | — | `20.54 kB / 4.68 kB` | Direct email form only |
+| `dist/assets/aistudio` present | `false` | `false` | Clean |
+| Secret scan hits in browser JS | `[]` | `[]` | Clean |
+
+---
+
+## 17. Live HTTP Smoke Checks (`http://127.0.0.1:3000`)
+
+| Endpoint | Status | Response |
+| --- | --- | --- |
+| `GET /` | **PASS** (`200`) | SPA served |
+| `GET /welcome` | **PASS** (`200`) | SPA served |
+| `GET /demo` | **PASS** (`200`) | SPA served |
+| `GET /login` | **PASS** (`200`) | SPA served |
+| `GET /feedback` | **PASS** (`200`) | SPA served |
+| `GET /health/live` | **PASS** (`200`) | `{"ok":true}` |
+| `GET /health/ready` | **PASS** (`200`) | `{"ok":true,"mode":"firebase-client-sdk","firebase_project_configured":true,"deletion_enabled":false,"youtube_configured":true,"feedback_enabled":false}` |
+| `POST /api/v1/feedback` (unauth, no origin) | **PASS** (`403`) | `{"detail":"Request origin rejected."}` |
+| `GET /api/v1/feedback/status` (unauth) | **PASS** (`401`) | `{"detail":"Sign in to continue."}` |
+
+---
+
+## 18. Changed Files Summary
+
+- **Created:** `server/feedback.ts`, `tests/feedback.test.ts`
+- **Modified:** `server.ts`, `.env.example`, `vite.config.ts`, `package.json`, `src/components/layout/Shell.tsx`, `src/services/api.ts`, `src/services/firestoreApi.ts`, `src/features/feedback/BetaFeedback.tsx`, `src/styles/workspace.css`, `src/components/ui/Skeletons.tsx`, `src/features/dashboard/components/DashboardGreeting.tsx`, `src/features/dashboard/components/TodayTimeline.tsx`, `src/features/dashboard/components/WeeklyActivity.tsx`, `src/features/dashboard/components/ContinueWork.tsx`, `src/features/dashboard/Home.tsx`, `src/lib/studySchedule.ts`, `src/lib/workload.ts`, `src/lib/plan.ts`, `src/features/planner/Planner.tsx`, `src/features/planner/Practice.tsx`, `src/app/Settings.tsx`, `tests/studyos-regression.test.mjs`, `tests/startup.spec.ts`, `tests/workspace.spec.ts`, `docs/beta-release-candidate.md`
+
+---
+
+## 19. Preserved Features & Unchanged Boundaries
+
+- Approved `/welcome` landing page, `/demo` interactive workspace (including 1024px layout fix), create-course modal, video player, auth flows, themes, keyboard shortcuts, PWA, and Firebase Project/Database IDs are preserved.
+- `src/lib/shareFeedback.ts` and `formatFeedbackMarkdown` remain intact because existing unit tests cover them.
+- Historical Firestore `feedback` records remain readable for JSON exports (`data.feedback`) and account erasure.
+
+---
+
+## 20. Remaining Known Limitations
+
+1. **In-memory rate limiter** (`server/feedback.ts`) protects a single server instance; multi-instance horizontal scaling should back it with a shared store if needed later.
+2. **Real email delivery** has not been tested in this container because Resend secrets are intentionally absent.
+3. **Self-service account deletion** remains disabled (`ACCOUNT_ERASURE` unset); Settings discloses manual deletion instructions.
+4. **Java/Emulator & Playwright suites** were not executed in this container due to missing Java/browser emulator dependencies.
+
+---
+
+## 21. Deferred Items
+
+- Shared distributed rate-limit backend (Redis/Upstash or Cloud Armor) if scaling beyond a single Node instance.
+- Enabling automated self-service account erasure (`ACCOUNT_ERASURE=erase-all`) after staging verification.
+- Separate 7-day completion timestamp indexes if weekly completed lesson/practice counts are requested in future analytics.
+
+---
+
+## 22. Pre-Launch Checklist (Required External Actions)
+
+- [ ] Provision Resend account, verify sending domain, and set `RESEND_API_KEY`, `FEEDBACK_TO_EMAIL`, `FEEDBACK_FROM_EMAIL`, `FEEDBACK_ENABLED=true` on the server.
+- [ ] Optionally set `VITE_PRIVACY_EMAIL` for manual deletion contact details.
+- [ ] Submit one live test email from a verified account to confirm inbox delivery, `Reply-To` consent toggle, and idempotent retries.
+- [ ] Run CI pipeline including `npm run test:emulators` (rules + integration + Playwright E2E) and visually confirm light-mode course selector dropdown chevron at desktop/mobile viewports.
+
+---
+
+## 23. Final Verdict
+
+**CONDITIONALLY READY — EXTERNAL CONFIGURATION OR VERIFICATION REQUIRED**
+
+All code changes, security controls, direct email feedback handlers, stabilization fixes, unit/regression/route tests, typechecking, linting, production builds, secret scans, and live HTTP smoke checks **PASS** in this environment. Private beta launch is conditioned only on configuring Resend credentials/domain, executing one live email delivery test, and running the emulator + Playwright suites in CI.

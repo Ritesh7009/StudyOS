@@ -212,21 +212,80 @@ export function distributeMissedTasks<T extends { id: string; minutes: number; k
   return { allocated, unscheduled };
 }
 
+export type OverdueClassification<T> = {
+  all: T[];
+  untimed: T[];
+  timed: T[];
+  routine: T[];
+  manual: T[];
+};
+
+/**
+ * Classifies incomplete past-dated tasks into auto-recoverable (untimed, non-routine)
+ * and manual-rescheduling buckets (timed or routine occurrences).
+ */
+export function classifyOverdueTasks<
+  T extends {
+    id: string;
+    date: string | null;
+    done: boolean;
+    cancelled?: boolean;
+    startMinute?: number | null;
+  },
+>(tasks: readonly T[], todayDate: string): OverdueClassification<T> {
+  const all: T[] = [];
+  const untimed: T[] = [];
+  const timed: T[] = [];
+  const routine: T[] = [];
+  const manual: T[] = [];
+
+  for (const task of tasks) {
+    if (task.done || task.cancelled || !task.date || task.date >= todayDate) continue;
+    all.push(task);
+    if (isRoutineOccurrence(String(task.id))) {
+      routine.push(task);
+      manual.push(task);
+    } else if (task.startMinute != null) {
+      timed.push(task);
+      manual.push(task);
+    } else {
+      untimed.push(task);
+    }
+  }
+  return { all, untimed, timed, routine, manual };
+}
+
+type TimedPlannedItem = PlannedItem & {
+  startMinute?: number | null;
+  timeZone?: string | null;
+};
+
+function itemStartEnd(item: TimedPlannedItem): { start: number; end: number } | null {
+  if (!item.date || item.startMinute == null) return null;
+  const mins = Math.max(0, Number(item.minutes || 0));
+  const start = Date.parse(item.date + "T00:00:00Z") + item.startMinute * 60000;
+  if (!Number.isFinite(start)) return null;
+  return { start, end: start + mins * 60000 };
+}
+
 /**
  * Verifies that in "prerequisites" mode no lesson of a dependent course is
- * scheduled earlier than the latest lesson of any prerequisite course present
- * in the same schedule. Mutually reachable prerequisite pairs (cycles) are
- * skipped so cyclic declarations never make valid edits impossible to save.
+ * scheduled before its prerequisite course completes.
+ *
+ * Ordering policy:
+ * - Different calendar dates: dependent earliest date must be >= prerequisite latest date.
+ * - Same calendar date when BOTH items have startMinute: prerequisite must end <= dependent start.
+ * - Same calendar date when either item is untimed: allowed (date-level policy).
+ * - Cyclic prerequisite pairs are ignored so cycles never lock valid edits.
+ * - External/missing prerequisites outside the preview are surfaced separately by
+ *   `findMissingPrerequisites`.
  */
 export function checkPrerequisiteOrder(
-  items: PlannedItem[],
+  items: TimedPlannedItem[],
   coursePrereqs: Record<string, string[]>,
 ): string {
-  const presentCourses = new Set(
-    items
-      .filter((item) => item.kind !== "Revision" && item.course_id)
-      .map((item) => String(item.course_id)),
-  );
+  const lessonItems = items.filter((item) => item.kind !== "Revision" && item.course_id && item.date);
+  const presentCourses = new Set(lessonItems.map((item) => String(item.course_id)));
   if (presentCourses.size < 2) return "";
 
   const canReach = (from: string, target: string): boolean => {
@@ -242,30 +301,45 @@ export function checkPrerequisiteOrder(
     return false;
   };
 
-  const latestByCourse = new Map<string, string>();
-  const earliestByCourse = new Map<string, string>();
-  for (const item of items) {
-    if (item.kind === "Revision" || !item.course_id || !item.date) continue;
-    const cid = String(item.course_id);
-    const prevLatest = latestByCourse.get(cid);
-    if (!prevLatest || item.date > prevLatest) latestByCourse.set(cid, item.date);
-    const prevEarliest = earliestByCourse.get(cid);
-    if (!prevEarliest || item.date < prevEarliest) earliestByCourse.set(cid, item.date);
-  }
-
-  for (const cid of presentCourses) {
-    const earliest = earliestByCourse.get(cid);
-    if (!earliest) continue;
-    for (const dep of coursePrereqs[cid] || []) {
-      if (dep === cid || !presentCourses.has(dep)) continue;
-      if (canReach(dep, cid)) continue; // Ignore cyclic pair
-      const depLatest = latestByCourse.get(dep);
-      if (depLatest && earliest < depLatest) {
-        return "Keep dependent courses scheduled after their prerequisite lessons.";
+  for (const depItem of lessonItems) {
+    const cid = String(depItem.course_id);
+    for (const prereqId of coursePrereqs[cid] || []) {
+      if (prereqId === cid || !presentCourses.has(prereqId)) continue;
+      if (canReach(prereqId, cid)) continue; // Ignore cyclic pair
+      for (const prereqItem of lessonItems) {
+        if (String(prereqItem.course_id) !== prereqId) continue;
+        if (depItem.date < prereqItem.date) {
+          return "Keep dependent courses scheduled after their prerequisite lessons.";
+        }
+        if (depItem.date === prereqItem.date) {
+          const depRange = itemStartEnd(depItem);
+          const preRange = itemStartEnd(prereqItem);
+          if (depRange && preRange && preRange.end > depRange.start) {
+            return "On the same day, schedule prerequisite lessons to finish before dependent lessons start.";
+          }
+        }
       }
     }
   }
   return "";
+}
+
+export function findMissingPrerequisites(
+  items: PlannedItem[],
+  coursePrereqs: Record<string, string[]>,
+  completedCourseIds: ReadonlySet<string> = new Set(),
+): Array<{ courseId: string; missingPrereqId: string }> {
+  const presentCourses = new Set(
+    items.filter((item) => item.kind !== "Revision" && item.course_id).map((item) => String(item.course_id)),
+  );
+  const missing: Array<{ courseId: string; missingPrereqId: string }> = [];
+  for (const cid of presentCourses) {
+    for (const dep of coursePrereqs[cid] || []) {
+      if (dep === cid || presentCourses.has(dep) || completedCourseIds.has(dep)) continue;
+      missing.push({ courseId: cid, missingPrereqId: dep });
+    }
+  }
+  return missing;
 }
 
 /**

@@ -16,33 +16,35 @@ function ErrorCard({ error }: { error: Error }) {
 export function DashboardSkeleton({ error }: { error?: Error | null }) {
   if (error) return <ErrorCard error={error} />;
   return (
-    <div className="stack" role="status" aria-label="Loading dashboard">
-      <div className="desk-header">
-        <div className="desk-header-copy">
-          <div className="skel skel-line w-56" />
+    <div className="db-root" role="status" aria-label="Loading dashboard">
+      <div className="db-header">
+        <div className="db-header-copy stack !gap-2">
+          <div className="skel skel-line w-48" />
           <div className="skel skel-title w-72 !h-9" />
         </div>
-        <div className="skel skel-btn !w-36 !h-[38px]" />
+        <div className="skel !w-52 !h-14 !rounded-[12px]" />
       </div>
-      <div className="desk">
-        <div className="desk-column">
-          <div className="skel skel-panel" />
-          <div className="skel skel-row !h-[58px] !rounded-[14px]" />
-          <div className="stack">
-            {[1, 2, 3].map((n) => (
-              <div className="skel skel-row" key={n} />
-            ))}
-          </div>
+      <div className="skel !w-full !h-[212px] !rounded-[16px]" />
+      <div className="skel !w-full !h-[62px] !rounded-[14px]" />
+      <div className="db-main-grid">
+        <div className="stack !gap-2.5">
+          <div className="skel skel-line w-28" />
+          {[1, 2, 3].map((n) => (
+            <div className="skel skel-row !h-[60px] !rounded-[12px]" key={n} />
+          ))}
         </div>
-        <div className="desk-column">
-          <div className="skel skel-panel" />
-          <div className="skel skel-panel-sm" />
+        <div className="stack !gap-2.5">
+          <div className="skel skel-line w-28" />
+          <div className="skel skel-panel !h-[212px] !rounded-[14px]" />
         </div>
       </div>
-      <div className="skel-strip !gap-3">
-        {[1, 2, 3, 4].map((n) => (
-          <div key={n} className="skel skel-kpi !h-[84px] !rounded-[14px]" />
-        ))}
+      <div className="stack !gap-2.5">
+        <div className="skel skel-line w-36" />
+        <div className="db-courses-grid">
+          {[1, 2, 3].map((n) => (
+            <div key={n} className="skel !h-[126px] !rounded-[14px]" />
+          ))}
+        </div>
       </div>
     </div>
   );

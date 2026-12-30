@@ -1,98 +1,325 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useLocation } from "react-router-dom";
-import {
-  AlertCircle,
-  CheckCircle2,
-  Copy,
-  Download,
-  MessageSquarePlus,
-  Pencil,
-  RotateCcw,
-  Trash2,
-} from "lucide-react";
+import { AlertCircle, CheckCircle2, Copy, Send } from "lucide-react";
 import { toast } from "sonner";
-import { useData, save, remove, download } from "../../services/api";
+import { api, useAuth } from "../../services/api";
 import { Button } from "../../components/ui/button";
-import { classifyAppError } from "../../lib/format";
-import { Modal, values } from "../../components/ui/common";
-import { SpotlightCard } from "../../components/ui/effects";
-import { ListPageSkeleton } from "../../components/ui/Skeletons";
-import {
-  FEEDBACK_CATEGORIES,
-  formatFeedbackMarkdown,
-} from "../../lib/mistakeHelpers";
-import { redactReport, shareFeedback } from "../../lib/shareFeedback";
 import { sanitizeRoutePath } from "../../lib/safeRedirect";
-import type {
-  BetaFeedbackItem,
-  FeedbackCategory,
-  FeedbackPriority,
-} from "../../types";
 
-function FeedbackModal({
-  initial,
-  defaultRoute,
-  close,
-}: {
-  initial?: BetaFeedbackItem;
-  defaultRoute: string;
-  close: () => void;
-}) {
+const FEEDBACK_CATEGORIES = [
+  "Bug report",
+  "Feature request",
+  "Design or usability",
+  "Performance",
+  "Course import",
+  "Planner and scheduling",
+  "Learning experience",
+  "General feedback",
+  "Other",
+] as const;
+
+const FEEDBACK_PRIORITIES = [
+  "Low",
+  "Medium",
+  "High",
+  "Blocking my work",
+] as const;
+
+const FEEDBACK_FEATURE_AREAS = [
+  "Dashboard",
+  "Courses & library",
+  "Course import",
+  "Course builder",
+  "Learning player",
+  "Planner & routines",
+  "Practice & mistakes",
+  "Notes",
+  "Flashcards & revision",
+  "Analytics",
+  "Quick Study",
+  "Settings & account",
+  "Interactive demo",
+  "Landing page",
+  "Other",
+] as const;
+
+const APP_VERSION = "2.2.0";
+
+function inferAreaFromPath(path: string): (typeof FEEDBACK_FEATURE_AREAS)[number] {
+  if (path === "/" || path === "") return "Dashboard";
+  if (path.startsWith("/courses/import")) return "Course import";
+  if (path.includes("/build")) return "Course builder";
+  if (path.includes("/learn")) return "Learning player";
+  if (path.startsWith("/courses") || path.startsWith("/library")) return "Courses & library";
+  if (path.startsWith("/planner")) return "Planner & routines";
+  if (path.startsWith("/practice") || path.startsWith("/mistakes")) return "Practice & mistakes";
+  if (path.startsWith("/notes")) return "Notes";
+  if (path.startsWith("/revision")) return "Flashcards & revision";
+  if (path.startsWith("/analytics")) return "Analytics";
+  if (path.startsWith("/quick-study")) return "Quick Study";
+  if (path.startsWith("/settings")) return "Settings & account";
+  if (path.startsWith("/demo")) return "Interactive demo";
+  if (path.startsWith("/welcome")) return "Landing page";
+  return "Other";
+}
+
+function minimalDiagnostics(route: string) {
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+  const width = typeof window !== "undefined" ? window.innerWidth : 1280;
+  const deviceCategory = width < 680 ? "Mobile" : width < 1024 ? "Tablet" : "Desktop";
+
+  let browserFamily = "Other";
+  if (/Edg\//.test(ua)) browserFamily = "Edge";
+  else if (/Firefox\//.test(ua)) browserFamily = "Firefox";
+  else if (/Chrome\//.test(ua) && !/Edg\//.test(ua)) browserFamily = "Chrome";
+  else if (/Safari\//.test(ua) && !/Chrome\//.test(ua)) browserFamily = "Safari";
+
+  let osFamily = "Other";
+  if (/Windows/.test(ua)) osFamily = "Windows";
+  else if (/Android/.test(ua)) osFamily = "Android";
+  else if (/iPhone|iPad|iPod/.test(ua)) osFamily = "iOS";
+  else if (/Mac OS X|Macintosh/.test(ua)) osFamily = "macOS";
+  else if (/Linux/.test(ua)) osFamily = "Linux";
+
+  return {
+    deviceCategory,
+    browserFamily,
+    osFamily,
+    appVersion: APP_VERSION,
+    route: sanitizeRoutePath(route),
+    submittedAt: new Date().toISOString(),
+  };
+}
+
+function createSubmissionId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `fb-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export default function BetaFeedback() {
+  const loc = useLocation();
+  const user = useAuth((s) => s.user);
+  const initialRoute = sanitizeRoutePath(loc.pathname === "/feedback" ? "/" : loc.pathname);
+
+  const [category, setCategory] = useState<(typeof FEEDBACK_CATEGORIES)[number]>("Bug report");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [priority, setPriority] = useState<(typeof FEEDBACK_PRIORITIES)[number]>("Medium");
+  const [expectedBehavior, setExpectedBehavior] = useState("");
+  const [stepsToReproduce, setStepsToReproduce] = useState("");
+  const [featureArea, setFeatureArea] = useState<(typeof FEEDBACK_FEATURE_AREAS)[number]>(() =>
+    inferAreaFromPath(initialRoute),
+  );
+  const [route, setRoute] = useState(initialRoute);
+  const [allowContact, setAllowContact] = useState(false);
+  const [includeDiagnostics, setIncludeDiagnostics] = useState(false);
+
+  const [serviceStatus, setServiceStatus] = useState<"checking" | "ready" | "unavailable">("checking");
   const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [successRef, setSuccessRef] = useState("");
+  const [validationMsg, setValidationMsg] = useState("");
+
+  const submissionRef = useRef<{ fingerprint: string; id: string } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void api<{ enabled?: boolean }>("feedback/status", "GET")
+      .then((res) => {
+        if (!active) return;
+        setServiceStatus(res?.enabled ? "ready" : "unavailable");
+      })
+      .catch(() => {
+        if (!active) return;
+        setServiceStatus("unavailable");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const diagnosticsPreview = useMemo(() => minimalDiagnostics(route), [route]);
+  const isBug = category === "Bug report";
+
+  function clearForm() {
+    setCategory("Bug report");
+    setTitle("");
+    setDescription("");
+    setPriority("Medium");
+    setExpectedBehavior("");
+    setStepsToReproduce("");
+    setFeatureArea(inferAreaFromPath(initialRoute));
+    setRoute(initialRoute);
+    setAllowContact(false);
+    setIncludeDiagnostics(false);
+    setErrorMsg("");
+    setValidationMsg("");
+    submissionRef.current = null;
+  }
+
+  function formatCopyText() {
+    const lines = [
+      `Category: ${category}`,
+      `Priority: ${priority}`,
+      `Feature: ${featureArea}`,
+      `Route: ${sanitizeRoutePath(route)}`,
+      `Title: ${title.trim()}`,
+      "",
+      "Description:",
+      description.trim(),
+    ];
+    if (expectedBehavior.trim()) {
+      lines.push("", "Expected behaviour:", expectedBehavior.trim());
+    }
+    if (stepsToReproduce.trim()) {
+      lines.push("", "Steps to reproduce:", stepsToReproduce.trim());
+    }
+    if (includeDiagnostics) {
+      lines.push(
+        "",
+        "Diagnostics:",
+        `Device: ${diagnosticsPreview.deviceCategory}`,
+        `Browser: ${diagnosticsPreview.browserFamily}`,
+        `OS: ${diagnosticsPreview.osFamily}`,
+        `Version: ${diagnosticsPreview.appVersion}`,
+        `Route: ${diagnosticsPreview.route}`,
+      );
+    }
+    return lines.join("\n");
+  }
+
+  async function handleCopyFallback() {
+    try {
+      await navigator.clipboard.writeText(formatCopyText());
+      toast.success("Copied feedback to clipboard");
+    } catch {
+      toast.error("Clipboard unavailable. Select and copy your text manually.");
+    }
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setErrorMsg("");
+    setValidationMsg("");
+    setSuccessRef("");
+
+    const cleanTitle = title.trim();
+    const cleanDescription = description.trim();
+    if (cleanTitle.length < 3 || cleanTitle.length > 120) {
+      setValidationMsg("Please enter a short title between 3 and 120 characters.");
+      return;
+    }
+    if (cleanDescription.length < 10 || cleanDescription.length > 4000) {
+      setValidationMsg("Please share at least 10 characters describing your feedback (max 4,000).");
+      return;
+    }
+
+    const safeRoute = sanitizeRoutePath(route);
+    const contentPayload = {
+      category,
+      title: cleanTitle,
+      description: cleanDescription,
+      priority,
+      expectedBehavior: expectedBehavior.trim(),
+      stepsToReproduce: stepsToReproduce.trim(),
+      featureArea,
+      route: safeRoute,
+      allowContact,
+      includeDiagnostics,
+      ...(includeDiagnostics ? { diagnostics: diagnosticsPreview } : {}),
+    };
+
+    const fingerprint = JSON.stringify(contentPayload);
+    if (!submissionRef.current || submissionRef.current.fingerprint !== fingerprint) {
+      submissionRef.current = { fingerprint, id: createSubmissionId() };
+    }
+
+    setBusy(true);
+    try {
+      const res = await api<{ ok: boolean; ref?: string }>("feedback", "POST", {
+        ...contentPayload,
+        submissionId: submissionRef.current.id,
+      });
+      if (res?.ok) {
+        setSuccessRef(String(res.ref || ""));
+        clearForm();
+        toast.success("Feedback sent");
+      } else {
+        setErrorMsg("We could not send your feedback right now. Your text is safe — please retry.");
+      }
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "We could not send your feedback right now. Your text is safe — please retry.";
+      setErrorMsg(message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
-    <Modal
-      title={initial ? "Edit beta feedback" : "Record beta feedback"}
-      close={close}
-    >
-      <form
-        className="stack"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const d = values(e.currentTarget);
-          const title = String(d.title || "").trim();
-          if (!title) return;
-          setBusy(true);
-          const ok = await save(
-            initial ? "feedback/" + initial.id : "feedback",
-            {
-              title,
-              description: String(d.description || ""),
-              category: (d.category as FeedbackCategory) || "General suggestion",
-              priority: (d.priority as FeedbackPriority) || "medium",
-              route: sanitizeRoutePath(String(d.route || defaultRoute)),
-              repro_steps: String(d.repro_steps || ""),
-            },
-            initial ? "PATCH" : "POST",
-          );
-          setBusy(false);
-          if (ok) {
-            toast.success(initial ? "Feedback updated" : "Feedback saved privately");
-            close();
-          }
-        }}
-      >
-        <p className="text-xs muted">
-          Private to your account only. Query strings, URL hashes, notes, and
-          tokens are never attached.
-        </p>
-        <label>
-          Title
-          <input
-            name="title"
-            required
-            autoFocus
-            maxLength={200}
-            defaultValue={initial?.title}
-            placeholder="Short summary of the issue or idea"
-          />
-        </label>
+    <div className="db-root fb-page">
+      <header className="db-header">
+        <div className="db-header-copy">
+          <div className="db-meta-line">
+            <span className="db-salutation">Direct feedback</span>
+          </div>
+          <h1 className="db-greeting">Help improve Currio</h1>
+          <p className="text-sm muted m-0 max-w-2xl">
+            Found a bug, have an idea, or want to share your experience? Your feedback goes directly to the developer.
+          </p>
+        </div>
+      </header>
+
+      {successRef && (
+        <section className="card row wrap items-start !gap-3 fb-status-card is-success" role="status" aria-live="polite">
+          <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5 text-[var(--accent)]" aria-hidden="true" />
+          <div className="stack !gap-1 grow min-w-0">
+            <strong className="text-sm">
+              Thanks! Your feedback has been sent to the Currio developer.
+            </strong>
+            <small className="muted tabular">
+              Reference ID: {successRef}. This message is not saved to your Currio account.
+            </small>
+          </div>
+        </section>
+      )}
+
+      {serviceStatus === "unavailable" && (
+        <section className="card stack !gap-2 fb-status-card is-warning" role="status">
+          <div className="row !gap-2 items-start">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="stack !gap-0.5">
+              <strong className="text-sm">Direct email delivery is not configured right now</strong>
+              <small className="muted">
+                You can still draft your note below and copy it to share with the Currio developer.
+              </small>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {user?.emailVerified === false && (
+        <section className="card row !gap-2 items-start" role="alert">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <span className="text-sm">
+            Please verify your email address before sending direct feedback.
+          </span>
+        </section>
+      )}
+
+      <form className="card stack !gap-5 fb-form" onSubmit={handleSubmit} noValidate>
         <div className="pair">
           <label>
             Category
             <select
               name="category"
-              defaultValue={initial?.category || "Bug"}
+              value={category}
+              onChange={(e) => setCategory(e.target.value as (typeof FEEDBACK_CATEGORIES)[number])}
             >
               {FEEDBACK_CATEGORIES.map((c) => (
                 <option key={c} value={c}>
@@ -102,339 +329,204 @@ function FeedbackModal({
             </select>
           </label>
           <label>
-            Priority
+            Priority <span className="muted text-xs">(optional)</span>
             <select
               name="priority"
-              defaultValue={initial?.priority || "medium"}
+              value={priority}
+              onChange={(e) => setPriority(e.target.value as (typeof FEEDBACK_PRIORITIES)[number])}
             >
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
+              {FEEDBACK_PRIORITIES.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
             </select>
           </label>
         </div>
+
         <label>
-          Application route (sanitized)
+          Short title
           <input
-            name="route"
-            maxLength={160}
-            defaultValue={sanitizeRoutePath(initial?.route || defaultRoute)}
+            name="title"
+            type="text"
+            required
+            maxLength={120}
+            value={title}
+            onChange={(e) => {
+              setTitle(e.target.value);
+              setSuccessRef("");
+            }}
+            placeholder="Brief summary of the issue or idea"
           />
+          <small className="muted tabular">{title.length} / 120</small>
         </label>
+
         <label>
           Description
           <textarea
             name="description"
-            rows={3}
-            maxLength={5000}
-            defaultValue={initial?.description}
-            placeholder="What happened, or what felt confusing?"
+            rows={5}
+            required
+            maxLength={4000}
+            value={description}
+            onChange={(e) => {
+              setDescription(e.target.value);
+              setSuccessRef("");
+            }}
+            placeholder="What happened, what felt confusing, or what would make Currio better?"
           />
+          <small className="muted tabular">{description.length} / 4000</small>
         </label>
-        <label>
-          Steps to reproduce (optional)
-          <textarea
-            name="repro_steps"
-            rows={2}
-            maxLength={3000}
-            defaultValue={initial?.repro_steps}
-            placeholder="1. Opened… 2. Clicked…"
-          />
-        </label>
-        <div className="row justify-end !gap-2">
-          <Button type="button" variant="ghost" onClick={close}>
-            Cancel
-          </Button>
-          <Button disabled={busy}>
-            {busy ? "Saving…" : initial ? "Save changes" : "Save feedback"}
-          </Button>
+
+        {isBug && (
+          <div className="stack !gap-4">
+            <label>
+              Expected behaviour <span className="muted text-xs">(optional)</span>
+              <textarea
+                name="expectedBehavior"
+                rows={2}
+                maxLength={1500}
+                value={expectedBehavior}
+                onChange={(e) => setExpectedBehavior(e.target.value)}
+                placeholder="What did you expect to happen instead?"
+              />
+            </label>
+            <label>
+              Steps to reproduce <span className="muted text-xs">(optional)</span>
+              <textarea
+                name="stepsToReproduce"
+                rows={3}
+                maxLength={2000}
+                value={stepsToReproduce}
+                onChange={(e) => setStepsToReproduce(e.target.value)}
+                placeholder="1. Opened…&#10;2. Clicked…"
+              />
+            </label>
+          </div>
+        )}
+
+        <div className="pair">
+          <label>
+            Page or feature
+            <select
+              name="featureArea"
+              value={featureArea}
+              onChange={(e) => setFeatureArea(e.target.value as (typeof FEEDBACK_FEATURE_AREAS)[number])}
+            >
+              {FEEDBACK_FEATURE_AREAS.map((area) => (
+                <option key={area} value={area}>
+                  {area}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Affected route <span className="muted text-xs">(sanitized)</span>
+            <input
+              name="route"
+              type="text"
+              maxLength={120}
+              value={route}
+              onChange={(e) => setRoute(e.target.value)}
+              onBlur={() => setRoute(sanitizeRoutePath(route))}
+              placeholder="/"
+            />
+          </label>
+        </div>
+
+        <fieldset className="stack !gap-3 fb-consent">
+          <legend className="text-xs font-medium uppercase tracking-wider muted">
+            Privacy options
+          </legend>
+
+          <label className="row items-start !gap-2.5 text-sm cursor-pointer">
+            <input
+              type="checkbox"
+              name="allowContact"
+              checked={allowContact}
+              onChange={(e) => setAllowContact(e.target.checked)}
+              className="mt-1"
+            />
+            <span className="stack !gap-0.5">
+              <span>You can contact me about this feedback.</span>
+              <small className="muted">
+                {user?.email
+                  ? `Shares your verified account email (${user.email}) as the reply-to address with the developer.`
+                  : "Shares your verified account email as the reply-to address with the developer."}
+                {" "}Leave unchecked to send without contact details.
+              </small>
+            </span>
+          </label>
+
+          <label className="row items-start !gap-2.5 text-sm cursor-pointer">
+            <input
+              type="checkbox"
+              name="includeDiagnostics"
+              checked={includeDiagnostics}
+              onChange={(e) => setIncludeDiagnostics(e.target.checked)}
+              className="mt-1"
+            />
+            <span className="stack !gap-0.5">
+              <span>Include minimal diagnostic info</span>
+              <small className="muted">
+                Broad device category, browser family, OS family, app version, sanitized route, and timestamp only.
+              </small>
+            </span>
+          </label>
+
+          {includeDiagnostics && (
+            <div className="fb-diag-preview text-xs font-mono tabular">
+              <span>Device: {diagnosticsPreview.deviceCategory}</span>
+              <span>Browser: {diagnosticsPreview.browserFamily}</span>
+              <span>OS: {diagnosticsPreview.osFamily}</span>
+              <span>Version: {diagnosticsPreview.appVersion}</span>
+              <span>Route: {diagnosticsPreview.route}</span>
+            </div>
+          )}
+        </fieldset>
+
+        {validationMsg && (
+          <p role="alert" className="text-sm danger-text m-0">
+            {validationMsg}
+          </p>
+        )}
+
+        {errorMsg && (
+          <div className="card row wrap items-center justify-between !gap-3 fb-status-card is-error" role="alert">
+            <span className="text-sm grow">{errorMsg}</span>
+            <Button type="button" variant="secondary" onClick={() => void handleCopyFallback()}>
+              <Copy />
+              Copy feedback
+            </Button>
+          </div>
+        )}
+
+        <div className="row wrap justify-between items-center !gap-3 pt-2 border-t border-[var(--line)]">
+          <small className="muted max-w-md">
+            Sent straight to the developer by email. Feedback is not saved to your account history or browser storage.
+          </small>
+          <div className="row wrap !gap-2">
+            {(title || description || expectedBehavior || stepsToReproduce) && (
+              <Button type="button" variant="ghost" disabled={busy} onClick={clearForm}>
+                Clear
+              </Button>
+            )}
+            {serviceStatus === "unavailable" && (title.trim() || description.trim()) && (
+              <Button type="button" variant="secondary" onClick={() => void handleCopyFallback()}>
+                <Copy />
+                Copy feedback
+              </Button>
+            )}
+            <Button
+              type="submit"
+              disabled={busy || serviceStatus === "unavailable" || user?.emailVerified === false}
+            >
+              <Send />
+              {busy ? "Sending feedback…" : "Send feedback"}
+            </Button>
+          </div>
         </div>
       </form>
-    </Modal>
-  );
-}
-
-export default function BetaFeedback() {
-  const loc = useLocation();
-  const { data, error, refetch, isFetching } = useData<BetaFeedbackItem[]>("feedback");
-  const [report, review] = useState<string | null>(null);
-  const [catFilter, setCatFilter] = useState("all");
-  const [prioFilter, setPrioFilter] = useState("all");
-  const [editing, setEditing] = useState<BetaFeedbackItem | "new" | null>(null);
-  const [rowBusy, setRowBusy] = useState<Record<string, boolean>>({});
-  const [rowError, setRowError] = useState<Record<string, string>>({});
-
-  const filtered = useMemo(() => {
-    const list = data || [];
-    return list.filter((item) => {
-      if (catFilter !== "all" && item.category !== catFilter) return false;
-      if (prioFilter !== "all" && item.priority !== prioFilter) return false;
-      return true;
-    });
-  }, [data, catFilter, prioFilter]);
-
-  async function toggleResolved(item: BetaFeedbackItem) {
-    if (rowBusy[item.id]) return;
-    const nextResolved = !item.resolved;
-    setRowBusy((prev) => ({ ...prev, [item.id]: true }));
-    setRowError((prev) => {
-      if (!prev[item.id]) return prev;
-      const copy = { ...prev };
-      delete copy[item.id];
-      return copy;
-    });
-    try {
-      const ok = await save("feedback/" + item.id, { resolved: nextResolved }, "PATCH");
-      if (!ok) {
-        setRowError((prev) => ({
-          ...prev,
-          [item.id]: `Could not ${nextResolved ? "resolve" : "reopen"} this entry. Please retry.`,
-        }));
-        return;
-      }
-      toast.success(nextResolved ? "Feedback resolved" : "Feedback reopened");
-    } finally {
-      setRowBusy((prev) => {
-        const copy = { ...prev };
-        delete copy[item.id];
-        return copy;
-      });
-    }
-  }
-
-  if (error) {
-    const info = classifyAppError(
-      error,
-      "We couldn't load your feedback. Please try again.",
-    );
-    return (
-      <section className="card stack" role="alert">
-        <div className="row !gap-2">
-          <AlertCircle className="w-4 h-4 text-[var(--amber)] shrink-0" />
-          <strong>{info.message}</strong>
-        </div>
-        <p className="text-sm muted">{info.recovery}</p>
-        <div className="row wrap !gap-2">
-          <Button
-            variant="secondary"
-            disabled={isFetching}
-            onClick={() => void refetch()}
-          >
-            <RotateCcw />
-            {isFetching ? "Retrying…" : "Retry"}
-          </Button>
-        </div>
-        {info.code && (
-          <details className="text-xs muted">
-            <summary className="cursor-pointer">Technical details</summary>
-            <p className="mt-1 font-mono">Reference code: {info.code}</p>
-          </details>
-        )}
-      </section>
-    );
-  }
-
-  if (!data) return <ListPageSkeleton kind="settings" />;
-  const safe = data.map(shareFeedback);
-  const support = import.meta.env.VITE_SUPPORT_EMAIL?.trim();
-  const canEmail = /^[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[A-Za-z]{2,}$/.test(support || "");
-
-  return (
-    <div className="stack">
-      {report !== null && <Modal title="Review feedback" close={()=>review(null)}>
-        <div className="stack">
-          <label>Report for the developer
-            <textarea rows={12} value={report} onChange={e=>review(e.target.value)} />
-          </label>
-          <small>Remove personal details before sharing. You control when to send.</small>
-          <Button disabled={!report.trim()} onClick={async()=>{
-            try {
-              await navigator.clipboard.writeText(redactReport(report));
-              toast.success("Copied to clipboard");
-            } catch { toast.error("Clipboard unavailable. Select the text to copy it."); }
-          }}>Copy reviewed report</Button>
-          {canEmail && report.trim() ? (
-            <div className="stack !gap-1.5">
-              <a
-                className="btn secondary"
-                href={
-                  "mailto:" +
-                  support +
-                  "?subject=Currio%20feedback&body=" +
-                  encodeURIComponent(redactReport(report))
-                }
-              >
-                Open email draft
-              </a>
-              <small className="muted">
-                Your email application will open. Review and send the report.
-              </small>
-            </div>
-          ) : (
-            <small className="muted">
-              No support email is configured in this build. Use Copy reviewed
-              report above, or download the sanitized Markdown or JSON export
-              from this page.
-            </small>
-          )}
-        </div>
-      </Modal>}
-      <header className="row wrap !gap-3">
-        <div className="grow stack !gap-0.5">
-          <h1>Beta feedback</h1>
-          <p className="text-sm muted">
-            Saved privately to your account only. Direct developer submission is not enabled in
-            this build — copy or export a sanitized Markdown/JSON report whenever you want to
-            share feedback.
-          </p>
-        </div>
-        {data.length > 0 && (
-          <>
-            <Button
-              variant="secondary"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(formatFeedbackMarkdown(safe));
-                  toast.success("Copied sanitized Markdown report to clipboard");
-                } catch {
-                  toast.error("Could not copy report. Use Download Markdown instead.");
-                }
-              }}
-            >
-              <Copy />
-              Copy report
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => download("currio-beta-feedback.json", safe)}
-            >
-              <Download />
-              JSON
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() =>
-                download("currio-beta-feedback.md", formatFeedbackMarkdown(safe))
-              }
-            >
-              <Download />
-              Markdown
-            </Button>
-          </>
-        )}
-        <Button onClick={() => setEditing("new")}>
-          <MessageSquarePlus />
-          Record issue
-        </Button>
-      </header>
-
-      <div className="row wrap !gap-2">
-        <select
-          aria-label="Filter feedback category"
-          value={catFilter}
-          onChange={(e) => setCatFilter(e.target.value)}
-        >
-          <option value="all">All categories</option>
-          {FEEDBACK_CATEGORIES.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Filter feedback priority"
-          value={prioFilter}
-          onChange={(e) => setPrioFilter(e.target.value)}
-        >
-          <option value="all">All priorities</option>
-          <option value="high">High</option>
-          <option value="medium">Medium</option>
-          <option value="low">Low</option>
-        </select>
-      </div>
-
-      {filtered.length === 0 ? (
-        <div className="card stack">
-          <p className="text-sm muted">
-            {data.length === 0
-              ? "No feedback logged yet. Capture bugs, friction, or ideas while using Currio daily."
-              : "No entries match your filters."}
-          </p>
-        </div>
-      ) : (
-        <div className="stack">
-          {filtered.map((item) => (
-            <SpotlightCard as="article" className="card stack" key={item.id}>
-              <div className="row wrap !gap-2 items-start">
-                <div className="grow min-w-0 stack !gap-0.5">
-                  <h2 className="text-base">{item.title}</h2>
-                  <small className="muted">
-                    {item.category} · Priority: {item.priority} · Route:{" "}
-                    <code>{item.route}</code> ·{" "}
-                    {item.resolved ? "Resolved" : "Open"}
-                  </small>
-                </div>
-                <div className="row wrap !gap-1.5">
-                  <Button variant="secondary" onClick={()=>review(formatFeedbackMarkdown([shareFeedback(item)]) + "\nExpected behaviour\n")}>Review &amp; share</Button>
-                  <Button
-                    variant="secondary"
-                    disabled={Boolean(rowBusy[item.id])}
-                    onClick={() => void toggleResolved(item)}
-                  >
-                    {item.resolved ? <RotateCcw /> : <CheckCircle2 />}
-                    {rowBusy[item.id]
-                      ? "Saving…"
-                      : item.resolved
-                        ? "Reopen"
-                        : "Resolve"}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    disabled={Boolean(rowBusy[item.id])}
-                    aria-label={`Edit ${item.title}`}
-                    onClick={() => setEditing(item)}
-                  >
-                    <Pencil />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    disabled={Boolean(rowBusy[item.id])}
-                    aria-label={`Delete ${item.title}`}
-                    onClick={() =>
-                      remove("feedback/" + item.id, item.title, {
-                        title: "Delete feedback entry?",
-                        description: "Removes this entry from your private beta log.",
-                        confirmLabel: "Delete",
-                      })
-                    }
-                  >
-                    <Trash2 />
-                  </Button>
-                </div>
-              </div>
-              {rowError[item.id] && (
-                <small role="alert" className="text-[var(--danger)]">
-                  {rowError[item.id]}
-                </small>
-              )}
-              {item.description && <p className="text-sm">{item.description}</p>}
-              {item.repro_steps && (
-                <pre className="text-xs font-mono whitespace-pre-wrap muted m-0">
-                  {item.repro_steps}
-                </pre>
-              )}
-            </SpotlightCard>
-          ))}
-        </div>
-      )}
-
-      {editing && (
-        <FeedbackModal
-          initial={editing === "new" ? undefined : editing}
-          defaultRoute={sanitizeRoutePath(loc.pathname)}
-          close={() => setEditing(null)}
-        />
-      )}
     </div>
   );
 }

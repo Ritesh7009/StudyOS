@@ -1,4 +1,5 @@
 import { accountRoutes } from "./server/accounts.ts";
+import { feedbackRoutes, isFeedbackConfigured, readFeedbackConfig } from "./server/feedback.ts";
 import { getAuth } from "firebase-admin/auth";
 import fs from "node:fs";
 import path from "node:path";
@@ -89,7 +90,7 @@ function safeHttpsThumbnail(raw: unknown): string {
   }
 }
 
-type AuthedRequest = Request & { firebaseUid?: string; emailVerified?: boolean };
+type AuthedRequest = Request & { firebaseUid?: string; firebaseEmail?: string; emailVerified?: boolean };
 
 async function requireFirebaseAuth(req: AuthedRequest, _res: Response, next: NextFunction) {
   try {
@@ -100,6 +101,7 @@ async function requireFirebaseAuth(req: AuthedRequest, _res: Response, next: Nex
     const verified = await getAuth().verifyIdToken(header.slice(7).trim())
       .catch(() => {throw new HttpError(401, "Sign in again to continue.");});
     req.firebaseUid = verified.uid;
+    req.firebaseEmail = typeof verified.email === "string" ? verified.email : undefined;
     req.emailVerified = Boolean(verified.email_verified);
     next();
   } catch (err) {
@@ -261,6 +263,7 @@ app.get("/health/ready", (_req, res) =>
     firebase_project_configured: Boolean(FIREBASE_PROJECT_ID),
     deletion_enabled: process.env.ACCOUNT_ERASURE === "erase-all",
     youtube_configured: Boolean(YOUTUBE_API_KEY),
+    feedback_enabled: isFeedbackConfigured(readFeedbackConfig()),
   }),
 );
 
@@ -280,6 +283,7 @@ api.use((req, res, next) => {
 });
 accountRoutes(api, FIREBASE_PROJECT_ID, databaseId);
 api.use(requireFirebaseAuth);
+feedbackRoutes(api);
 
 type PlaylistDetail = {
   id: string;

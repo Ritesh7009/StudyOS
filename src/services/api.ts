@@ -248,6 +248,63 @@ export async function api<T = unknown>(
     return fetchYouTubeProxy<T>(clean, method, body, signal);
   }
 
+  // Route direct email feedback strictly to the authenticated Express backend.
+  // Never store new feedback submissions in Firestore or browser caches.
+  if (clean === "feedback/status" || (clean === "feedback" && method === "POST")) {
+    const fbUser = auth.currentUser;
+    if (!fbUser) {
+      throw new Error("Sign in to send feedback.");
+    }
+    const callOnce = async (forceRefresh: boolean) => {
+      const idToken = await fbUser.getIdToken(forceRefresh);
+      const controller = new AbortController();
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, 15_000);
+      const onAbort = () => controller.abort();
+      signal?.addEventListener("abort", onAbort, { once: true });
+      try {
+        const res = await fetch(`/api/v1/${clean}`, {
+          method,
+          cache: "no-store",
+          signal: controller.signal,
+          headers: {
+            "X-StudyOS": "1",
+            ...(method !== "GET" ? { "Content-Type": "application/json" } : {}),
+            Authorization: "Bearer " + idToken,
+          },
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+        });
+        const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+        return { res, data };
+      } catch (err) {
+        if (timedOut) {
+          throw new Error("Sending feedback timed out. You can safely retry without creating duplicates.");
+        }
+        if (err instanceof DOMException && err.name === "AbortError") throw err;
+        throw new Error("Could not reach the feedback server. Check your connection and retry.");
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+      }
+    };
+    let { res, data } = await callOnce(false);
+    if (res.status === 401) {
+      ({ res, data } = await callOnce(true));
+    }
+    if (!res.ok || data === null) {
+      const detail = String(data?.detail || "Could not send feedback. Please try again.");
+      const ref = data?.ref ? ` (Ref: ${String(data.ref)})` : "";
+      const err = new Error(detail + ref) as Error & { status?: number; code?: string };
+      err.status = res.status;
+      if (data?.code) err.code = String(data.code);
+      throw err;
+    }
+    return data as T;
+  }
+
   const account = auth.currentUser;
   const { firestoreRequest } = await import("./firestoreApi");
   if (!account || account !== auth.currentUser || account.uid !== useAuth.getState().user?.id)

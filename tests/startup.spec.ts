@@ -108,7 +108,7 @@ for (const theme of ["light", "dark"] as const) {
       });
       expect(finalWordHold).toBeCloseTo(220);
       await expect(curtain).toHaveCount(0);
-      await expect(page.getByRole("heading", { name: /^Welcome( back)?,/ })).toBeVisible();
+      await expect(page.getByRole("heading", { name: /^(Good (morning|afternoon|evening)|Late session),/ })).toBeVisible();
     }
   });
 }

@@ -661,6 +661,7 @@ function ScheduleExistingModal({
     ),
   );
   const [busy, setBusy] = useState(false);
+  const [progressText, setProgressText] = useState("");
 
   const selectedItems = useMemo(
     () => items.filter((item) => selected.includes(item.id)),
@@ -728,9 +729,10 @@ function ScheduleExistingModal({
     >
       <div className="stack">
         <p className="text-sm muted">
-          Assign suggested practice dates to unscheduled exercises. Existing
-          scheduled dates, answers, drafts, attempt history, and completion
-          status are never changed.
+          Assign suggested practice dates to unscheduled exercises. Each exercise
+          is checked and saved individually in a transaction (up to 100 per batch),
+          so existing dates, answers, drafts, attempt history, and completion status
+          are never overwritten.
         </p>
 
         <div className="pair">
@@ -889,12 +891,39 @@ function ScheduleExistingModal({
                 close();
                 return;
               }
-              const res = await save<PracticeScheduleBatchResult>(
-                "practice/schedule-batch",
-                { items: batchItems },
-                "POST",
-                false,
-              );
+              const CHUNK_SIZE = 100;
+              const chunks: (typeof batchItems)[] = [];
+              for (let i = 0; i < batchItems.length; i += CHUNK_SIZE) {
+                chunks.push(batchItems.slice(i, i + CHUNK_SIZE));
+              }
+              const scheduledIds: string[] = [];
+              const skippedEntries: PracticeScheduleBatchResult["skipped"] = [];
+              const failedEntries: PracticeScheduleBatchResult["failed"] = [];
+              let requestError = false;
+
+              for (let i = 0; i < chunks.length; i++) {
+                setProgressText(
+                  chunks.length > 1
+                    ? `Scheduling batch ${i + 1} of ${chunks.length}…`
+                    : "Scheduling…",
+                );
+                const res = await save<PracticeScheduleBatchResult>(
+                  "practice/schedule-batch",
+                  { items: chunks[i] },
+                  "POST",
+                  false,
+                );
+                if (!res) {
+                  requestError = true;
+                  for (const item of chunks[i]) {
+                    failedEntries.push({ id: item.id, reason: "Request failed." });
+                  }
+                  continue;
+                }
+                scheduledIds.push(...res.scheduled);
+                skippedEntries.push(...res.skipped);
+                failedEntries.push(...res.failed);
+              }
               await qc.invalidateQueries({
                 predicate: (q) =>
                   ["practice", "analytics", "search"].includes(
@@ -902,13 +931,14 @@ function ScheduleExistingModal({
                   ),
               });
               setBusy(false);
-              if (!res) {
+              setProgressText("");
+              if (requestError && !scheduledIds.length && !skippedEntries.length) {
                 toast.error("Could not schedule exercises. Please retry.");
                 return;
               }
-              const scheduledCount = res.scheduled.length;
-              const skippedCount = res.skipped.length;
-              const failedCount = res.failed.length;
+              const scheduledCount = scheduledIds.length;
+              const skippedCount = skippedEntries.length;
+              const failedCount = failedEntries.length;
               const summary = [
                 scheduledCount ? `${scheduledCount} scheduled` : "",
                 skippedCount ? `${skippedCount} skipped` : "",
@@ -917,7 +947,7 @@ function ScheduleExistingModal({
                 .filter(Boolean)
                 .join(" · ");
               if (failedCount > 0) {
-                setSelected(res.failed.map((f) => f.id));
+                setSelected(failedEntries.map((f) => f.id));
                 toast.warning(summary || "Some exercises could not be scheduled.");
               } else if (skippedCount > 0) {
                 toast.info(summary || "Some exercises were already updated elsewhere.");
@@ -930,7 +960,7 @@ function ScheduleExistingModal({
               }
             }}
           >
-            {busy ? "Scheduling…" : `Apply schedule (${preview.length})`}
+            {busy ? progressText || "Scheduling…" : `Apply schedule (${preview.length})`}
           </Button>
         </div>
       </div>
