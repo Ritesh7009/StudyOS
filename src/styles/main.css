@@ -1092,6 +1092,15 @@ nav a.active,
   gap: 12px;
 }
 
+.app-boot-curtain {
+  position: fixed;
+  z-index: 70;
+  inset: 0;
+  min-height: 0;
+  pointer-events: none;
+  clip-path: ellipse(120% 150% at 50% -15%);
+}
+
 @keyframes pulse {
   to {
     opacity: 0.5;

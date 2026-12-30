@@ -1,13 +1,19 @@
 import { useConnectivity, Offline } from "./app/Offline";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster, toast } from "sonner";
 import { reloadWorkspace } from "./lib/reloadWorkspace";
 import { buildAuthRedirect, readSafeNext } from "./lib/safeRedirect";
 import { qc, refresh, useAuth } from "./services/api";
-import { lazy, Suspense, useEffect, useState } from "react";
-import { MotionConfig } from "motion/react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
+import {
+  AnimatePresence,
+  MotionConfig,
+  motion,
+  useIsPresent,
+  useReducedMotion,
+} from "motion/react";
 import { Logo } from "./components/ui/common";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import "./styles/main.css";
@@ -43,14 +49,72 @@ document
 if (navigator.onLine) void refresh();
 else window.addEventListener("online", () => location.reload(), { once: true });
 
+function BootMessage() {
+  return (
+    <div className="stack items-center !gap-3">
+      <Logo />
+      <small>Loading your workspace…</small>
+    </div>
+  );
+}
+
 function BootScreen() {
   return (
     <div className="app-boot" role="status" aria-label="Loading Currio">
-      <div className="stack items-center !gap-3">
-        <Logo />
-        <small>Loading your workspace…</small>
-      </div>
+      <BootMessage />
     </div>
+  );
+}
+
+function StartupCurtain() {
+  const isPresent = useIsPresent();
+  const reduceMotion = useReducedMotion();
+  return (
+    <motion.div
+      className="app-boot app-boot-curtain"
+      role="status"
+      aria-label="Loading Currio"
+      aria-hidden={!isPresent}
+      initial={false}
+      exit={reduceMotion ? undefined : {
+        clipPath: "ellipse(120% 0% at 50% -15%)",
+        transition: { duration: 0.2, ease: [0.4, 0, 0.2, 1] },
+      }}
+    >
+      <BootMessage />
+    </motion.div>
+  );
+}
+
+function StartupOutlet({ onReady }: { onReady: (ready: true) => void }) {
+  useLayoutEffect(() => {
+    onReady(true);
+  }, [onReady]);
+  return <Outlet />;
+}
+
+function Startup() {
+  const online = useConnectivity();
+  const [started, setStarted] = useState(false);
+  const [showCurtain, setShowCurtain] = useState(false);
+
+  useEffect(() => {
+    if (!online || started) return;
+    const delay = window.setTimeout(() => setShowCurtain(true), 150);
+    return () => window.clearTimeout(delay);
+  }, [online, started]);
+
+  if (!online) return <Offline />;
+
+  return (
+    <>
+      <Suspense fallback={started ? <BootScreen /> : null}>
+        <App onReady={setStarted} />
+      </Suspense>
+      <AnimatePresence>
+        {!started && showCurtain && <StartupCurtain />}
+      </AnimatePresence>
+    </>
   );
 }
 
@@ -59,21 +123,21 @@ function ProtectedRedirect() {
   return <Navigate to={buildAuthRedirect(loc.pathname, loc.search, loc.hash)} replace />;
 }
 
-function App() {
-  const online = useConnectivity();
+function App({ onReady }: { onReady: (ready: true) => void }) {
   const { user, ready } = useAuth();
-  if (!online) return <Offline />;
-  if (!ready) return <BootScreen />;
+  if (!ready) return null;
   if (!user) {
     return (
       <Routes>
-        <Route path="/" element={<Landing />} />
-        <Route path="/welcome" element={<Landing />} />
-        <Route path="/demo" element={<DemoWorkspace />} />
-        <Route path="/login" element={<Auth initialMode="signin" />} />
-        <Route path="/signin" element={<Auth initialMode="signin" />} />
-        <Route path="/signup" element={<Auth initialMode="signup" />} />
-        <Route path="/register" element={<Auth initialMode="signup" />} />
+        <Route element={<StartupOutlet onReady={onReady} />}>
+          <Route path="/" element={<Landing />} />
+          <Route path="/welcome" element={<Landing />} />
+          <Route path="/demo" element={<DemoWorkspace />} />
+          <Route path="/login" element={<Auth initialMode="signin" />} />
+          <Route path="/signin" element={<Auth initialMode="signin" />} />
+          <Route path="/signup" element={<Auth initialMode="signup" />} />
+          <Route path="/register" element={<Auth initialMode="signup" />} />
+        </Route>
         <Route path="*" element={<ProtectedRedirect />} />
       </Routes>
     );
@@ -81,13 +145,15 @@ function App() {
   const dest = readSafeNext();
   return (
     <Routes>
-      <Route path="/welcome" element={<Landing />} />
-      <Route path="/demo" element={<DemoWorkspace />} />
+      <Route element={<StartupOutlet onReady={onReady} />}>
+        <Route path="/welcome" element={<Landing />} />
+        <Route path="/demo" element={<DemoWorkspace />} />
+        <Route path="/*" element={<Workspace />} />
+      </Route>
       <Route path="/login" element={<Navigate to={dest} replace />} />
       <Route path="/signin" element={<Navigate to={dest} replace />} />
       <Route path="/signup" element={<Navigate to={dest} replace />} />
       <Route path="/register" element={<Navigate to={dest} replace />} />
-      <Route path="/*" element={<Workspace />} />
     </Routes>
   );
 }
@@ -121,9 +187,7 @@ createRoot(document.getElementById("root")!).render(
     <MotionConfig reducedMotion="user">
       <QueryClientProvider client={qc}>
         <BrowserRouter>
-          <Suspense fallback={<BootScreen />}>
-            <App />
-          </Suspense>
+          <Startup />
           <ResponsiveToaster />
         </BrowserRouter>
       </QueryClientProvider>
