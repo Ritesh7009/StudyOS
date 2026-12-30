@@ -10,7 +10,8 @@ import {
   Plus,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import type { Prefs } from "../../lib/preferences";
+import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { useAuth, useData } from "../../services/api";
 import { open } from "../../stores/dialog";
@@ -18,7 +19,7 @@ import { Button } from "../../components/ui/button";
 import { mins, Icon } from "../../components/ui/common";
 import { EASE_CURRIO } from "../../components/ui/Motion";
 import { formatDays, formatDurationMinutes } from "../../lib/format";
-import { calendarDates, formatDisplayDate, studyToday } from "../../lib/date";
+import { shiftCalendarDate, calendarDates, formatDisplayDate, studyToday } from "../../lib/date";
 import { SlidingNumber, SpotlightCard } from "../../components/ui/effects";
 import { ListStack } from "../../components/ui/flagship";
 import { DashboardSkeleton } from "../../components/ui/Skeletons";
@@ -31,26 +32,59 @@ import {
 } from "../../types";
 import { Courses, CourseCover, Meter } from "../courses/List";
 import { Tasks, type Task } from "../planner/Planner";
-import { compareTasks } from "../../lib/studySchedule";
+import { compareTasks, instant, timeLabel } from "../../lib/studySchedule";
 
 export default function Home() {
   const user = useAuth((s) => s.user)!;
   const library = useData<Summary[]>("courses");
   const courses = library.data;
-  const [focusCourseId, setFocusCourseId] = useState<string>("");
-  const activeCourses = courses?.filter((c) => !c.archived) || [];
-  const incompleteActive = activeCourses.filter((c) => c.total === 0 || c.done < c.total);
-  const current =
-    activeCourses.find((c) => c.id === focusCourseId) ??
-    incompleteActive.find((c) => c.lastLessonId) ??
-    incompleteActive.find((c) => c.count) ??
-    activeCourses.find((c) => c.lastLessonId) ??
-    activeCourses.find((c) => c.count) ??
-    activeCourses[0];
-  const full = useData<Full>("courses/" + current?.id, !!current?.count);
-  const lesson = full.data && latest(full.data);
-  const module = full.data?.modules.find((m) => m.id === lesson?.module_id);
   const tasks = useData<Task[]>("tasks");
+  const prefs = useData<Prefs>("preferences").data;
+  const focusKey = "currio:focus:" + user.id;
+  const [focusCourseId, setFocusCourseId] = useState(() => {
+    try { return localStorage.getItem(focusKey) || ""; } catch { return ""; }
+  });
+  const activeCourses = courses?.filter(c => !c.archived) || [];
+  const incompleteActive = activeCourses.filter(c => c.count && (!c.total || c.done < c.total));
+  const todayDate = studyToday(prefs?.timezone);
+  const [now, tick] = useState(Date.now);
+  useEffect(() => {
+    const refresh = () => { if (!document.hidden) tick(Date.now()); };
+    const timer = window.setInterval(refresh, 30000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
+  function priority(task: Task) {
+    if (task.date === todayDate && task.startMinute != null && task.timeZone) {
+      try {
+        const start = instant(task.date,task.startMinute,task.timeZone);
+
+        if (now >= start && now < start+task.minutes*60000) return 0;
+      } catch { /* Legacy appointments can lack a valid time. */ }
+    }
+    return task.date === todayDate ? 2 : 1;
+  }
+  const scheduled = tasks.data?.filter(t => !t.done && t.date && t.date <= todayDate &&
+    incompleteActive.some(c=>c.id===t.course_id)).sort((a,b)=>priority(a)-priority(b) || compareTasks(a,b));
+  const chosen = incompleteActive.find(c=>c.id===focusCourseId);
+  const current = chosen ?? incompleteActive.find(c=>c.id===scheduled?.[0]?.course_id) ??
+    incompleteActive.find(c=>c.lastLessonId) ?? incompleteActive[0] ?? activeCourses.find(c=>!c.count);
+  const block = scheduled?.find(t=>t.course_id===current?.id);
+  const exercises = useData<import("../../types").PracticeItem[]>("practice");
+  const mistakes = useData<import("../../types").MistakeItem[]>("mistakes");
+  const full = useData<Full>("courses/" + current?.id, !!current?.count);
+  const pending = full.data?.modules.flatMap(m=>m.lessons).filter(l=>!l.progress?.completed);
+  const recent = full.data && latest(full.data);
+  const lesson = pending?.find(l=>l.id===(block?.lesson_id || block?.allocations?.[0]?.lessonId)) ??
+    (recent?.required && !recent.progress?.completed ? recent : undefined) ??
+    pending?.find(l=>l.required) ?? pending?.[0];
+  const practice = exercises.data?.find(p=>!p.done && p.lesson_id===lesson?.id) ??
+    exercises.data?.find(p=>!p.done && p.course_id===current?.id);
+  const unresolved = mistakes.data?.filter(m=>!m.resolved && (!chosen || m.course_id===chosen.id));
+  const module = full.data?.modules.find((m) => m.id === lesson?.module_id);
   const stats = useData<AnalyticsData>("analytics");
   const paths = useData<Path[]>("paths");
   const key = "currio:onboarding-dismissed:" + user.id;
@@ -74,18 +108,18 @@ export default function Home() {
   )
     return <DashboardSkeleton error={error} />;
   const a = stats.data;
-  const todayDate = studyToday();
+
   const today = tasks.data.filter((t) => t.date === todayDate).sort(compareTasks);
   const overdue = tasks.data.filter(
     (t) => t.date && t.date < todayDate && !t.done,
   ).length;
   const activeCount = courses.filter((c) => !c.archived).length;
-  const firstName = user.name.split(" ")[0] || user.name;
+  const firstName = user.name === user.email?.split("@")[0] ? "learner" : user.name.split(" ")[0] || "learner";
 
-  const week = calendarDates(7, new Date(Date.now() - 6 * 86400000));
+  const week = calendarDates(7, shiftCalendarDate(todayDate,-6));
   const peak = Math.max(60, ...week.map((d) => a.days[d] || 0));
   const steps = [
-    ["Add a course", !!current, "/courses"],
+    ["Add a course", !!activeCount, "/courses"],
     ["Schedule a study task", !!tasks.data.length, "/planner"],
     [
       "Study your first lesson",
@@ -130,7 +164,13 @@ export default function Home() {
     </section>
   );
 
+  const sessionParams = new URLSearchParams();
+  if (current && lesson) {
+    sessionParams.set("course",current.id);
+    sessionParams.set("lesson",lesson.id);
+  }
   const summaryBits = [
+    a.streak_days > 0 && formatDays(a.streak_days) + " streak",
     today.length > 0 && `${today.length} task${today.length === 1 ? "" : "s"} today`,
     a.due_cards > 0 && `${a.due_cards} card${a.due_cards === 1 ? "" : "s"} due`,
   ].filter((bit): bit is string => Boolean(bit));
@@ -151,6 +191,11 @@ export default function Home() {
             Welcome{current?.accessed ? " back" : ""}, {firstName}
           </h1>
         </div>
+        {prefs && <Link className="daily-pace" to="/planner">
+          <strong>{Math.floor((a.days[todayDate] || 0)/60)} / {prefs.daily} min</strong>
+          <progress aria-label="Daily study goal" max={prefs.daily} value={Math.min(prefs.daily,(a.days[todayDate] || 0)/60)} />
+        </Link>}
+        {activeCount > 0 && <Button variant="secondary" onClick={()=>open("course")}><Plus />New course</Button>}
         {a.due_cards > 0 && (
           <Link className="desk-cmd-btn" to="/revision?mode=due">
             <Layers aria-hidden="true" />
@@ -181,6 +226,7 @@ export default function Home() {
                       </span>
                     )}
                   </div>
+                  <small aria-live="polite">{block ? [priority(block)===0 ? "Scheduled now" : block.date===todayDate ? "Scheduled today" : "Overdue",block.title,timeLabel(block)].filter(Boolean).join(" · ") : chosen ? "Your focus" : current.accessed ? "Continue where you stopped" : "Start here"}</small>
                   <h2 className="study-next-title" title={lesson?.title}>
                     {lesson?.title || "Add your first lesson"}
                   </h2>
@@ -219,14 +265,18 @@ export default function Home() {
                         aria-hidden="true"
                       />
                     </Link>
-                    {activeCourses.length > 1 && (
+                    {incompleteActive.length > 0 && (
                       <select
                         aria-label="Change focus course"
-                        className="text-xs rounded-md border border-[var(--line)] bg-[var(--surface)] px-2.5 py-2 text-[var(--text-secondary)] max-w-[180px]"
-                        value={current.id}
-                        onChange={(e) => setFocusCourseId(e.target.value)}
+                        className="text-xs rounded-md border border-[var(--line)] bg-[var(--surface)] px-2.5 py-2 text-[var(--text-secondary)] max-w-full"
+                        value={chosen?.id || ""}
+                        onChange={e => {
+                          setFocusCourseId(e.target.value);
+                          try { localStorage.setItem(focusKey,e.target.value); } catch { /* Session only */ }
+                        }}
                       >
-                        {activeCourses.map((c) => (
+                        <option value="">Automatic focus</option>
+                        {incompleteActive.map((c) => (
                           <option key={c.id} value={c.id}>
                             Focus: {c.title}
                           </option>
@@ -240,10 +290,10 @@ export default function Home() {
               <div className="stack study-next-body study-next-empty">
                 <span className="desk-mono-meta">YOUR STUDY SPACE</span>
                 <h2 className="study-next-empty-title">
-                  What would you like to learn?
+                  {activeCount ? "Required lessons complete" : "What would you like to learn?"}
                 </h2>
                 <p className="study-next-empty-copy">
-                  Turn a playlist into a structured course or build your own curriculum.
+                  {activeCount ? "Review your work or choose another course." : "Turn a playlist into a structured course or build your own curriculum."}
                 </p>
                 <div className="row wrap !gap-3 items-center">
                   <Link className="home-hero-cta" to="/courses/import">
@@ -276,18 +326,53 @@ export default function Home() {
                 <Link
                   key={m}
                   className="desk-quick-pill tabular"
-                  to={`/quick-study?minutes=${m}`}
+                  to={`/quick-study?minutes=${m}&${sessionParams}`}
                 >
                   {formatDurationMinutes(m)}
                 </Link>
               ))}
-              <Link className="desk-quick-pill is-custom" to="/quick-study">
+              <Link className="desk-quick-pill is-custom" to={"/quick-study?"+sessionParams}>
                 Custom
               </Link>
             </div>
           </section>
-          {!current && checklist}
-          {current && (
+      <section className="kpi-strip" aria-label="Study pulse">
+        <Link to="/analytics" className="kpi-cell">
+          <span className="kpi-label">Lessons completed</span>
+          <strong className="tabular"><SlidingNumber value={a.lessons} /></strong>
+        </Link>
+        <Link to="/analytics" className="kpi-cell">
+          <span className="kpi-label">Last 7 days</span>
+          <strong className="tabular">
+            {a.weekly_seconds ? mins(a.weekly_seconds) : "0 min"}
+          </strong>
+        </Link>
+        <Link to="/revision" className="kpi-cell">
+          <span className="kpi-label row !gap-1.5">
+            {a.due_cards > 0 && (
+              <span className="desk-due-dot" aria-hidden="true" />
+            )}
+            Flashcards due
+          </span>
+          <strong className="tabular">
+            <SlidingNumber value={a.due_cards} />
+          </strong>
+        </Link>
+        <Link to="/practice" className="kpi-cell">
+          <span className="kpi-label">Practice completed</span>
+          <strong className="tabular">
+            <SlidingNumber value={a.practice} />
+          </strong>
+        </Link>
+      </section>
+          {practice && <Link className="desk-path-row row" to={"/practice?item="+practice.id}>
+            <span className="grow truncate">Practice · {practice.title}</span><ArrowRight />
+          </Link>}
+          {!!unresolved?.length && <Link className="desk-path-row row" to={"/mistakes?item="+unresolved[0].id}>
+            <span className="grow truncate">{unresolved.length} to revisit · {unresolved[0].title}</span><ArrowRight />
+          </Link>}
+          {!activeCount && checklist}
+          {activeCount > 0 && (
             <section className="stack desk-active-courses">
               <div className="desk-section-head">
                 <div className="row !gap-2">
@@ -298,7 +383,7 @@ export default function Home() {
                   View all
                 </Link>
               </div>
-              <Courses items={courses.slice(0, 4)} />
+              <Courses items={activeCourses.slice(0, 4)} />
               {path && (
                 <Link className="desk-path-row row" to="/paths">
                   <BookOpen aria-hidden="true" />
@@ -471,40 +556,6 @@ export default function Home() {
           </section>
         )}
       </div>
-      <section className="kpi-strip" aria-label="Study pulse">
-        <Link to="/analytics" className="kpi-cell">
-          <span className="kpi-label">Current streak</span>
-          <strong className="tabular">
-            <SlidingNumber value={a.streak_days} />{" "}
-            <span className="kpi-unit">
-              {a.streak_days === 1 ? "day" : "days"}
-            </span>
-          </strong>
-        </Link>
-        <Link to="/analytics" className="kpi-cell">
-          <span className="kpi-label">Last 7 days</span>
-          <strong className="tabular">
-            {a.weekly_seconds ? mins(a.weekly_seconds) : "0 min"}
-          </strong>
-        </Link>
-        <Link to="/revision" className="kpi-cell">
-          <span className="kpi-label row !gap-1.5">
-            {a.due_cards > 0 && (
-              <span className="desk-due-dot" aria-hidden="true" />
-            )}
-            Flashcards due
-          </span>
-          <strong className="tabular">
-            <SlidingNumber value={a.due_cards} />
-          </strong>
-        </Link>
-        <Link to="/courses" className="kpi-cell">
-          <span className="kpi-label">Active courses</span>
-          <strong className="tabular">
-            <SlidingNumber value={activeCount} />
-          </strong>
-        </Link>
-      </section>
     </>
   );
 }

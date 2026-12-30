@@ -21,7 +21,9 @@ import {
 import { toast } from "sonner";
 import type { Summary, Course } from "../../types";
 import { Button } from "../../components/ui/button";
-import { mins } from "../../components/ui/common";
+import { studyToday } from "../../lib/date";
+import type { StudyRoutine } from "../../lib/studySchedule";
+import { mins, Modal } from "../../components/ui/common";
 import ActionMenu from "../../components/ui/ActionMenu";
 import { SpotlightCard } from "../../components/ui/effects";
 import { SPRING_SNAPPY } from "../../components/ui/Motion";
@@ -49,7 +51,7 @@ export function Meter({ done, total }: { done: number; total: number }) {
   );
 }
 
-function courseMenuItems(c: Summary, nav: ReturnType<typeof useNavigate>) {
+function courseMenuItems(c: Summary, nav: ReturnType<typeof useNavigate>, chooseTransfer?: () => void) {
   return [
     {
       label: c.accessed ? "Resume learning" : "Start learning",
@@ -84,6 +86,7 @@ function courseMenuItems(c: Summary, nav: ReturnType<typeof useNavigate>) {
       icon: c.archived ? <ArchiveRestore /> : <Archive />,
       separatorBefore: true,
       onSelect: async () => {
+        if (!c.archived && chooseTransfer) return chooseTransfer();
         if (await save("courses/" + c.id, { archived: !c.archived }, "PATCH")) {
           toast.success(c.archived ? "Course and linked schedule restored" : "Course archived. Open tasks and routines paused.");
         }
@@ -189,15 +192,38 @@ function metadata(c: Summary) {
       : c.total && c.done === c.total
         ? "Complete"
         : "",
-    c.accessed &&
-      "Last studied " +
-        new Date(c.accessed).toLocaleDateString(undefined, {
-          month: "short",
-          day: "numeric",
-        }),
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+function ArchiveOptions({course, close}: {course: Summary; close: () => void}) {
+  const courses = useData<Summary[]>("courses");
+  const [target, select] = useState("");
+  const [saving, wait] = useState(false);
+  return <Modal title="Archive course" close={close} lockClose={saving} dirty={!!target}>
+    <div className="stack">
+      <strong>{course.title}</strong>
+      <p>Pause linked schedules or transfer active routines and their open blocks starting tomorrow. Completed blocks, manual tasks and blocks with assigned lessons stay with this course.</p>
+      <label>Future routine schedule
+        <select value={target} onChange={e=>select(e.target.value)} disabled={saving}>
+          <option value="">Pause with this course</option>
+          {courses.data?.filter(c=>!c.archived && c.id!==course.id).map(c=>
+            <option key={c.id} value={c.id}>Transfer to {c.title}</option>)}
+        </select>
+      </label>
+      {target && <small>Times and titles stay the same. Restoring this course will not reverse a transfer.</small>}
+      <Button disabled={saving} onClick={async()=>{
+        wait(true);
+        const saved = await save("courses/"+course.id, { archived:true, transfer_to:target }, "PATCH");
+        wait(false);
+        if (saved) {
+          toast.success(target ? "Course archived and routines transferred" : "Course archived and routines paused");
+          close();
+        }
+      }}>{saving ? "Saving…" : target ? "Archive and transfer" : "Archive and pause"}</Button>
+    </div>
+  </Modal>;
 }
 
 export function Courses({
@@ -209,9 +235,15 @@ export function Courses({
 }) {
   const nav = useNavigate();
 
+  const routines = useData<StudyRoutine[]>("routines");
+  const [archiving, archive] = useState<Summary>();
+  const dialog = archiving && <ArchiveOptions course={archiving} close={()=>archive(undefined)} />;
+  const menu = (c:Summary)=> courseMenuItems(c, nav,
+    routines.data?.some(r=>!r.archived && r.courseId===c.id && (!r.endDate || r.endDate>studyToday())) ? ()=>archive(c) : undefined);
+
   if (view === "grid") {
     return (
-      <div className="course-grid">
+      <div className="course-grid">{dialog}
         {items.map((c, idx) => (
           <ScrollRevealItem key={c.id} index={idx} className="min-w-0">
           <SpotlightCard as="article" className="course-card h-full">
@@ -230,30 +262,24 @@ export function Courses({
                 </h3>
               </Link>
               <small className="tabular">{metadata(c)}</small>
+              <div className="course-history">
+                <span>{c.done} / {c.total} required</span>
+                <span>{c.accessed && Number.isFinite(Date.parse(c.accessed)) ? "Last opened " + new Date(c.accessed).toLocaleDateString(undefined,{month:"short",day:"numeric"}) : "New"}</span>
+              </div>
               <div className="mt-auto pt-1">
                 <Meter done={c.done} total={c.total} />
               </div>
             </div>
             <div className="course-card-foot">
-              <Button
-                variant="secondary"
-                className="!min-h-[30px] !py-1 !px-2.5 !text-xs"
-                disabled={c.count === 0}
-                onClick={() =>
-                  nav(
-                    "/courses/" +
-                      c.id +
-                      "/learn/" +
-                      (c.lastLessonId || "current"),
-                  )
-                }
-              >
-                <Play className="w-3.5 h-3.5" />
-                {c.accessed ? "Continue" : "Start"}
+              <Button asChild variant="secondary">
+                <Link to={"/courses/" + c.id + (c.count ? "/learn/" + (c.lastLessonId || "current") : "/build")}>
+                  <Play className="w-3.5 h-3.5" />
+                  {c.count ? c.accessed ? "Continue" : "Start" : "Add lessons"}
+                </Link>
               </Button>
               <ActionMenu
                 label={"Actions for " + c.title}
-                items={courseMenuItems(c, nav)}
+                items={menu(c)}
               />
             </div>
           </SpotlightCard>
@@ -264,7 +290,7 @@ export function Courses({
   }
 
   return (
-    <div className="lines">
+    <div className="lines">{dialog}
       {items.map((c) => (
         <div key={c.id} className="course-row line">
           <Link
@@ -296,7 +322,7 @@ export function Courses({
           )}
           <ActionMenu
             label={"Actions for " + c.title}
-            items={courseMenuItems(c, nav)}
+            items={menu(c)}
           />
         </div>
       ))}
@@ -575,6 +601,7 @@ export default function List() {
               : "Create a course from scratch, import a YouTube playlist, or import a JSON backup."}
           </p>
           <div className="row wrap">
+            {!hasFilters && <Button asChild><Link to="/courses/import">Choose an import method<ChevronRight /></Link></Button>}
             {hasFilters && (
               <Button variant="secondary" onClick={clearFilters}>
                 Clear filters

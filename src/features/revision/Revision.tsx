@@ -33,6 +33,10 @@ import type { CardReview, Deck, Flashcard, Summary } from "../../types";
 const REVISION_TABS = ["queue", "decks", "cards", "history"] as const;
 type RevisionTab = (typeof REVISION_TABS)[number];
 
+function formatEase(value: number | null | undefined, missing = "—") {
+  return typeof value === "number" && Number.isFinite(value) ? value.toFixed(2) : missing;
+}
+
 function csvCell(value: string | number | boolean | null | undefined): string {
   const s = String(value ?? "");
   const safe = /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
@@ -62,7 +66,7 @@ function buildCardsCsv(cards: Flashcard[], decks: Deck[]): string {
       c.back,
       c.due_date,
       c.interval,
-      c.ease_factor.toFixed(2),
+      formatEase(c.ease_factor, ""),
       c.repetitions,
       c.suspended ? "Yes" : "No",
     ]
@@ -82,7 +86,8 @@ export default function Revision() {
   const [cardEdit, setCardEdit] = useState<Flashcard | null>();
   const [revealed, setRevealed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [reviewedCount, setReviewedCount] = useState(0);
+  const [recall, setRecall] = useState({again:0,hard:0,good:0,easy:0});
+  const reviewedCount = recall.again + recall.hard + recall.good + recall.easy;
   const [exitDir, setExitDir] = useState<-1 | 1>(-1);
   const [missingDeckNotice, setMissingDeckNotice] = useState<string | null>(null);
 
@@ -187,7 +192,7 @@ export default function Revision() {
     )?.length || 0;
   useEffect(() => {
     setRevealed(false);
-    setReviewedCount(0);
+    setRecall({again:0,hard:0,good:0,easy:0});
   }, [deckFilter]);
 
   async function rate(rating: "again" | "hard" | "good" | "easy") {
@@ -201,7 +206,7 @@ export default function Revision() {
     setBusy(false);
     if (out) {
       setRevealed(false);
-      setReviewedCount((n) => n + 1);
+      setRecall(r=>({...r,[rating]:r[rating]+1}));
       toast.success(
         `Scheduled next review in ${out.card.interval} day${out.card.interval === 1 ? "" : "s"}`,
       );
@@ -506,6 +511,11 @@ export default function Revision() {
                   </p>
                 </div>
               </div>
+              {reviewedCount>0 && <dl className="study-summary" aria-label="Session ratings">
+                {Object.entries(recall).map(([grade,count])=><div key={grade}>
+                  <dt>{grade==="hard" ? "Difficult" : grade}</dt><dd>{count}</dd>
+                </div>)}
+              </dl>}
               <div className="row wrap">
                 <Button onClick={() => setDeckEdit(null)}>Create deck</Button>
                 {!!decks.data?.length && (
@@ -524,6 +534,7 @@ export default function Revision() {
             <div className="rev-zen-stage">
               <StripeGuides />
               <div className="flashcard-stage stack">
+                <div className="review-count" role="status">{revealed ? "Answer" : "Question"} · Card {reviewedCount + 1} of {reviewedCount + due.data.length}</div>
                 <div className="stack !gap-2">
                   <div className="row wrap">
                     <small className="capitalize">
@@ -535,8 +546,8 @@ export default function Revision() {
                     <small className="tabular">
                       {reviewedCount > 0 ? `${reviewedCount} reviewed · ` : ""}
                       <SlidingNumber value={due.data.length} /> left · Ease{" "}
-                      {current.ease_factor.toFixed(2)} · Interval{" "}
-                      {current.interval}d
+                      {formatEase(current.ease_factor)} · Interval{" "}
+                      {current.interval == null ? "—" : current.interval+"d"}
                     </small>
                   </div>
                   <progress
@@ -752,7 +763,7 @@ export default function Revision() {
                     </div>
                     <small className="tabular">
                       {c.kind} · Due {c.due_date} · Interval {c.interval}d ·
-                      Ease {c.ease_factor.toFixed(2)} · Reps {c.repetitions}
+                      Ease {formatEase(c.ease_factor)} · Reps {c.repetitions}
                     </small>
                   </div>
                   <div className="row !gap-0">
@@ -839,7 +850,7 @@ export default function Revision() {
                   </span>
                   <small className="tabular">
                     {r.previous_interval}d → {r.new_interval}d · Ease{" "}
-                    {r.ease_factor.toFixed(2)} ·{" "}
+                    {formatEase(r.ease_factor)} ·{" "}
                     {new Date(r.reviewed_at).toLocaleString()}
                   </small>
                 </div>

@@ -15,10 +15,11 @@ export function inSchedule(task: Record<string, unknown>, archived: ReadonlySet<
 }
 
 // Preserve original order within the same week and for unnumbered exercises.
-type Exercise = { title: string; done: boolean };
+type Exercise = { title: string; done: boolean; week?: number | null; scheduled_date?: string | null };
 function exerciseWeek(item: Exercise) {
+  if (item.week && Number.isInteger(item.week)) return item.week;
   return Number(item.title.match(/^\s*w(?:eek)?\s*(\d+)\b/i)?.[1] ?? 0);
 }
 export function practiceOrder(a: Exercise, b: Exercise) {
-  return Number(a.done) - Number(b.done) || exerciseWeek(a) - exerciseWeek(b);
+  return Number(a.done) - Number(b.done) || (a.scheduled_date || "9999").localeCompare(b.scheduled_date || "9999") || exerciseWeek(a) - exerciseWeek(b);
 }

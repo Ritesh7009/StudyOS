@@ -50,6 +50,7 @@ export default function Settings() {
   const user = useAuth((s) => s.user)!;
   const { data, error } = useData<Prefs>("preferences");
   const sessions = useData<ActiveSession[]>("users/me/sessions");
+  const [savingPrefs, setSavingPrefs] = useState(false);
   const [busy, setBusy] = useState(false);
   const themeMode = useThemeMode();
   const light = useLightTheme();
@@ -173,15 +174,19 @@ export default function Settings() {
         <TabsContent value="appearance" className="stack">
           {data ? (
             <form
+              key={JSON.stringify([data.daily,data.days,data.timezone])}
               className="stack card max-w-2xl"
               onSubmit={async (e) => {
                 e.preventDefault();
+                if (savingPrefs) return;
+                setSavingPrefs(true);
                 const f = new FormData(e.currentTarget);
                 if (
                   await save(
                     "preferences",
                     {
-                      theme: localStorage.theme || "dark",
+                      theme: light ? "light" : "dark",
+                      timezone: String(f.get("timezone")),
                       daily: Number(f.get("daily")),
                       days: f.getAll("days").map(Number),
                       auto_complete: autoComplete,
@@ -191,6 +196,7 @@ export default function Settings() {
                   )
                 )
                   toast.success("Preferences saved");
+                setSavingPrefs(false);
               }}
             >
               <h2>Appearance</h2>
@@ -304,7 +310,11 @@ export default function Settings() {
               </div>
 
               <div className="row wrap pt-1">
-                <Button>Save preferences</Button>
+                <label>Study timezone
+                  <input name="timezone" required maxLength={64} defaultValue={data.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone} />
+                </label>
+                <Button disabled={savingPrefs}>{savingPrefs ? "Saving…" : "Save preferences"}</Button>
+                <Button type="button" variant="secondary" onClick={() => window.dispatchEvent(new CustomEvent("currio:setup", { detail: user.id }))}>Revisit study setup</Button>
                 <Button
                   type="button"
                   variant="ghost"

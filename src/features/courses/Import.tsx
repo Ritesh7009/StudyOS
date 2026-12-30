@@ -94,6 +94,8 @@ function PlaylistThumb({ src, alt }: { src: string; alt: string }) {
   );
 }
 
+import { suggestChapters } from "../../lib/chapters";
+
 function splitLines(raw: string): string[] {
   return raw
     .split(/[\r\n,]+/)
@@ -676,6 +678,29 @@ export default function Import({ scratch = false }: { scratch?: boolean }) {
       next.splice(target, 0, item);
       return next;
     });
+  }
+
+  async function groupByTitle() {
+    const groups = suggestChapters(included.map(i => videos[i].title));
+    if (groups.length < 2 || groups.length > 30) {
+      toast.info("No clear chapter pattern. Try equal modules or a fixed chapter size.");
+      return;
+    }
+    if (!await confirmDialog({
+      title: "Use suggested chapters?",
+      description: "Replace the current grouping with " + groups.length + " editable chapters in playlist order. " +
+        groups.slice(0,4).map(g=>g.title).join(" · "),
+      confirmLabel: "Use chapters",
+    })) return;
+    const assignments = {...videoModuleMap};
+    const chapters = groups.map(group=>{
+      const id = crypto.randomUUID();
+      for (const index of group.indexes) assignments[included[index]] = id;
+      return {id,title:group.title};
+    });
+    setModules(chapters);
+    setVideoModuleMap(assignments);
+    setBulkModuleId(chapters[0].id);
   }
 
   function splitIntoNModules() {
@@ -1579,6 +1604,17 @@ export default function Import({ scratch = false }: { scratch?: boolean }) {
           <div className="stack">
             {step === 2 && (
               <>
+                {!destCourseId && !isMultiModuleActive && (
+                  <section className="quick-import">
+                    <label>Quick import · Course title
+                      <input value={courseTitle} onChange={e=>setCourseTitle(e.target.value)} maxLength={160} />
+                    </label>
+                    <Button disabled={importing || !courseTitle.trim() || !included.length} onClick={handleImportSubmit}>
+                      {importing ? "Saving course…" : "Create course with " + included.length + " selected"}
+                    </Button>
+                    <small>Creates one module in the selected order. Choose Next to customize chapters.</small>
+                  </section>
+                )}
                 {playlistDetails.length > 0 && (
                   <div className="stack !gap-2">
                     {playlistDetails.map((p) => (
@@ -1907,6 +1943,9 @@ export default function Import({ scratch = false }: { scratch?: boolean }) {
                     (tab === "multi" && multiOrg === "custom")) && (
                     <div className="stack">
                       <div className="row wrap">
+                        <div className="row !gap-2">
+                          <Button type="button" variant="secondary" onClick={groupByTitle}>Suggest chapters</Button>
+                        </div>
                         <div className="row !gap-2">
                           <small>Split into</small>
                           <input

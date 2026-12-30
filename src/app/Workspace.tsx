@@ -33,8 +33,10 @@ import {
 import ConfirmDialog from "../components/ui/ConfirmDialog";
 import { open, close, useDialog } from "../stores/dialog";
 import { CourseForm, LessonForm, ModuleForm } from "../features/courses/Forms";
-import { useAuth, useData } from "../services/api";
+import { studyToday } from "../lib/date";
+import { api, qc, useAuth, useData } from "../services/api";
 import useDebounce from "../hooks/useDebounce";
+import type { Prefs } from "../lib/preferences";
 import NewUserOnboarding, { isNewUserOnboardingPending } from "../features/dashboard/NewUserOnboarding";
 import type { Item, Summary } from "../types";
 
@@ -483,19 +485,47 @@ export default function Workspace() {
   const learning = useMatch("/courses/:id/learn/:lid");
   const loc = useLocation();
   const uid = useAuth((s) => s.user?.id);
-  const [showOnboarding, setShowOnboarding] = useState(false);
+  const prefs = useData<Prefs>("preferences").data;
   useEffect(() => {
-    if (uid && isNewUserOnboardingPending(uid)) {
-      setShowOnboarding(true);
-    } else {
-      setShowOnboarding(false);
+    let last = studyToday(prefs?.timezone);
+    const checkDay = () => {
+      const today = studyToday(prefs?.timezone);
+      if (today === last) return;
+      last = today;
+      void qc.invalidateQueries();
+    };
+    const interval = window.setInterval(checkDay, 30000);
+    document.addEventListener("visibilitychange", checkDay);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", checkDay);
+    };
+  }, [prefs?.timezone]);
+  const [setupUid, setSetupUid] = useState<string>();
+  useEffect(() => {
+    const openSetup = (event: Event) => {
+      if (uid && (event as CustomEvent).detail === uid) setSetupUid(uid);
+    };
+    if (uid && prefs) {
+      const localPending = isNewUserOnboardingPending(uid);
+      if (!prefs.onboarding && localPending) {
+        setSetupUid(uid);
+        // Local setup remains available if this account marker cannot sync.
+        void api("preferences","PATCH",{onboarding:"pending"}).catch(()=>undefined);
+      } else if (prefs.onboarding === "pending") {
+        try {
+          if (localStorage.getItem("currio:new-user-onboarding:"+uid) !== "done") setSetupUid(uid);
+        } catch { setSetupUid(uid); }
+      }
     }
-  }, [uid]);
+    window.addEventListener("currio:setup", openSetup);
+    return () => window.removeEventListener("currio:setup", openSetup);
+  }, [uid, prefs]);
   return (
     <>
       <ConfirmDialog />
-      {uid && showOnboarding && (
-        <NewUserOnboarding uid={uid} onClose={() => setShowOnboarding(false)} />
+      {uid && setupUid === uid && prefs && (
+        <NewUserOnboarding key={uid} prefs={prefs} uid={uid} onClose={() => setSetupUid(undefined)} />
       )}
       <Suspense fallback={<Loading />}>
         <Dialogs />

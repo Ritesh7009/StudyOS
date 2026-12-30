@@ -21,6 +21,7 @@ import {
   FEEDBACK_CATEGORIES,
   formatFeedbackMarkdown,
 } from "../../lib/mistakeHelpers";
+import { redactReport, shareFeedback } from "../../lib/shareFeedback";
 import { sanitizeRoutePath } from "../../lib/safeRedirect";
 import type {
   BetaFeedbackItem,
@@ -156,6 +157,7 @@ function FeedbackModal({
 export default function BetaFeedback() {
   const loc = useLocation();
   const { data, error, refetch, isFetching } = useData<BetaFeedbackItem[]>("feedback");
+  const [report, review] = useState<string | null>(null);
   const [catFilter, setCatFilter] = useState("all");
   const [prioFilter, setPrioFilter] = useState("all");
   const [editing, setEditing] = useState<BetaFeedbackItem | "new" | null>(null);
@@ -233,9 +235,27 @@ export default function BetaFeedback() {
   }
 
   if (!data) return <ListPageSkeleton kind="settings" />;
+  const safe = data.map(shareFeedback);
+  const support = import.meta.env.VITE_SUPPORT_EMAIL?.trim();
+  const canEmail = /^[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[A-Za-z]{2,}$/.test(support || "");
 
   return (
     <div className="stack">
+      {report !== null && <Modal title="Review feedback" close={()=>review(null)}>
+        <div className="stack">
+          <label>Report for the developer
+            <textarea rows={12} value={report} onChange={e=>review(e.target.value)} />
+          </label>
+          <small>Remove personal details before sharing. You control when to send.</small>
+          <Button disabled={!report.trim()} onClick={async()=>{
+            try {
+              await navigator.clipboard.writeText(redactReport(report));
+              toast.success("Copied to clipboard");
+            } catch { toast.error("Clipboard unavailable. Select the text to copy it."); }
+          }}>Copy reviewed report</Button>
+          {canEmail && report.trim() && <a className="btn secondary" href={"mailto:"+support+"?subject=Currio%20feedback&body="+encodeURIComponent(redactReport(report))}>Open email draft</a>}
+        </div>
+      </Modal>}
       <header className="row wrap !gap-3">
         <div className="grow stack !gap-0.5">
           <h1>Beta feedback</h1>
@@ -251,7 +271,7 @@ export default function BetaFeedback() {
               variant="secondary"
               onClick={async () => {
                 try {
-                  await navigator.clipboard.writeText(formatFeedbackMarkdown(data));
+                  await navigator.clipboard.writeText(formatFeedbackMarkdown(safe));
                   toast.success("Copied sanitized Markdown report to clipboard");
                 } catch {
                   toast.error("Could not copy report. Use Download Markdown instead.");
@@ -263,7 +283,7 @@ export default function BetaFeedback() {
             </Button>
             <Button
               variant="secondary"
-              onClick={() => download("currio-beta-feedback.json", data)}
+              onClick={() => download("currio-beta-feedback.json", safe)}
             >
               <Download />
               JSON
@@ -271,7 +291,7 @@ export default function BetaFeedback() {
             <Button
               variant="secondary"
               onClick={() =>
-                download("currio-beta-feedback.md", formatFeedbackMarkdown(data))
+                download("currio-beta-feedback.md", formatFeedbackMarkdown(safe))
               }
             >
               <Download />
@@ -332,6 +352,7 @@ export default function BetaFeedback() {
                   </small>
                 </div>
                 <div className="row wrap !gap-1.5">
+                  <Button variant="secondary" onClick={()=>review(formatFeedbackMarkdown([shareFeedback(item)]) + "\nExpected behaviour\n")}>Review &amp; share</Button>
                   <Button
                     variant="secondary"
                     disabled={Boolean(rowBusy[item.id])}

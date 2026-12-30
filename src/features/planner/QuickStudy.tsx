@@ -65,11 +65,13 @@ export default function QuickStudy() {
 
   const courses = useData<Summary[]>("courses");
   const currentCourse =
+    courses.data?.find(c=>c.id===params.get("course") && !c.archived && c.count && (!c.total || c.done<c.total)) ??
     courses.data?.find((c) => c.lastLessonId && !c.archived) ??
     courses.data?.find((c) => c.count > 0 && !c.archived) ??
     null;
   const full = useData<Full>("courses/" + currentCourse?.id, !!currentCourse?.count);
-  const currentLesson = full.data ? latest(full.data) : null;
+  const currentLesson = full.data?.modules.flatMap(m=>m.lessons).find(l=>l.id===params.get("lesson") && !l.progress?.completed)
+    ?? (full.data ? latest(full.data) : null);
   const analytics = useData<AnalyticsData>("analytics");
   const practice = useData<PracticeItem[]>("practice");
   const tasks = useData<Task[]>("tasks");
@@ -130,7 +132,7 @@ export default function QuickStudy() {
         lesson_id: p.lesson_id,
         created_at: p.created_at,
         scheduled_date:
-          (p as { scheduled_date?: string | null }).scheduled_date ??
+          p.scheduled_date ??
           (p.lesson_id ? earliestPracticeTaskByLesson.get(p.lesson_id) : undefined) ??
           null,
       }));

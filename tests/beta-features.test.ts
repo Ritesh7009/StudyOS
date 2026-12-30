@@ -825,3 +825,26 @@ test("buildQuickStudyPlan handles all 17 prioritization, invariance, edge, and r
   assert.equal(onlyFuture.reduce((s, x) => s + x.minutes, 0), 30);
 });
 
+
+test("structured week and dates take priority over legacy title order", async () => {
+  const { practiceOrder } = await import("../src/lib/workload.ts");
+  const first = {title:"W9", done:false,week:1};
+  const second = {title:"W1",done:false,week:3};
+  assert.ok(practiceOrder(first,second)<0);
+  assert.ok(practiceOrder(first,{...second,scheduled_date:"2027-03-01"})>0);
+});
+
+test("shareable feedback omits IDs, query strings and credential values", async () => {
+  const { shareFeedback } = await import("../src/lib/shareFeedback.ts");
+  const safe = shareFeedback({id:"private",category:"Bug",priority:"high",title:"Issue",
+    created_at:"today",updated_at:"today",description:"password=hidden",repro_steps:"me@example.org",
+    route:"/courses/private/learn/lesson?token=hidden",resolved:false});
+  assert.equal(safe.route,"/courses");
+  assert.doesNotMatch(JSON.stringify(safe),/private"|hidden|example.org|lesson/);
+});
+
+test("chapter suggestions retain source order across repeated topics",async()=>{
+  const {suggestChapters}=await import("../src/lib/chapters.ts");
+  const chapters=suggestChapters(["01. Types: strings","Types: numbers","Loops - for","Types: arrays"]);
+  assert.deepEqual(chapters.map(c=>c.indexes),[[0,1],[2],[3]]);
+});

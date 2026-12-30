@@ -66,3 +66,16 @@ test("reminders honor timezone, lead time, completed and canceled blocks",()=>{
   assert.equal(activeSchedule([task],start+1).length,1);
   assert.equal(activeSchedule([{...task,timeZone:"Invalid/Zone"}],start).length,0);
 });
+
+test("configured zone survives device offset differences across midnight, year and DST",async()=>{
+  const {setStudyZone,studyToday,calendarDates}=await import("../src/lib/date.ts");
+  try {
+    setStudyZone("Asia/Kolkata");
+    assert.equal(studyToday(undefined,new Date("2026-12-31T18:29:59Z")),"2026-12-31");
+    assert.equal(studyToday(undefined,new Date("2026-12-31T18:30:00Z")),"2027-01-01");
+    setStudyZone("America/New_York");
+    assert.equal(studyToday(undefined,new Date("2027-01-01T02:00:00Z")),"2026-12-31");
+    assert.deepEqual(calendarDates(3,"2027-03-13"),["2027-03-13","2027-03-14","2027-03-15"]);
+    assert.deepEqual(calendarDates(2,"2028-02-29"),["2028-02-29","2028-03-01"]);
+  } finally { setStudyZone(); }
+});

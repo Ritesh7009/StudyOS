@@ -30,6 +30,8 @@ import { Button } from "../ui/button";
 import { EASE_CURRIO, SPRING_SNAPPY } from "../ui/Motion";
 import { DynamicIsland } from "../ui/effects";
 import { AnimatedSidebarGlyph } from "../ui/skiper";
+import { collectDeviceDrafts } from "../../lib/storage";
+import { confirmDialog } from "../../stores/confirm";
 import { accept, save, useAuth, useData } from "../../services/api";
 import { formatShortcutHint } from "../../lib/validation";
 import type { Summary } from "../../types";
@@ -320,6 +322,12 @@ export default function Shell({
                   type="button"
                   className="row py-1 px-1.5 rounded interactive text-left text-[var(--danger)]"
                   onClick={async () => {
+                    const hasDrafts = collectDeviceDrafts(user.id).some(d => /:(note|practice)-draft:/.test(d.key));
+                    if (hasDrafts && !await confirmDialog({
+                      title:"Sign out and clear local drafts?",
+                      description:"This device has note or practice drafts. Save or export them before signing out to keep your work.",
+                      confirmLabel:"Clear drafts and sign out", cancelLabel:"Keep editing", destructive:true,
+                    })) return;
                     if (await save("auth/logout", {}, "POST", false)) {
                       accept();
                       location.replace("/");

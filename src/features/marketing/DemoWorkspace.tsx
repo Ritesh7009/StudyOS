@@ -82,7 +82,7 @@ const PY_KEYWORDS = new Set([
 
 function highlightPythonLine(line: string): ReactNode[] {
   const parts: ReactNode[] = [];
-  const tokenRe = /("(?:\\.|[^"])*"|'(?:\\.|[^'])*'|\b\d+\b|\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
+  const tokenRe = /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b\d+\b|\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
   let last = 0;
   let m: RegExpExecArray | null;
   let idx = 0;

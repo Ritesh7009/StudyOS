@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowRight, Check, BookOpen, CalendarDays, Compass } from "lucide-react";
 import { Modal } from "../../components/ui/common";
 import { Button } from "../../components/ui/button";
+import type { Prefs } from "../../lib/preferences";
 import { save } from "../../services/api";
 
 const SUBJECT_CHOICES = [
@@ -44,27 +45,28 @@ export function clearNewUserOnboarding(uid: string) {
 }
 
 export default function NewUserOnboarding({
-  uid,
+  uid, prefs,
   onClose,
 }: {
+  prefs: Prefs;
   uid: string;
   onClose: () => void;
 }) {
   const nav = useNavigate();
   const reduced = useReducedMotion();
   const [step, setStep] = useState(0);
-  const [subject, setSubject] = useState<string>("Programming");
-  const [dailyMinutes, setDailyMinutes] = useState<number>(45);
-  const [activeDays, setActiveDays] = useState<string[]>(["1", "2", "3", "4", "5"]);
+  const [subject, setSubject] = useState<string>(prefs.preferred_subject || "Programming");
+  const [dailyMinutes, setDailyMinutes] = useState<number>(prefs.daily);
+  const [activeDays, setActiveDays] = useState<string[]>(prefs.days.map(String));
   const [busy, setBusy] = useState(false);
 
-  const detectedTz =
-    typeof Intl !== "undefined"
-      ? Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
-      : "UTC";
+  const [failed, setFailed] = useState(false);
+  const detectedTz = prefs.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
   function skip() {
+    if (busy) return;
     clearNewUserOnboarding(uid);
+    if (step !== 2 && prefs.onboarding !== "done") void save("preferences", { onboarding: "skipped" }, "PATCH");
     onClose();
   }
 
@@ -81,20 +83,20 @@ export default function NewUserOnboarding({
   async function savePreferencesAndAdvance() {
     setBusy(true);
     try {
-      await save(
-        "settings",
-        {
-          daily_goal_minutes: dailyMinutes,
-          timezone: detectedTz,
-          preferred_subject: subject,
-          study_weekdays: activeDays,
-        },
-        "PATCH",
-        false,
-      );
+      const result = await save<{ok: boolean}>("preferences", {
+        daily: dailyMinutes, days: activeDays.map(Number), timezone: detectedTz,
+        preferred_subject: subject, onboarding: "done",
+      }, "PATCH");
+      if (!result?.ok) {
+        setFailed(true);
+        return;
+      }
+      clearNewUserOnboarding(uid);
+      setStep(2);
+    } catch {
+      setFailed(true);
     } finally {
       setBusy(false);
-      setStep(2);
     }
   }
 
@@ -105,7 +107,9 @@ export default function NewUserOnboarding({
   }
 
   return (
-    <Modal title="Set up your workspace" close={skip}>
+    <Modal title="Set up your workspace" close={onClose} lockClose={busy}
+      dirty={step!==2 && (dailyMinutes!==prefs.daily || subject!==(prefs.preferred_subject || "Programming") ||
+        activeDays.slice().sort().join()!==prefs.days.map(String).sort().join())}>
       <div className="stack !gap-4">
         <div className="row justify-between text-xs muted" aria-label={`Step ${step + 1} of 3`}>
           <span className="row !gap-1.5 font-medium text-[var(--text)]">
@@ -139,8 +143,7 @@ export default function NewUserOnboarding({
               className="stack !gap-3"
             >
               <p className="text-sm muted m-0">
-                Choose your main focus so Currio can tailor accent cues and suggestions. You can
-                mix as many subjects as you like.
+                Choose your preferred subject. You can study any topic and update this choice in Settings.
               </p>
               <div className="grid grid-cols-2 gap-2">
                 {SUBJECT_CHOICES.map((choice) => {
@@ -195,9 +198,9 @@ export default function NewUserOnboarding({
                 </span>
                 <input
                   type="range"
-                  min={15}
-                  max={180}
-                  step={15}
+                  min={Math.min(15,prefs.daily)}
+                  max={Math.max(300,prefs.daily)}
+                  step={prefs.daily % 15 === 0 ? 15 : 1}
                   value={dailyMinutes}
                   onChange={(e) => setDailyMinutes(Number(e.target.value))}
                 />
@@ -225,13 +228,15 @@ export default function NewUserOnboarding({
                   })}
                 </div>
               </div>
-              <small className="muted">Detected timezone: {detectedTz}</small>
+              {failed && <p role="alert">Couldn’t save your choices. Check your connection and retry.</p>}
+              <Button type="button" variant="ghost" disabled={busy} onClick={skip}>Skip setup</Button>
+              <small className="muted">Study timezone: {detectedTz}</small>
               <div className="row justify-between pt-2">
-                <Button type="button" variant="ghost" onClick={() => setStep(0)}>
+                <Button type="button" variant="ghost" disabled={busy} onClick={() => setStep(0)}>
                   Back
                 </Button>
                 <Button type="button" disabled={busy} onClick={() => void savePreferencesAndAdvance()}>
-                  {busy ? "Saving…" : "Save & continue"}
+                  {busy ? "Saving…" : failed ? "Retry" : "Save & continue"}
                   <ArrowRight />
                 </Button>
               </div>

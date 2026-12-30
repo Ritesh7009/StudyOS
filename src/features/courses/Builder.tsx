@@ -140,12 +140,17 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
     [checked, select] = useState<string[]>([]),
     [fold, collapse] = useState<string[]>([]),
     [target, choose] = useState(""),
+    [lessonView, setLessonView] = useState("all"),
     [filter, setFilter] = useState(""),
     [expandedLimits, setExpandedLimits] = useState<Record<string, number>>({}),
     [moveDelMod, setMoveDelMod] = useState<Module | null>(null),
     [moveDelTarget, setMoveDelTarget] = useState(""),
     [moveDelBusy, setMoveDelBusy] = useState(false);
   const bookmarks = useData<Item[]>("bookmarks");
+  const practice = useData<{ lesson_id: string | null }[]>("practice");
+  const notes = useData<{ lesson_id: string | null }[]>("notes");
+  const exercises = new Set(practice.data?.map(p=>p.lesson_id));
+  const annotated = new Set(notes.data?.map(n=>n.lesson_id));
   const bookmarkedSet = new Set((bookmarks.data || []).map((b) => b.id));
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -267,7 +272,7 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
   const q = filter.trim().toLowerCase();
 
   function block(m: Module, i: number) {
-    const visibleLessons =
+    const matching =
       q && !m.title.toLowerCase().includes(q)
         ? m.lessons.filter(
             (l) =>
@@ -275,10 +280,21 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
               l.kind.toLowerCase().includes(q),
           )
         : m.lessons;
-    if (q && !visibleLessons.length && !m.title.toLowerCase().includes(q))
+    const visibleLessons = matching.filter(l => {
+      switch (lessonView) {
+        case "pending": return !l.progress?.completed;
+        case "bookmarks": return bookmarkedSet.has(l.id);
+        case "practice": return exercises.has(l.id);
+        case "notes": return annotated.has(l.id);
+        case "required": return l.required;
+        case "optional": return !l.required;
+        default: return true;
+      }
+    });
+    if (!visibleLessons.length && (lessonView !== "all" || (q && !m.title.toLowerCase().includes(q))))
       return null;
 
-    const hidden = !q && fold.includes(m.id);
+    const hidden = !q && lessonView === "all" && fold.includes(m.id);
     const modStats = progress(m.lessons);
     const modDur = m.lessons.reduce((sum, x) => sum + (x.duration || 0), 0);
     const head = (
@@ -293,7 +309,10 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
           <ChevronDown
             className={hidden ? "-rotate-90 shrink-0" : "shrink-0"}
           />
+          {active?.module_id === m.id && <small className="muted">Current</small>}
+          <span className="module-index" aria-hidden="true">{i+1}</span>
           <strong className="truncate">{m.title}</strong>
+          {!!m.lessons.length && <progress className="module-meter" aria-label={m.title + " progress"} value={modStats.percent} max={100} />}
           <small className="mod-stats shrink-0 tabular">
             {m.lessons.length}
             {modDur > 0 ? " · " + time(modDur) : ""}
@@ -422,7 +441,10 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
                     <FileText className="shrink-0" />
                   )}
                   <span className="truncate">
-                    {l.title}
+                    <span>{l.title}</span>
+                    <small className="block truncate">
+                      {[l.required ? "Required" : "Optional", l.kind, bookmarkedSet.has(l.id) && "Bookmarked", annotated.has(l.id) && "Notes", exercises.has(l.id) && "Practice"].filter(Boolean).join(" · ")}
+                    </small>
                     {l.original && l.title !== l.original && (
                       <small className="block">Original · {l.original}</small>
                     )}
@@ -779,12 +801,21 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
       )}
 
       {lessons.length > 0 && (
+        <div className="row wrap curriculum-filters">
+        <select aria-label="Lesson status" value={lessonView} onChange={e=>setLessonView(e.target.value)}>
+          <option value="all">All lessons</option><option value="pending">Incomplete</option>
+          <option value="bookmarks">Bookmarked</option>
+          <option value="notes">With notes</option>
+          <option value="practice">With practice</option>
+          <option value="required">Required</option><option value="optional">Optional</option>
+        </select>
         <input
           placeholder="Filter lessons or types inside this course…"
           aria-label="Filter course lessons"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
+        </div>
       )}
 
       {checked.length > 0 && (

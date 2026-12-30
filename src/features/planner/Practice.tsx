@@ -1,3 +1,4 @@
+import { studyToday } from "../../lib/date";
 import { practiceOrder } from "../../lib/workload";
 import { confirmDialog } from "../../stores/confirm";
 import { useState, useEffect, useRef } from "react";
@@ -243,6 +244,8 @@ function PracticeModal({
     editing?.correct_answer || (editing?.kind === "True/False" ? "True" : ""),
   );
   const [language, setLanguage] = useState(initialLanguage);
+  const [scheduled, schedule] = useState(editing?.scheduled_date || "");
+  const [week, changeWeek] = useState(String(editing?.week || ""));
   const [starterCode, setStarterCode] = useState(initialStarterCode);
   const [examples, setExamples] = useState(initialExamples);
   const [constraints, setConstraints] = useState(initialConstraints);
@@ -267,6 +270,7 @@ function PracticeModal({
         (editing?.correct_answer ||
           (editing?.kind === "True/False" ? "True" : ""))) ||
     language !== initialLanguage ||
+    scheduled !== (editing?.scheduled_date || "") || week !== String(editing?.week || "") ||
     starterCode !== initialStarterCode ||
     examples !== initialExamples ||
     constraints !== initialConstraints ||
@@ -340,6 +344,7 @@ function PracticeModal({
                 ? { correct_answer: correctAnswer || "True" }
                 : {}),
             language: language.trim(),
+            scheduled_date: scheduled || null, week: week ? Number(week) : null,
             starter_code: starterCode,
             examples: examples.trim(),
             constraints: constraints.trim(),
@@ -400,6 +405,10 @@ function PracticeModal({
               placeholder="e.g. AsyncIO, SQL Joins"
             />
           </label>
+        </div>
+        <div className="pair">
+          <label>Practice date<input type="date" value={scheduled} onChange={e=>schedule(e.target.value)} /></label>
+          <label>Week number<input type="number" min={1} max={999} value={week} onChange={e=>changeWeek(e.target.value)} /></label>
         </div>
         {!lesson && !editing?.lesson_id && (
           <label>
@@ -625,7 +634,8 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
   const [tab, setTab] = useState<PracticeTab>("all");
   const [search, setSearch] = useState("");
   const [topicFilter, setTopicFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | "open" | "done">(
+  const today = studyToday();
+  const [statusFilter, setStatusFilter] = useState<string>(
     "all",
   );
   const [submittingId, setSubmittingId] = useState<string | null>(null);
@@ -683,6 +693,9 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
       return false;
     if (tab === "assignments" && t.kind !== "Assignment") return false;
     if (tab === "milestones" && t.kind !== "Project milestone") return false;
+    if (statusFilter === "today" && (t.done || t.scheduled_date !== today)) return false;
+    if (statusFilter === "overdue" && (t.done || !t.scheduled_date || t.scheduled_date >= today)) return false;
+    if (statusFilter === "upcoming" && (t.done || !t.scheduled_date || t.scheduled_date <= today)) return false;
     if (statusFilter === "open" && t.done) return false;
     if (statusFilter === "done" && !t.done) return false;
     if (q && !`${t.title} ${t.topic || ""} ${t.kind}`.toLowerCase().includes(q))
@@ -714,6 +727,18 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
 
       {!lesson && <PracticeSectionNav />}
 
+      {!lesson && !!data?.length && <div className="study-summary" role="group" aria-label="Practice schedule">
+        {([
+          ["today","Today",data.filter(p=>!p.done && p.scheduled_date===today).length],
+          ["overdue","Overdue",data.filter(p=>!p.done && p.scheduled_date && p.scheduled_date<today).length],
+          ["upcoming","Upcoming",data.filter(p=>!p.done && p.scheduled_date && p.scheduled_date>today).length],
+          ["done","Completed",doneCount],
+        ] as const).map(([id,label,n])=>
+          <button key={id} aria-pressed={statusFilter===id} onClick={()=>{
+            setStatusFilter(statusFilter===id?"all":id);
+            setTab("all"); setTopicFilter(""); setSearch("");
+          }}>{label}<strong>{n}</strong></button>)}
+      </div>}
       {!lesson && missingItemNotice && (
         <div className="card row wrap !gap-2" role="status">
           <span className="grow text-sm">{missingItemNotice}</span>
@@ -787,10 +812,13 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
             aria-label="Filter practice status"
             value={statusFilter}
             onChange={(e) =>
-              setStatusFilter(e.target.value as "all" | "open" | "done")
+              setStatusFilter(e.target.value)
             }
           >
             <option value="all">All statuses</option>
+            <option value="today">Today</option>
+            <option value="overdue">Overdue</option>
+            <option value="upcoming">Upcoming</option>
             <option value="open">Incomplete</option>
             <option value="done">Completed</option>
           </select>
@@ -810,9 +838,9 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
             </h3>
           </div>
           <p className="text-sm">
-            Create quizzes, short-answer drills, coding exercises, or project
-            checklists.
+            {data?.length ? "Try another topic, status or exercise type." : "Create quizzes, short-answer drills, coding exercises, or project checklists."}
           </p>
+          {!data?.length && <Button className="w-fit" variant="secondary" onClick={()=>setAdd(true)}>Create an exercise</Button>}
         </div>
       ) : (
         items.map((t) => {
@@ -855,7 +883,7 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
                     {t.title}
                   </span>
                 </label>
-                <small>{[t.kind, t.topic].filter(Boolean).join(" · ")}</small>
+                <small>{[t.kind, t.topic, t.week && "Week "+t.week, t.scheduled_date].filter(Boolean).join(" · ")}</small>
                 <div className="row !gap-0">
                   <Icon
                     title="Edit practice"

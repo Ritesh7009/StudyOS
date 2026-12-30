@@ -288,7 +288,7 @@ test("saving the same timer twice creates one immutable study session", async ()
     lesson_id: "lesson",
     seconds: 90,
   };
-  await create("sessions", interval);
+  await Promise.all([create("sessions", interval), create("sessions", interval)]);
   await create("sessions", interval);
   await assert.rejects(create("sessions", { ...interval, seconds: 91 }));
   assert.equal((await api("sessions")).length, 1);
@@ -418,4 +418,108 @@ test("plan preview respects occupied time and leaves overflow unscheduled", asyn
   const fit = await preview("2099-01-06");
   assert.equal(fit.unrealistic,false);
   assert.deepEqual(fit.items.map((i:{minutes:number}) => i.minutes),[30,60]);
+});
+
+test("setup preferences survive reload and invalid partial edits preserve the account", async () => {
+  const root = await login();
+  await patch("preferences",{daily:90,days:[0,2,6],timezone:"Asia/Kolkata",preferred_subject:"Design",onboarding:"done"});
+  await patch("preferences",{auto_next:true});
+  for (const invalid of [{days:[]},{days:[1,1]},{daily:0},{daily:1441},{timezone:"Invalid/Zone"}])
+    await assert.rejects(patch("preferences",invalid));
+  clearStudyCache();
+  assert.deepEqual(await api("preferences"),{daily:90,days:[0,2,6],timezone:"Asia/Kolkata",preferred_subject:"Design",onboarding:"done",theme:"dark",auto_next:true,auto_complete:false});
+  assert.equal((await root.get()).get("daily"),90);
+});
+
+test("fill routine preserves parent capacity, splits lessons and rejects stale or overloaded edits", async () => {
+  await login();
+  await patch("preferences",{daily:120, days:[1,2]});
+  const c = await create("courses",{title:"Algorithms"});
+  const m = await create("courses/"+c.id+"/modules",{title:"Search"});
+  for (const duration of [1800,7200]) await create("modules/"+m.id+"/lessons",{title:"Lesson "+duration,duration});
+  const start="2099-01-05", end="2099-01-06";
+  const routine={id:"study",kind:"Study",courseId:c.id,title:"Search",startDate:start,endDate:end,weekdays:[1,2],startMinute:540,minutes:120,timeZone:"Asia/Kolkata",reminderMinutes:10,archived:false};
+  const {items}=await create("routines/preview",{routine,from:start});
+  await create("routines/apply",{routine,from:start,approved:items.map((t:{id:string})=>t.id)});
+  const options={mode:"fill",course_id:c.id,start,end};
+  const preview=await create("planner/preview",options);
+  assert.deepEqual(preview.items.map((i:{minutes:number})=>i.minutes),[30,90,30]);
+  const apply=(rows:object[])=>create("planner/apply",{options,items:rows,fingerprint:preview.fingerprint});
+  await assert.rejects(apply([{...preview.items[0],minutes:121}]),/capacity/);
+  await assert.rejects(apply([preview.items[0],preview.items[0]]),/repeated/);
+  await apply(preview.items);
+  await assert.rejects(patch("tasks/"+items[0].id,{course_id:null}),/allocated/);
+  await assert.rejects(apply(preview.items),/changed/);
+  const tasks=await api("tasks");
+  assert.equal(tasks.length,2);
+  assert.equal(tasks.find((t:{date:string})=>t.date===start).allocations.length,2);
+  assert.equal((await api("analytics")).planned_total_minutes,240);
+  assert.equal((await create("planner/preview",options)).items.length,0);
+});
+
+test("free capacity and replacement recheck edited dates, completed work and concurrent changes",async()=>{
+  await login();
+  await patch("preferences",{daily:60,days:[1,2]});
+  const c=await create("courses",{title:"Test course"});
+  const m=await create("courses/"+c.id+"/modules",{title:"Module"});
+  const lesson=await create("modules/"+m.id+"/lessons",{title:"First",duration:1800});
+  const start="2099-01-05";
+  const options={course_id:c.id,mode:"free",start,end:"2099-01-06"};
+  const plan=await create("planner/preview",options);
+  const apply=(items:object[])=>create("planner/apply",{items,options,fingerprint:plan.fingerprint});
+  await assert.rejects(apply([{...plan.items[0],date:"2099-01-07"}]),/active study/);
+  await assert.rejects(apply([{...plan.items[0],minutes:61}]),/capacity/);
+  const manual=await create("tasks",{date:start,title:"Practice",minutes:15});
+  await assert.rejects(apply(plan.items),/changed/);
+  const fresh=await create("planner/preview",options);
+  await create("planner/apply",{...fresh,options});
+  const replace={...options,mode:"replace"};
+  await assert.rejects(create("planner/preview",{...replace,replace_ids:[manual.id]}),/Select a future/);
+  const preview=await create("planner/preview",replace);
+  assert.equal(preview.replaceIds.length,1);
+  await assert.rejects(create("planner/apply",{...preview,options:replace}),/Select which/);
+  await create("planner/apply",{...preview,options:{...replace,replace_ids:preview.replaceIds}});
+  const rows=await api("tasks");
+  assert.equal(rows.length,2);
+  assert.ok(rows.some((row:{id:string})=>row.id===manual.id));
+  const again=await create("planner/preview",replace);
+  await create("lessons/"+lesson.id+"/complete",{});
+  await assert.rejects(create("planner/apply",{...again,options:{...replace,replace_ids:again.replaceIds}}),/changed/);
+});
+
+test("explicit archive transfer preserves completed blocks and moves only future open routine blocks",async()=>{
+  await login();
+  const source=await create("courses",{title:"Old"});
+  const target=await create("courses",{title:"New"});
+  const from="2099-01-05";
+  const routine={id:"weekday",kind:"Study",courseId:source.id,title:"Reading",startDate:from,endDate:"2099-01-06",weekdays:[1,2],startMinute:540,minutes:60,timeZone:"UTC",reminderMinutes:null,archived:false};
+  const {items}=await create("routines/preview",{routine,from});
+  await create("routines/apply",{routine,from,approved:items.map((t:{id:string})=>t.id)});
+  await patch("tasks/"+items[0].id,{done:true});
+  await patch("courses/"+source.id,{archived:true,transfer_to:target.id});
+  assert.equal((await api("routines"))[0].courseId,target.id);
+  const tasks=await api("tasks");
+  assert.equal(tasks.find((t:{done:boolean})=>t.done).course_id,source.id);
+  assert.equal(tasks.find((t:{done:boolean})=>!t.done).course_id,target.id);
+});
+
+test("moving a lesson across modules keeps its ID, bookmark and playback progress", async()=>{
+  await login();
+  const course = await create("courses",{title:"Move study"});
+  const path = "courses/"+course.id;
+  const a = await create(path+"/modules",{title:"Original"});
+  const b = await create(path+"/modules",{title:"Destination"});
+  const lesson = await create("modules/"+a.id+"/lessons",{title:"Move me"});
+  await api("lessons/"+lesson.id+"/progress","PUT",{seconds:37,course_id:course.id});
+  await create("bookmarks",{lesson_id:lesson.id});
+  const before = await api(path);
+  await api(path+"/outline","PUT",{
+    previous:{[a.id]:[lesson.id],[b.id]:[]}, modules:{[a.id]:[],[b.id]:[lesson.id]},
+    version:before.version, remove:[],
+  });
+  const after = await api(path);
+  assert.equal(after.modules[0].lessons.length,0);
+  assert.equal(after.modules[1].lessons[0].id,lesson.id);
+  assert.equal(after.modules[1].lessons[0].progress.seconds,37);
+  assert.equal((await api("bookmarks"))[0].lesson_id,lesson.id);
 });
