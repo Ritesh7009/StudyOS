@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useState, type MouseEvent } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowRight,
   BookOpen,
   CalendarDays,
   ChartNoAxesColumnIncreasing,
+  Check,
   Layers,
   LayoutDashboard,
   Maximize,
@@ -14,6 +15,7 @@ import {
   Menu,
   Pause,
   Play,
+  Sparkles,
   X,
 } from "lucide-react";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
@@ -21,12 +23,17 @@ import { useAuth } from "../../services/api";
 import { Theme } from "../../components/ui/common";
 import { FlipCard } from "../../components/ui/Motion";
 import KnowledgeMotion from "./KnowledgeMotion";
-import LearningStack3D from "./LearningStack3D";
 import PlaylistTransformation from "./PlaylistTransformation";
 import LegalModal, { type LegalTopic } from "./LegalModal";
+import { DemoShutterCover, type DemoTransitionPayload } from "./DemoTransition";
 import { ScrollProgress } from "../../components/ui/effects";
-import { SpringAccordion } from "../../components/ui/skiper";
-import { ShowcaseTabProgress } from "../../components/ui/flagship";
+import { ExpandOnHoverRail, SpringAccordion } from "../../components/ui/skiper";
+import {
+  ShowcaseTabProgress,
+  StickyCardStack,
+  SvgScrollSpine,
+  WordRevealText,
+} from "../../components/ui/flagship";
 import { courses, courseNames, subjects, type Subject } from "./sample";
 import editingCover from "../../assets/images/course_cover_editing_1798464870876.webp";
 import photoFallback from "../../assets/images/course_cover_photo_1798464870222.webp";
@@ -78,6 +85,47 @@ const FAQ_ITEMS = [
   },
 ];
 
+const CYCLE_STEPS = [
+  {
+    n: "01",
+    title: "Organize",
+    copy: "Group playlists, articles, and guides into structured courses and modules.",
+    meta: "Import → Modules",
+  },
+  {
+    n: "02",
+    title: "Plan",
+    copy: "Fit realistic study sessions into your actual daily time limit.",
+    meta: "Daily budget",
+  },
+  {
+    n: "03",
+    title: "Learn",
+    copy: "Watch distraction-free and capture timestamped Markdown notes.",
+    meta: "Player + Notes",
+  },
+  {
+    n: "04",
+    title: "Practice",
+    copy: "Solve problems, save drafts, and log recurring mistakes.",
+    meta: "Active recall",
+  },
+  {
+    n: "05",
+    title: "Review",
+    copy: "Revisit flashcards and tricky concepts on a calm spaced schedule.",
+    meta: "Spaced retention",
+  },
+];
+
+const ROADMAP_PHASES = [
+  { n: "01", title: "Python fundamentals", meta: "Weeks 1–3 · Core syntax & typing" },
+  { n: "02", title: "Databases & SQL", meta: "Weeks 4–5 · Schema design & indexing" },
+  { n: "03", title: "FastAPI services", meta: "Weeks 6–8 · REST APIs & validation" },
+  { n: "04", title: "Backend projects", meta: "Weeks 9–10 · Auth, testing & queues" },
+  { n: "05", title: "Interview preparation", meta: "Weeks 11–12 · System design & DSA" },
+];
+
 const SAMPLE_WEEK_BARS = [
   { day: "Mon", min: 45, pct: 58 },
   { day: "Tue", min: 60, pct: 78 },
@@ -112,9 +160,56 @@ export default function Landing() {
     : "/login?next=%2Fcourses%2Fimport%3Fmethod%3Dplaylist";
   const demo = "/demo?subject=" + subject + "&lesson=" + lesson.id;
 
+  const navigate = useNavigate();
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [legal, setLegal] = useState<LegalTopic | null>(null);
+  const [demoPortal, setDemoPortal] = useState<DemoTransitionPayload | null>(null);
+
+  const DEMO_ACCENTS: Record<Subject, string> = {
+    editing: "#9b6610",
+    photo: "#227a72",
+    python: "#315fad",
+    math: "#6d4aa3",
+  };
+
+  const handleDemoCovered = useCallback(
+    (target: DemoTransitionPayload) => {
+      navigate(target.href, {
+        state: {
+          revealDemo: true,
+          transitionTitle: target.title,
+          transitionSubject: target.subjectLabel,
+        },
+      });
+    },
+    [navigate],
+  );
+
+  const handleDemoClick = (
+    e: MouseEvent<HTMLAnchorElement>,
+    href: string,
+    titleOverride?: string,
+  ) => {
+    if (
+      reduced ||
+      e.metaKey ||
+      e.ctrlKey ||
+      e.shiftKey ||
+      e.altKey ||
+      e.button !== 0 ||
+      e.defaultPrevented
+    ) {
+      return;
+    }
+    e.preventDefault();
+    setDemoPortal({
+      href,
+      title: titleOverride || courseNames[subject],
+      subjectLabel: subjects[subject],
+      accent: DEMO_ACCENTS[subject],
+    });
+  };
 
   // Interactive preview controls (strictly local sample state)
   const [editPlayhead, setEditPlayhead] = useState(38);
@@ -259,7 +354,12 @@ export default function Landing() {
                 <span className="lp-cta-swatch" aria-hidden="true" />
                 <span>{signedIn ? "Open workspace" : "Create your first course"}</span>
               </Link>
-              <Link to={demo} state={{ revealDemo: true }} className="lp-hero-demo-link">
+              <Link
+                to={demo}
+                state={{ revealDemo: true }}
+                className="lp-hero-demo-link"
+                onClick={(e) => handleDemoClick(e, demo)}
+              >
                 Try a sample course
               </Link>
             </div>
@@ -484,12 +584,18 @@ export default function Landing() {
                     )}
 
                     <div className="lp-frame-actions">
-                      <Link to={demo} state={{ revealDemo: true }} className="lp-btn lp-btn-primary lp-btn-sm">
+                      <Link
+                        to={demo}
+                        state={{ revealDemo: true }}
+                        className="lp-btn lp-btn-primary lp-btn-sm"
+                        onClick={(e) => handleDemoClick(e, demo)}
+                      >
                         Open in demo workspace
                       </Link>
                       <Link
                         to={demo + "&organize=1"}
                         className="text-xs font-medium text-[#5146c7] underline underline-offset-4"
+                        onClick={(e) => handleDemoClick(e, demo + "&organize=1", "Organize sample playlist")}
                       >
                         Organize playlist
                       </Link>
@@ -501,22 +607,7 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* 2. Signature 3D Learning Stack */}
-        <section id="how-it-works" className="lp-section lp-rule-top">
-          <div className="lp-wrap">
-            <div className="lp-section-head">
-              <span className="lp-eyebrow">One connected system</span>
-              <h2 className="lp-section-title">Everything a self-directed course needs.</h2>
-              <p className="lp-section-copy">
-                Video lessons, timestamped notes, active practice, spaced repetition, and daily
-                planning work together in one quiet workspace.
-              </p>
-            </div>
-            <LearningStack3D />
-          </div>
-        </section>
-
-        {/* 3. From Playlist to Course Transformation */}
+        {/* 4. From Playlist to Course Transformation */}
         <section className="lp-section lp-rule-top">
           <div className="lp-wrap">
             <div className="lp-section-head">
@@ -533,8 +624,116 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* 4. Interactive 6-Tab Study Workspace */}
+        {/* 5. Core Capabilities (Editorial Bento) */}
         <section id="features" className="lp-section lp-rule-top">
+          <div className="lp-wrap">
+            <div className="lp-section-head">
+              <span className="lp-eyebrow">Core capabilities</span>
+              <h2 className="lp-section-title">Everything a self-directed course needs.</h2>
+              <p className="lp-section-copy">
+                Built around focus, retention, and honest weekly pacing—without gamified clutter.
+              </p>
+            </div>
+
+            <div className="lp-bento">
+              <article className="lp-bento-card lp-bento-wide tone-sand">
+                <div>
+                  <h3>Organize</h3>
+                  <p>
+                    Import YouTube playlists or individual links, skip duplicates, and group lessons
+                    into clear modules you can reorder at any time without losing progress.
+                  </p>
+                </div>
+                <div className="lp-mini-surface" aria-hidden="true">
+                  <div className="lp-mini-row">
+                    <span>01 · Arrays & Hashing</span>
+                    <small className="font-mono text-[#5146c7]">4 lessons</small>
+                  </div>
+                  <div className="lp-mini-row">
+                    <span>02 · Two Pointers</span>
+                    <small className="font-mono text-[#5146c7]">3 lessons</small>
+                  </div>
+                  <div className="lp-mini-row">
+                    <span>03 · Sliding Window</span>
+                    <small className="font-mono text-[#5146c7]">5 lessons</small>
+                  </div>
+                </div>
+              </article>
+
+              <article className="lp-bento-card lp-bento-narrow tone-peach">
+                <div>
+                  <h3>Plan</h3>
+                  <p>
+                    Schedule realistic study sessions against your daily time budget and keep
+                    deadlines calm and visible.
+                  </p>
+                </div>
+                <div className="lp-mini-surface" aria-hidden="true">
+                  <div className="lp-mini-row">
+                    <span>Today · 45 min</span>
+                    <small className="font-mono">On track</small>
+                  </div>
+                  <div className="lp-mini-row">
+                    <span>Thu · Review block</span>
+                    <small className="font-mono">20 min</small>
+                  </div>
+                </div>
+              </article>
+
+              <article className="lp-bento-card lp-bento-narrow tone-cyan">
+                <div>
+                  <h3>Learn</h3>
+                  <p>
+                    Read, watch, and take timestamped Markdown notes side by side inside a quiet
+                    focus player.
+                  </p>
+                </div>
+                <div className="lp-mini-surface" aria-hidden="true">
+                  <div className="lp-mini-row">
+                    <span className="font-mono text-[#5146c7]">04:12</span>
+                    <small>Pinned note saved</small>
+                  </div>
+                  <div className="lp-mini-row">
+                    <span>Focus timer</span>
+                    <small className="font-mono">25:00</small>
+                  </div>
+                </div>
+              </article>
+
+              <article className="lp-bento-card lp-bento-wide tone-lavender">
+                <div>
+                  <h3>Reinforce</h3>
+                  <p>
+                    Turn tricky moments into practice prompts, logged mistakes, and flashcards
+                    scheduled on a gentle spaced repetition cadence.
+                  </p>
+                </div>
+                <div className="lp-mini-surface" aria-hidden="true">
+                  <div className="lp-mini-row">
+                    <span>Due flashcards</span>
+                    <small className="font-mono text-[#5146c7]">6 ready</small>
+                  </div>
+                  <div className="lp-mini-row">
+                    <span>Mistake log · Off-by-one boundary</span>
+                    <small className="font-mono flex items-center gap-1">
+                      <Check size={12} /> Reviewed
+                    </small>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        {/* Scroll-linked word-by-word reveal statement */}
+        <section className="lp-section-tight" aria-label="Philosophy">
+          <div className="lp-wrap">
+            <WordRevealText text="Built for learners who want fewer open tabs, clearer study plans, and ideas that actually stick." />
+          </div>
+        </section>
+
+        {/* 6. Interactive 6-Tab Study Workspace */}
+        <section id="showcase" className="lp-section lp-rule-top">
           <div className="lp-wrap">
             <div className="lp-section-head is-center">
               <span className="lp-eyebrow">Interactive preview</span>
@@ -821,7 +1020,111 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* 5. Frequently Asked Questions */}
+        {/* 7. Learning Cycle — Sticky Card Stack */}
+        <section id="how-it-works" className="lp-section lp-rule-top">
+          <div className="lp-wrap">
+            <div className="lp-section-head is-center">
+              <span className="lp-eyebrow">How it works</span>
+              <h2 className="lp-section-title">Progress is a process.</h2>
+              <p className="lp-section-copy">
+                Every course in Currio moves calmly through five connected stages so you always
+                know what to study next.
+              </p>
+            </div>
+            <StickyCardStack
+              items={CYCLE_STEPS.map((s, idx) => ({
+                id: s.n,
+                step: s.n,
+                title: s.title,
+                copy: s.copy,
+                meta: s.meta,
+                accent: ["#315fad", "#9b6610", "#315fad", "#227a72", "#315fad"][idx],
+              }))}
+            />
+          </div>
+        </section>
+
+        {/* 8. AI Roadmap Showcase (Sample Preview) */}
+        <section className="lp-section lp-rule-top">
+          <div className="lp-wrap">
+            <div className="lp-roadmap-surface">
+              <div className="flex flex-col gap-5">
+                <span className="lp-eyebrow">Roadmap preview</span>
+                <h2 className="lp-section-title">Start with a goal. Build a path.</h2>
+                <p className="lp-section-copy">
+                  Turn an open-ended objective into weekly phases with clear milestones and
+                  suggested topics you can tailor inside your workspace.
+                </p>
+                <div className="lp-prompt-card">
+                  <div className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[#5146c7] mb-2">
+                    <Sparkles size={12} aria-hidden="true" />
+                    Sample learning goal
+                  </div>
+                  “I want to become a Python backend developer in three months.”
+                </div>
+              </div>
+
+              <SvgScrollSpine>
+                <div className="lp-roadmap-list">
+                  {ROADMAP_PHASES.map((phase) => (
+                    <div key={phase.n} className="lp-roadmap-item">
+                      <span className="lp-order-idx">{phase.n}</span>
+                      <div>
+                        <strong>{phase.title}</strong>
+                        <small>{phase.meta}</small>
+                      </div>
+                      <span className="font-mono text-[11px] text-[#5146c7]">Phase {phase.n}</span>
+                    </div>
+                  ))}
+                </div>
+              </SvgScrollSpine>
+            </div>
+          </div>
+        </section>
+
+        {/* 9. Real Learning Scenarios */}
+        <section className="lp-section lp-rule-top">
+          <div className="lp-wrap">
+            <div className="lp-section-head">
+              <span className="lp-eyebrow">Real tracks</span>
+              <h2 className="lp-section-title">Built for the way you learn.</h2>
+              <p className="lp-section-copy">
+                Whether you are preparing for interviews, mastering a tool, or picking up a new
+                language, every subject keeps its own quiet home.
+              </p>
+            </div>
+            <ExpandOnHoverRail
+              items={[
+                {
+                  id: "dsa",
+                  kicker: "Algorithms",
+                  title: "DSA",
+                  copy: "Pair video walkthroughs with timed practice drafts, complexity notes, and a calm mistake log before interviews.",
+                  meta: "Striver’s A2Z · 18 modules",
+                  accent: "#315fad",
+                },
+                {
+                  id: "python",
+                  kicker: "Foundations",
+                  title: "Python",
+                  copy: "Keep syntax notebooks, generator exercises, and spaced-repetition cards side by side in one structured track.",
+                  meta: "Core Python · 68% sample",
+                  accent: "#227a72",
+                },
+                {
+                  id: "fastapi",
+                  kicker: "Backend",
+                  title: "FastAPI",
+                  copy: "Combine docs, endpoint tutorials, and project checklists into a realistic twelve-week build schedule.",
+                  meta: "API Systems · 12 weeks",
+                  accent: "#9b6610",
+                },
+              ]}
+            />
+          </div>
+        </section>
+
+        {/* 10. Frequently Asked Questions */}
         <section id="faq" className="lp-section lp-rule-top">
           <div className="lp-wrap">
             <div className="lp-section-head is-center">
@@ -852,7 +1155,12 @@ export default function Landing() {
                 {signedIn ? "Open workspace" : "Create your first course"}
                 <ArrowRight />
               </Link>
-              <Link to={demo} state={{ revealDemo: true }} className="lp-btn lp-btn-secondary">
+              <Link
+                to={demo}
+                state={{ revealDemo: true }}
+                className="lp-btn lp-btn-secondary"
+                onClick={(e) => handleDemoClick(e, demo)}
+              >
                 Try a sample course
               </Link>
             </div>
@@ -871,7 +1179,13 @@ export default function Landing() {
             <a href="#product">Product</a>
             <a href="#how-it-works">How it works</a>
             <a href="#faq">FAQ</a>
-            <Link to={demo} state={{ revealDemo: true }}>Demo</Link>
+            <Link
+              to={demo}
+              state={{ revealDemo: true }}
+              onClick={(e) => handleDemoClick(e, demo)}
+            >
+              Demo
+            </Link>
             <button type="button" onClick={() => setLegal("privacy")}>Privacy</button>
             <button type="button" onClick={() => setLegal("terms")}>Terms</button>
             <button type="button" onClick={() => setLegal("contact")}>Contact</button>
@@ -881,6 +1195,7 @@ export default function Landing() {
       </footer>
 
       {legal && <LegalModal topic={legal} close={() => setLegal(null)} />}
+      <DemoShutterCover payload={demoPortal} onCovered={handleDemoCovered} />
     </div>
   );
 }
