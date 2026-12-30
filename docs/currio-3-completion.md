@@ -196,4 +196,8 @@ The review gallery is a local deliverable outside version control at /home/rites
 | Playwright Chromium | 27 | 36 |
 | Total | 133 | 152 |
 
-The final Playwright rerun used the same emulator build and two workers with TEST_GAPI=1. All 36 passed in 3.6 minutes. The three timer repeats are excluded from the total. Earlier failed and interrupted runs are superseded by these results. The local frozen installation, typecheck, application lint, Firestore rules lint, production build, Docker image and both health probes passed. GitHub CI and production deployment were not run. This result is for the checked-in application and tests, subject to the staging and product gaps above.
+The final Playwright rerun used the same emulator build and two workers with TEST_GAPI=1. All 36 passed in 3.6 minutes. The three timer repeats are excluded from the total. Earlier failed and interrupted runs are superseded by these results. The local frozen installation, typecheck, application lint, Firestore rules lint, production build, Docker image and both health probes passed. These local results predate the GitHub push. Production was not deployed. This result is for the checked-in application and tests, subject to the staging and product gaps above.
+
+### GitHub follow-up
+
+The first push exposed a race in the browser test for formatted text becoming a flashcard. A pending animation frame restored an older selection after Select All. Formatting and slash commands now restore selection in a layout effect when React commits the text. Typecheck and lint passed. The unchanged formatting and successive note editing tests passed four times each on the local emulators. See the Actions run for the current branch tip for remote status.

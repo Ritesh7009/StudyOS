@@ -6,7 +6,7 @@ import {
   removeOfflineNote,
   writeOfflineNote,
 } from "../../lib/storage";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -407,6 +407,17 @@ export function Editor({
     };
   }, [title, body, tags]);
 
+  // Restore selection as React commits the text, before a new keyboard or
+  // pointer selection can be overwritten by a delayed animation frame.
+  const pendingSelection = useRef<[number, number] | null>(null);
+  useLayoutEffect(() => {
+    const range = pendingSelection.current;
+    pendingSelection.current = null;
+    if (!range || !area.current) return;
+    area.current.focus();
+    area.current.setSelectionRange(...range);
+  }, [body]);
+
   function insertSnippet(before: string, after = "", placeholder = "") {
     const a = area.current;
     if (!a) return;
@@ -415,12 +426,9 @@ export function Editor({
     const selected = body.slice(start, end) || placeholder;
     const next =
       body.slice(0, start) + before + selected + after + body.slice(end);
+    const cursorStart = start + before.length;
+    pendingSelection.current = [cursorStart, cursorStart + selected.length];
     setBody(next);
-    requestAnimationFrame(() => {
-      a.focus();
-      const cursorStart = start + before.length;
-      a.setSelectionRange(cursorStart, cursorStart + selected.length);
-    });
   }
 
   async function finish() {
@@ -611,14 +619,11 @@ export function Editor({
               it.placeholder +
               it.after +
               body.slice(pos);
+            const start = replaceFrom + it.before.length;
+            pendingSelection.current = [start, start + it.placeholder.length];
             setBody(next);
             setSlashOpen(false);
             setSlashQuery("");
-            requestAnimationFrame(() => {
-              a.focus();
-              const start = replaceFrom + it.before.length;
-              a.setSelectionRange(start, start + it.placeholder.length);
-            });
           }
 
           return (
