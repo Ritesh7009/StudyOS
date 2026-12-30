@@ -468,7 +468,12 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
           <ArrowLeft />
         </Icon>
         {!focus && (
-          <Icon title="Toggle outline" onClick={() => setOutline(!outline)}>
+          <Icon
+            title="Toggle outline"
+            pressed={outline}
+            tooltip
+            onClick={() => setOutline(!outline)}
+          >
             <PanelLeft />
           </Icon>
         )}
@@ -480,12 +485,21 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
           <Meter {...progress(lessons)} />
         </div>
         {!focus && (
-          <Icon title="Theater mode (T)" onClick={() => setTheater((v) => !v)}>
+          <Icon
+            title={theater ? "Exit theater mode" : "Theater mode"}
+            pressed={theater}
+            tooltip
+            shortcuts={["T"]}
+            onClick={() => setTheater((v) => !v)}
+          >
             <RectangleHorizontal />
           </Icon>
         )}
         <Icon
-          title={focus ? "Exit focus mode (F or Escape)" : "Focus mode (F)"}
+          title={focus ? "Exit focus mode" : "Focus mode"}
+          pressed={focus}
+          tooltip
+          shortcuts={focus ? ["F", "Escape"] : ["F"]}
           onClick={() => setFocus((v) => !v)}
         >
           {focus ? <Minimize2 /> : <Maximize2 />}
@@ -493,6 +507,8 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
         {wide && !focus && !theater && (
           <Icon
             title="Toggle study panel"
+            pressed={showStudyPane}
+            tooltip
             onClick={() => setStudyPane((v) => !v)}
           >
             <PanelRight />
@@ -501,6 +517,7 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
         {!focus && (
           <Icon
             title="Course settings"
+            tooltip
             onClick={() => open("course", { course: c })}
           >
             <Settings />
@@ -634,6 +651,7 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
                 <h1 className="grow min-w-0">{l.title}</h1>
                 <Icon
                   title={bookmark ? "Remove bookmark" : "Bookmark lesson"}
+                  tooltip
                   onClick={() =>
                     bookmark
                       ? save("bookmarks/" + bookmark.id, undefined, "DELETE")
@@ -690,7 +708,9 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
             )}
             <div className="row wrap lesson-actions">
               <Icon
-                title="Previous lesson (K)"
+                title="Previous lesson"
+                tooltip
+                shortcuts={["K"]}
                 disabled={!index}
                 onClick={() => nav(url(lessons[index - 1]))}
               >
@@ -700,7 +720,9 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
                 {index + 1} / {lessons.length}
               </span>
               <Icon
-                title="Next lesson (J)"
+                title="Next lesson"
+                tooltip
+                shortcuts={["J"]}
                 disabled={index === lessons.length - 1}
                 onClick={() => nav(url(lessons[index + 1]))}
               >
@@ -781,7 +803,16 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
             )}
 
             <Timer lesson={l.id} />
-            {!focus && !wide && studyContent}
+            {!focus && !wide && (
+              <details className="card study-disclosure">
+                <summary>
+                  <PanelRight aria-hidden="true" />
+                  Study tools
+                  <ChevronRight className="study-disclosure-arrow" aria-hidden="true" />
+                </summary>
+                <div className="study-disclosure-content">{studyContent}</div>
+              </details>
+            )}
           </div>
         </main>
 

@@ -2204,3 +2204,97 @@ input[type="checkbox"]:disabled {
 
 
 
+
+.theme-glyph {
+  display: grid;
+  place-items: center;
+}
+
+.theme-glyph svg {
+  grid-area: 1 / 1;
+  opacity: 1;
+  transform: rotate(0) scale(1);
+  transition: transform var(--dur-layout) var(--ease), opacity var(--dur-fast) ease;
+}
+
+.theme-glyph[data-light="false"] svg:last-child,
+.theme-glyph[data-light="true"] svg:first-child {
+  opacity: 0;
+  transform: rotate(-65deg) scale(0.55);
+}
+
+.icon-with-hint {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.icon-hint {
+  position: absolute;
+  z-index: 12;
+  inset-inline-start: 50%;
+  inset-block-end: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-md);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  translate: var(--hint-x, -50%) 0;
+  transform: translateY(3px);
+  transition: opacity var(--dur-fast) ease, transform var(--dur-base) var(--ease),
+    visibility 0s var(--dur-fast);
+}
+
+.icon-with-hint:not([data-hint-dismissed]):focus-visible .icon-hint {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  transition-delay: 0s;
+}
+
+@media (hover: hover) {
+  .icon-with-hint:hover:not(:disabled, [data-hint-dismissed]) .icon-hint {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+    transition-delay: 100ms;
+  }
+}
+
+.room .bar .icon-hint {
+  inset-block: 100% auto;
+  inset-inline: auto 0;
+  --hint-x: 0px;
+}
+
+.room .bar .icon-with-hint:nth-child(2) .icon-hint,
+.room .lesson .icon-with-hint:first-child .icon-hint {
+  inset-inline: 0 auto;
+  --hint-x: 0px;
+}
+
+.room .lesson h1 + .icon-with-hint .icon-hint {
+  inset-inline: auto 0;
+  --hint-x: 0px;
+}
+
+.icon-hint kbd,
+.playlist-enter-hint kbd {
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+}
+
+.playlist-enter-hint {
+  align-self: flex-end;
+  animation: currio-enter var(--dur-base) var(--ease) both;
+}

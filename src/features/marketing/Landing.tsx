@@ -3,6 +3,12 @@ import { Link } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowRight,
+  BookOpen,
+  CalendarDays,
+  ChartNoAxesColumnIncreasing,
+  Layers,
+  LayoutDashboard,
+  Maximize,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -28,12 +34,12 @@ import "./landing.css";
 const SUBJECT_ORDER: Subject[] = ["python", "editing", "photo", "math"];
 
 const SHOWCASE_TABS = [
-  { id: "workspace", label: "Workspace", tone: "bg-sand" },
-  { id: "courses", label: "Courses", tone: "bg-cyan" },
-  { id: "planner", label: "Planner", tone: "bg-peach" },
-  { id: "focus", label: "Focus", tone: "bg-lavender" },
-  { id: "revision", label: "Plan & remember", tone: "bg-cyan" },
-  { id: "analytics", label: "Analytics", tone: "bg-sand" },
+  { id: "workspace", icon: LayoutDashboard, label: "Workspace", tone: "bg-sand" },
+  { id: "courses", icon: BookOpen, label: "Courses", tone: "bg-cyan" },
+  { id: "planner", icon: CalendarDays, label: "Planner", tone: "bg-peach" },
+  { id: "focus", icon: Maximize, label: "Focus", tone: "bg-lavender" },
+  { id: "revision", icon: Layers, label: "Plan & remember", tone: "bg-cyan" },
+  { id: "analytics", icon: ChartNoAxesColumnIncreasing, label: "Analytics", tone: "bg-sand" },
 ] as const;
 
 const FAQ_ITEMS = [
@@ -268,7 +274,7 @@ export default function Landing() {
                 <span className="lp-cta-swatch" aria-hidden="true" />
                 <span>{signedIn ? "Open workspace" : "Create your first course"}</span>
               </Link>
-              <Link to={demo} className="lp-hero-demo-link">
+              <Link to={demo} state={{ revealDemo: true }} className="lp-hero-demo-link">
                 Try a sample course
               </Link>
             </div>
@@ -493,7 +499,7 @@ export default function Landing() {
                     )}
 
                     <div className="lp-frame-actions">
-                      <Link to={demo} className="lp-btn lp-btn-primary lp-btn-sm">
+                      <Link to={demo} state={{ revealDemo: true }} className="lp-btn lp-btn-primary lp-btn-sm">
                         Open in demo workspace
                       </Link>
                       <Link
@@ -697,7 +703,10 @@ export default function Landing() {
                           }
                         />
                       )}
-                      <span className="lp-showcase-trigger-label">{t.label}</span>
+                      <span className="lp-showcase-trigger-label">
+                        <t.icon aria-hidden="true" />
+                        {t.label}
+                      </span>
                     </TabsPrimitive.Trigger>
                   );
                 })}
@@ -935,12 +944,19 @@ export default function Landing() {
             </div>
 
             <div className="lp-cycle">
-              {CYCLE_STEPS.map((step) => (
-                <div className="lp-cycle-step" key={step.num}>
+              {CYCLE_STEPS.map((step, index) => (
+                <motion.div
+                  className="lp-cycle-step"
+                  key={step.num}
+                  initial={reduced ? false : { opacity: 0.78, y: 14 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.3 }}
+                  transition={reduced ? { duration: 0 } : { duration: 0.26, delay: index * 0.04 }}
+                >
                   <span className="lp-cycle-num">{step.num}</span>
                   <h3>{step.title}</h3>
                   <p>{step.copy}</p>
-                </div>
+                </motion.div>
               ))}
             </div>
           </div>
@@ -1064,7 +1080,7 @@ export default function Landing() {
                 {signedIn ? "Open workspace" : "Create your first course"}
                 <ArrowRight />
               </Link>
-              <Link to={demo} className="lp-btn lp-btn-secondary">
+              <Link to={demo} state={{ revealDemo: true }} className="lp-btn lp-btn-secondary">
                 Try a sample course
               </Link>
             </div>
@@ -1083,7 +1099,7 @@ export default function Landing() {
             <a href="#product">Product</a>
             <a href="#how-it-works">How it works</a>
             <a href="#faq">FAQ</a>
-            <Link to={demo}>Demo</Link>
+            <Link to={demo} state={{ revealDemo: true }}>Demo</Link>
             <button type="button" onClick={() => setLegal("privacy")}>Privacy</button>
             <button type="button" onClick={() => setLegal("terms")}>Terms</button>
             <button type="button" onClick={() => setLegal("contact")}>Contact</button>

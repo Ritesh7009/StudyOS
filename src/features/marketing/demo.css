@@ -370,3 +370,20 @@
     white-space: normal;
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .dm-reveal::after {
+    content: "";
+    position: fixed;
+    z-index: 25;
+    inset: 0;
+    pointer-events: none;
+    background: var(--marketing-background);
+    animation: demo-curtain 360ms var(--ease) both;
+  }
+}
+
+@keyframes demo-curtain {
+  from { clip-path: ellipse(110% 125% at 50% -10%); }
+  to { clip-path: ellipse(110% 0% at 50% -10%); visibility: hidden; }
+}

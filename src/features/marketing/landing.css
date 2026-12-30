@@ -1644,3 +1644,28 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.lp-showcase-trigger-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lp-showcase-trigger-label svg {
+  width: 14px;
+  height: 14px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lp-showcase-trigger-label svg {
+    transition: transform var(--dur-base) var(--ease);
+  }
+
+  .lp-showcase-trigger:is(:hover, :focus-visible) svg {
+    transform: translateY(-2px);
+  }
+
+  .lp-showcase-content[data-state="active"] {
+    animation: currio-enter var(--dur-base) var(--ease) both;
+  }
+}

@@ -2372,3 +2372,60 @@ body:has(.studio) [data-sonner-toaster][data-y-position="bottom"] {
 }
 
 
+
+.appearance-sample {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.appearance-sample-palette {
+  padding: 12px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* Match the Obsidian and Refined Monochrome palettes while both layers are visible. */
+.appearance-sample-dark {
+  --bg: #0d0d10;
+  --surface: #16161b;
+  --line: #303039;
+  --text: #f2f2f5;
+  --muted: #a1a1aa;
+  --accent: #8a80f5;
+}
+
+.appearance-sample-light {
+  --bg: #fafafa;
+  --surface: #ffffff;
+  --line: #e4e4e7;
+  --text: #18181b;
+  --muted: #52525b;
+  --accent: #635bde;
+  position: absolute;
+  inset: 0;
+  clip-path: inset(100% 0 0);
+  transition: clip-path var(--dur-layout) var(--ease);
+}
+
+.appearance-sample[data-light="true"] .appearance-sample-light {
+  clip-path: inset(0);
+}
+
+.appearance-sample-lesson {
+  display: grid;
+  gap: 4px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.appearance-sample-progress {
+  height: 3px;
+  width: 48%;
+  margin-top: 4px;
+  border-radius: 999px;
+  background: var(--accent);
+}
