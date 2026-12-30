@@ -248,7 +248,11 @@ export async function api<T = unknown>(
     return fetchYouTubeProxy<T>(clean, method, body, signal);
   }
 
-  return (await import("./firestoreApi")).firestoreRequest<T>(clean, method, body);
+  const account = auth.currentUser;
+  const { firestoreRequest } = await import("./firestoreApi");
+  if (!account || account !== auth.currentUser || account.uid !== useAuth.getState().user?.id)
+    throw new Error("Account changed. Reopen your workspace.");
+  return firestoreRequest<T>(clean, method, body);
 }
 
 export function refresh(): Promise<boolean> {

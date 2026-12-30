@@ -1837,3 +1837,10 @@
   accent-color: var(--mkt-indigo);
 }
 
+.sample-layer {display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:12px; padding:10px; font-size:12px; background:var(--mkt-bg); border-radius:9px; color:var(--mkt-sec)}
+.sample-layer progress {flex:1; min-width:36px; height:5px; accent-color:var(--mkt-indigo)}
+.sample-layer b {padding:4px; border-bottom:2px solid var(--mkt-border-strong)}
+.sample-layer .sample-day {background:var(--mkt-indigo);color:white;border-radius:5px}
+@media (prefers-reduced-motion:reduce), (hover:none) {
+  .lp-stack3d-plane {display:flex; flex-direction:column; gap:10px;}
+}

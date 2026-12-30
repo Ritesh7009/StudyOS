@@ -119,7 +119,7 @@ export default function PlaylistTransformation() {
 
         <div className="lp-transform-col">
           <div className="flex items-center justify-between gap-2">
-            <strong className="text-[14px]">After · Structured Currio course</strong>
+            <strong className="text-[14px]">Course preview · {new Set(keptItems.map(i=>i.moduleTitle)).size} modules</strong>
             <small className="font-mono">
               {keptItems.length} kept{totalSkipped > 0 ? ` · ${totalSkipped} skipped` : ""}
             </small>

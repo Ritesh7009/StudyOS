@@ -646,7 +646,8 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
         >
           <div className="stack lesson-reader" key={l.id}>
             <header className="lesson-heading">
-              <small>Lesson {index + 1} of {lessons.length} · {current.title}</small>
+              <small>Lesson {index + 1} of {lessons.length} · {current.title} · {l.required ? "Required" : "Optional"}</small>
+              <progress className="lesson-pace" aria-label="Lessons completed" value={lessons.filter(item=>item.progress?.completed).length} max={lessons.length} />
               <div className="row">
                 <h1 className="grow min-w-0">{l.title}</h1>
                 <Icon

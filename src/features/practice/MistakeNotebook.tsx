@@ -318,7 +318,7 @@ export default function MistakeNotebook() {
       return `${m.title} ${m.topic} ${m.question} ${m.explanation} ${m.custom_category}`
         .toLowerCase()
         .includes(q);
-    });
+    }).sort((a,b)=>Number(a.resolved)-Number(b.resolved) || (a.next_review || "z").localeCompare(b.next_review || "z"));
   }, [data, query, status, categoryFilter, courseFilter, today]);
 
   async function createFlashcard(m: MistakeItem) {
@@ -444,6 +444,13 @@ export default function MistakeNotebook() {
 
       <PracticeSectionNav />
 
+      {data.length>0 && <div className="study-summary" role="group" aria-label="Mistake review">
+        {([["due","Due today or earlier",dueCount],["unresolved","Open",unresolvedCount],
+          ["resolved","Resolved",data.length-unresolvedCount],["all","Total",data.length]] as const)
+          .map(([key,name,n])=><button key={key} aria-pressed={status===key} onClick={()=>{
+            setStatus(key); setQuery(""); setCategoryFilter("all"); setCourseFilter("all");
+          }}>{name}<strong>{n}</strong></button>)}
+      </div>}
       {missingItemNotice && (
         <div className="card row wrap !gap-2" role="status">
           <span className="grow text-sm">{missingItemNotice}</span>
@@ -619,6 +626,7 @@ export default function MistakeNotebook() {
                     </small>
                   )}
 
+                  <div className="mistake-review stack">
                   {m.question && (
                     <p className="text-sm m-0">
                       <strong>Question:</strong> {m.question}
@@ -653,6 +661,7 @@ export default function MistakeNotebook() {
                       <strong>Takeaway:</strong> {m.explanation}
                     </p>
                   )}
+                  </div>
                   <div className="row wrap !gap-3 text-xs">
                     {m.course_id && m.lesson_id && (
                       <Link

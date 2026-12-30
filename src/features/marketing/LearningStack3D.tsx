@@ -253,10 +253,11 @@ function StackCard({
     <motion.button
       type="button"
       className={`lp-stack3d-card${isActive ? " is-active" : ""}`}
+      aria-pressed={isActive}
       onClick={onSelect}
       style={
         reduced || !canTilt
-          ? { borderLeftColor: layer.accent }
+          ? { borderLeftColor: layer.accent, zIndex: isActive ? 20 : 1 }
           : {
               y,
               z,
@@ -279,6 +280,13 @@ function StackCard({
         </span>
       </div>
       <div className="lp-stack3d-card-body">{layer.detail}</div>
+      {isActive && <span className="sample-layer">
+        {index === 0 && <><PlayCircle size={21}/><progress max={612} value={252}/>04:12 / 10:12</>}
+        {index === 1 && <><b>Functions</b><mark>Annotate the return type with →</mark></>}
+        {index === 2 && <><code>yield total / count</code><small>First attempt</small></>}
+        {index === 3 && <><strong>Answer</strong>When next() is called.</>}
+        {index === 4 && <>{["M","T","W","T","F","S","S"].map((day,i)=><b key={i} className={i===3 ? "sample-day" : ""}>{day}</b>)}</>}
+      </span>}
     </motion.button>
   );
 }

@@ -17,7 +17,8 @@ import { AnalyticsSkeleton } from "../../components/ui/Skeletons";
 import { Button } from "../../components/ui/button";
 import { FluidTabs, NumberFlow } from "../../components/ui/flagship";
 import ConsistencyHeatmap from "../../components/ui/ConsistencyHeatmap";
-import { day, dates } from "../planner/Planner";
+import { calendarDates, shiftCalendarDate } from "../../lib/date";
+import { day } from "../planner/Planner";
 import { formatDays, formatDurationMinutes, pluralize } from "../../lib/format";
 import type { AnalyticsData, Summary, Item } from "../../types";
 import { Courses } from "../courses/List";
@@ -27,9 +28,7 @@ export function Activity({ compact = false }: { compact?: boolean }) {
   const [n, setN] = useState(7);
   if (!data) return <AnalyticsSkeleton error={error} />;
 
-  const start = new Date();
-  start.setDate(start.getDate() - n + 1);
-  const chart = dates(n, start).map((d) => ({
+  const chart = calendarDates(n, shiftCalendarDate(day(),1-n)).map((d) => ({
     date: d.slice(5),
     actual: Math.round((data.days[d] || 0) / 60),
     planned: data.planned_days?.[d] || 0,
@@ -66,6 +65,13 @@ export function Activity({ compact = false }: { compact?: boolean }) {
         Past {n} days: {formatDurationMinutes(totalActualMin)} studied across {formatDays(activeDaysInRange)} vs. {formatDurationMinutes(totalPlannedMin)} planned.
       </p>
 
+      {hasChartData && <details className="study-breakdown">
+        <summary>Daily breakdown · {totalPlannedMin ? Math.round(totalActualMin*100/totalPlannedMin)+"% of planned time" : "No time planned"}</summary>
+        <table><caption>Study time in minutes</caption>
+          <thead><tr><th>Date</th><th>Recorded</th><th>Planned</th><th>Difference</th></tr></thead>
+          <tbody>{chart.map(row=><tr key={row.date}><th scope="row">{row.date}</th><td>{row.actual}</td><td>{row.planned}</td><td>{row.actual-row.planned}</td></tr>)}</tbody>
+        </table>
+      </details>}
       {hasChartData ? (
         <div className="h-56">
           <ResponsiveContainer width="100%" height="100%">
@@ -155,9 +161,7 @@ export function Activity({ compact = false }: { compact?: boolean }) {
           <div className="heatmap-layout">
             <ConsistencyHeatmap days={data.days} weeksCount={12} />
             {(() => {
-              const wStart = new Date();
-              wStart.setDate(wStart.getDate() - 6);
-              const weekDates = dates(7, wStart);
+              const weekDates = calendarDates(7,shiftCalendarDate(day(),-6));
               const weekSeconds = weekDates.reduce(
                 (s, d) => s + (data.days[d] || 0),
                 0,

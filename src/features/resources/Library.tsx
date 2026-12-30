@@ -13,7 +13,7 @@ import { useData } from "../../services/api";
 import { Tabs, TabsList, TabsTrigger } from "../../components/ui/primitives";
 import { SpotlightCard } from "../../components/ui/effects";
 import { ListPageSkeleton } from "../../components/ui/Skeletons";
-import { safeHref, type Note, type Resource, type Summary } from "../../types";
+import { safeHref, type Full, type Note, type Resource, type Summary } from "../../types";
 import Notes from "../notes/Notes";
 import Resources, { Bookmarks } from "./Resources";
 
@@ -39,12 +39,21 @@ export default function Library() {
       : "all";
   const [query, setQuery] = useState("");
   const [courseFilter, setCourseFilter] = useState("all");
+  const [sort, changeSort] = useState("recent");
+  const [listMode, setListMode] = useState(false);
   const [favOnly, setFavOnly] = useState(false);
 
   const notes = useData<Note[]>("notes", tab === "all");
   const resources = useData<Resource[]>("resources", tab === "all" || tab === "documents");
   const bookmarks = useData<BookmarkItem[]>("bookmarks", tab === "all");
   const courses = useData<Summary[]>("courses", tab === "all" || tab === "documents");
+
+  const selected = useData<Full>("courses/"+courseFilter,tab==="all" && courseFilter!=="all");
+  const lessonIds = useMemo(()=>tab==="all" && courseFilter!=="all"
+    ? new Set(selected.data?.modules.flatMap(m=>m.lessons.map(l=>l.id))) : null,[selected.data,tab,courseFilter]);
+  const order = useMemo(()=> (a:{title:string;created_at?:string;updated_at?:string},b:typeof a)=>
+    sort==="name" ? a.title.localeCompare(b.title) :
+      (b.updated_at || b.created_at || "").localeCompare(a.updated_at || a.created_at || ""),[sort]);
 
   const setTab = (next: string) => {
     const p = new URLSearchParams(params);
@@ -58,12 +67,12 @@ export default function Library() {
   const filteredNotes = useMemo(() => {
     const list = notes.data || [];
     return list.filter((n) => {
-      if (courseFilter !== "all" && n.course_id !== courseFilter) return false;
+      if (courseFilter !== "all" && n.course_id !== courseFilter && !lessonIds?.has(n.lesson_id || "")) return false;
       if (favOnly && !n.pinned) return false;
       if (!q) return true;
       return `${n.title} ${n.body} ${n.tags}`.toLowerCase().includes(q);
-    });
-  }, [notes.data, courseFilter, favOnly, q]);
+    }).sort(order);
+  }, [notes.data, courseFilter, favOnly, q, lessonIds,order]);
 
   const filteredResources = useMemo(() => {
     const list = resources.data || [];
@@ -74,13 +83,14 @@ export default function Library() {
           /\.pdf($|\?)/i.test(r.url);
         if (!isDoc) return false;
       }
+      if (lessonIds && !r.lessons?.some(id=>lessonIds.has(id))) return false;
       if (favOnly && !r.favorite) return false;
       if (!q) return true;
       return `${r.title} ${r.url} ${r.tags} ${r.collection} ${r.description}`
         .toLowerCase()
         .includes(q);
-    });
-  }, [resources.data, tab, favOnly, q]);
+    }).sort(order);
+  }, [resources.data, tab, favOnly, q, lessonIds,order]);
 
   const filteredBookmarks = useMemo(() => {
     const list = bookmarks.data || [];
@@ -88,11 +98,11 @@ export default function Library() {
       if (courseFilter !== "all" && b.course_id !== courseFilter) return false;
       if (!q) return true;
       return b.title.toLowerCase().includes(q);
-    });
-  }, [bookmarks.data, courseFilter, q]);
+    }).sort(order);
+  }, [bookmarks.data, courseFilter, q,order]);
 
   const loadingAll =
-    tab === "all" && (!notes.data || !resources.data || !bookmarks.data);
+    tab === "all" && (!notes.data || !resources.data || !bookmarks.data || (lessonIds && !selected.data));
 
   return (
     <>
@@ -152,6 +162,13 @@ export default function Library() {
                 ))}
               </select>
             )}
+            <select aria-label="Library order" className="!w-auto" value={sort} onChange={e=>changeSort(e.target.value)}>
+              <option value="recent">Recently updated</option>
+              <option value="name">Title A–Z</option>
+            </select>
+            {tab === "all" && <button type="button" className="btn secondary" aria-pressed={listMode} onClick={()=>setListMode(!listMode)}>
+              {listMode ? "Grid view" : "List view"}
+            </button>}
             <button
               type="button"
               className={"btn " + (favOnly ? "secondary" : "ghost")}
@@ -164,9 +181,9 @@ export default function Library() {
           </div>
 
           {tab === "all" && loadingAll ? (
-            <ListPageSkeleton kind="resources" error={notes.error || resources.error || bookmarks.error} />
+            <ListPageSkeleton kind="resources" error={notes.error || resources.error || bookmarks.error || selected.error} />
           ) : tab === "all" ? (
-            <div className="grid gap-4 md:grid-cols-3">
+            <div className={listMode ? "stack library-collections" : "grid gap-4 md:grid-cols-3 library-collections"}>
               <SpotlightCard as="section" className="card stack">
                 <div className="row">
                   <NotebookPen className="w-4 h-4 text-[var(--accent)]" />
@@ -186,14 +203,11 @@ export default function Library() {
                 ) : (
                   <div>
                     {filteredNotes.slice(0, 6).map((n) => (
-                      <Link
-                        key={n.id}
-                        to={"/notes?note=" + n.id}
-                        className="line row text-sm"
-                      >
-                        <span className="grow truncate">{n.title}</span>
-                        {n.pinned && <small className="muted">Pinned</small>}
-                      </Link>
+                      <details key={n.id} className="library-preview">
+                        <summary>{n.title}{n.pinned && <small> · Pinned</small>}</summary>
+                        <p>{n.body.slice(0,320)}{n.body.length>320 ? "…" : ""}</p>
+                        <Link to={"/notes?note="+n.id} className="link">Open note</Link>
+                      </details>
                     ))}
                   </div>
                 )}

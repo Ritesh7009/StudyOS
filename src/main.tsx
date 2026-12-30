@@ -160,7 +160,7 @@ function App({ onReady }: StartupProps) {
       <Route element={<StartupOutlet onReady={onReady} />}>
         <Route path="/welcome" element={<Landing />} />
         <Route path="/demo" element={<DemoWorkspace />} />
-        <Route path="/*" element={<Workspace />} />
+        <Route path="/*" element={<Workspace key={user.id} />} />
       </Route>
       <Route path="/login" element={<Navigate to={dest} replace />} />
       <Route path="/signin" element={<Navigate to={dest} replace />} />

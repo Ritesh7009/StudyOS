@@ -95,6 +95,8 @@ export type Resource = Item & {
 };
 export type ChecklistItem = { id: string; text: string; done: boolean };
 export type PracticeItem = Item & {
+  scheduled_date?: string | null;
+  week?: number | null;
   kind: string;
   explanation: string;
   done: boolean;
@@ -195,6 +197,8 @@ export type AnalyticsData = {
   next_review?: string;
 };
 export type PlannedItem = {
+  blockId?: string;
+  slot?: number;
   title: string;
   lesson_id: string | null;
   course_id?: string | null;
@@ -204,6 +208,9 @@ export type PlannedItem = {
   reason?: string;
 };
 export type PlannerPreview = {
+  capacity: Record<string,number>;
+  replaceIds: string[];
+  fingerprint: string;
   items: PlannedItem[];
   warnings: string[];
   unrealistic: boolean;

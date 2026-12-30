@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import {
+  getAdditionalUserInfo,
   createUserWithEmailAndPassword,
   sendEmailVerification,
   sendPasswordResetEmail,
@@ -100,6 +101,13 @@ function GoogleIcon() {
   );
 }
 
+function requestSetup(uid: string) {
+  try {
+    localStorage.setItem(`currio:new-user-onboarding:${uid}`, "pending");
+  } catch { /* The active workspace can still receive the event. */ }
+  window.dispatchEvent(new CustomEvent("currio:setup", { detail: uid }));
+}
+
 export default function Auth({
   initialMode = "signin",
 }: {
@@ -150,12 +158,8 @@ export default function Auth({
           data.email.trim(),
           data.password,
         );
+        requestSetup(cred.user.uid);
         await updateProfile(cred.user, { displayName });
-        try {
-          localStorage.setItem(`currio:new-user-onboarding:${cred.user.uid}`, "pending");
-        } catch {
-          // ignore storage errors
-        }
         await sendEmailVerification(cred.user);
         toast.success("Account created. Check your inbox to verify your email.");
       } else {
@@ -174,7 +178,8 @@ export default function Auth({
     setError("");
     setNotice("");
     try {
-      await signInWithPopup(auth, googleProvider);
+      const credential = await signInWithPopup(auth, googleProvider);
+      if (getAdditionalUserInfo(credential)?.isNewUser) requestSetup(credential.user.uid);
     } catch (e) {
       setError(formatAuthError(e));
     } finally {
@@ -241,12 +246,12 @@ export default function Auth({
               </ProgressRing>
               <div className="min-w-0 grow">
                 <div className="row !gap-2">
-                  <BookOpen className="w-3.5 h-3.5 text-[#a298ff]" />
+                  <BookOpen className="w-3.5 h-3.5 text-[var(--accent)]" />
                   <strong className="text-xs text-white truncate">
                     Python Foundations
                   </strong>
                   <span className="grow" />
-                  <CheckCircle2 className="w-3.5 h-3.5 text-[#a298ff]" />
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[var(--accent)]" />
                 </div>
                 <div className="row !gap-2 text-[11px] text-white/75 mt-1">
                   <Layers className="w-3 h-3" />

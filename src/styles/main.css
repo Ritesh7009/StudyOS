@@ -1277,19 +1277,13 @@ progress + small {
   .auth {
     display: block;
   }
-  .landscape {
-    min-height: 204px;
-    padding: 22px 20px 26px;
-    gap: 24px;
+  .auth .landscape {
+    min-height: 0;
+    padding: 14px 20px;
+    gap: 0;
   }
-  .landscape h1 {
-    font-size: 28px;
-    margin: 0 0 8px;
-  }
-  .landscape-copy p {
-    font-size: 13.5px;
-    line-height: 1.5;
-  }
+  .auth .landscape-copy { display: none; }
+  .auth .entry { min-height: calc(100svh - 68px); }
   .entry {
     padding: 18px 20px 28px;
   }

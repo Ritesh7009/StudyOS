@@ -45,7 +45,7 @@ export function mistakeFingerprint(input: {
   ].join("::");
 }
 
-export function formatFeedbackMarkdown(items: BetaFeedbackItem[]): string {
+export function formatFeedbackMarkdown(items: Omit<BetaFeedbackItem,"id"|"updated_at">[]): string {
   const lines: string[] = [
     "# Currio Personal Beta Feedback",
     "",

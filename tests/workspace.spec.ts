@@ -290,7 +290,8 @@ test("cancel then reauthenticate and delete disposable account", async ({
   expect((await store.doc("users/" + uid).get()).exists).toBe(false);
 });
 test("route sweep and responsive widths", async ({ page }) => {
-  test.setTimeout(120000);
+  test.setTimeout(210000);
+  await page.emulateMedia({reducedMotion:"reduce"});
   await login(page);
   for (const path of [
     "/",
@@ -318,17 +319,23 @@ test("route sweep and responsive widths", async ({ page }) => {
     await expect(page.getByRole("alert")).toHaveCount(0);
     if (path === "/bookmarks")
       await expect(page.getByText(/Bookmark a lesson/)).toBeVisible();
-    for (const width of [
-      320, 360, 375, 390, 430, 768, 1024, 1280, 1440, 1920,
+    for (const theme of ["light","dark"]) {
+      await page.evaluate(mode=>document.documentElement.classList.toggle("light",mode==="light"),theme);
+      for (const width of [
+      320, 360, 375, 390, 430, 768, 1024, 1280, 1366, 1440, 1920,
     ]) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(() => document.fonts.ready);
       expect
         .soft(
           await page.evaluate(() => document.documentElement.scrollWidth),
-          path + " @ " + width,
+          theme + " " + path + " @ " + width,
         )
         .toBeLessThanOrEqual(width + 1);
+        if (process.env.CURRIO_VISUAL && ((theme==="light" && width===1280) || (theme==="dark" && width===390))) {
+          await page.screenshot({path:`/tmp/c3-shots/${theme}-${path.slice(1)||"home"}.png`});
+        }
+      }
     }
   }
 });
@@ -662,6 +669,8 @@ if (process.env.TEST_GAPI === "1")
       .first()
       .fill("learner-" + crypto.randomUUID() + "@example.test");
     await idp.locator("#sign-in").click();
+    await expect(dialog(page)).toHaveAccessibleName("Set up your workspace");
+    await save(page, "Skip for now");
     await expect(page.getByRole("heading", { name: /Welcome,/ })).toBeVisible();
     await page.reload();
     await expect(page.getByRole("heading", { name: /Welcome,/ })).toBeVisible();
@@ -960,6 +969,11 @@ test("Beta Feedback sanitizes route query strings and persists resolve/reopen", 
   await expect(page.getByText("Timer alignment check")).toBeVisible();
   await expect(page.locator("code", { hasText: "/practice" })).toBeVisible();
   await expect(page.getByText("secret")).toHaveCount(0);
+  await expect(page.locator("a[href^=mailto]")).toHaveCount(0);
+  await button(page,"Review & share").click();
+  await expect(dialog(page).locator("textarea")).toHaveValue(/Timer alignment check/);
+  await expect(dialog(page).locator("textarea")).not.toHaveValue(/secret/);
+  await page.keyboard.press("Escape");
   await button(page, "Resolve").click();
   await expect(page.getByText("Feedback resolved")).toBeVisible();
   await expect(button(page, "Reopen")).toBeVisible();
@@ -1143,3 +1157,195 @@ test("planner waits for real daily target without flashing 60 min fallback", asy
   }
 });
 
+
+test("new email account persists setup through reload and Settings", async ({page}) => {
+  await page.emulateMedia({ reducedMotion:"reduce" });
+  await page.goto("/signup");
+  const email = crypto.randomUUID()+"@example.test";
+  await page.locator('[name="name"]').fill("Student");
+  await page.locator("input[type=email]").fill(email);
+  await page.locator("input[type=password]").fill("Study-"+crypto.randomUUID());
+  await page.locator("button[type=submit]").click();
+  await expect(dialog(page)).toBeVisible();
+  const signup = await users.getUserByEmail(email);
+  await expect.poll(async ()=>(await store.doc("users/"+signup.uid).get()).get("onboarding")).toBe("pending");
+  await page.evaluate(uid=>localStorage.removeItem("currio:new-user-onboarding:"+uid),signup.uid);
+  await page.reload();
+  await save(page,"Design");
+  await save(page,"Continue");
+  await dialog(page).getByRole("slider").press("ArrowRight");
+  await save(page,"Sat");
+  await save(page,"Save & continue");
+  await save(page,"Explore dashboard");
+  const user = await users.getUserByEmail(email);
+  const profile = (await store.collection("users").doc(user.uid).get()).data();
+  expect(profile).toMatchObject({daily:75,days:[1,2,3,4,5,6],preferred_subject:"Design",onboarding:"done"});
+  await page.reload();
+  await expect(page.getByRole("heading",{name:/Welcome/})).toBeVisible();
+  await expect(dialog(page)).toHaveCount(0);
+  await page.goto("/settings");
+  await expect(page.locator('[name="daily"]')).toHaveValue("75");
+  await button(page,"Revisit study setup").click();
+  await expect(dialog(page).getByRole("button",{name:"Design",exact:true})).toHaveAttribute("aria-pressed","true");
+});
+
+test("quick import, dashboard focus reload, archived fallback and empty schedule", async ({page})=>{
+  await page.emulateMedia({reducedMotion:"reduce"});
+  const user = await login(page);
+  await expect(dialog(page)).toHaveCount(0);
+  await page.goto("/courses/import?method=playlist");
+  await page.getByLabel("YouTube playlist URL",{exact:true}).fill("https://www.youtube.com/playlist?list=PL1234567890");
+  await button(page,"Preview playlist").click();
+  await page.getByLabel("Quick import · Course title").fill("Foundations");
+  await button(page,"Create course with 2 selected").click();
+  await save(page,"Open first lesson");
+  const courses = store.collection("users/"+user.uid+"/courses");
+  const first = (await courses.get()).docs[0];
+  const lessons = await first.ref.collection("lessons").get();
+  expect(lessons.size).toBe(2);
+  const other = courses.doc();
+  await other.set({...first.data(),title:"Second subject"});
+  const module = (await first.ref.collection("modules").get()).docs[0];
+  await other.collection("modules").doc("mod2").set({...module.data(),courseId:other.id});
+  await other.collection("lessons").doc("lesson2").set({...lessons.docs[0].data(),courseId:other.id,moduleId:"mod2",title:"Next exercise"});
+  await page.goto("/");
+  const focus=page.getByLabel("Change focus course");
+  await focus.selectOption(other.id);
+  await expect(page.locator(".study-next-title")).toHaveText("Next exercise");
+  await page.reload();
+  await expect(focus).toHaveValue(other.id);
+  if (process.env.CURRIO_VISUAL) await page.screenshot({path:"/tmp/c3-focus.png"});
+  await other.update({archived:true});
+  await page.reload();
+  await expect(focus).toHaveValue("");
+  await expect(page.locator(".study-next-course")).toHaveText("Foundations");
+  await page.goto("/planner");
+  await button(page,"Generate study plan").click();
+  await dialog(page).getByLabel("Scheduling mode").selectOption("fill");
+  await save(page,"Preview schedule");
+  await expect(dialog(page).getByText(/0 proposed blocks/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+});
+
+test("failed setup retains input until a successful retry", async ({page})=>{
+  await page.emulateMedia({reducedMotion:"reduce"});
+  const {uid}=await login(page);
+  await page.goto("/settings");
+  await button(page,"Revisit study setup").click();
+  await save(page,"Science");
+  await save(page,"Continue");
+  const lock = store.doc("accountCleanup/"+uid);
+  await lock.set({ownerId:uid});
+  try {
+    await save(page,"Save & continue");
+    await expect(dialog(page).getByRole("alert")).toContainText("Couldn’t save");
+    await expect(dialog(page).getByRole("slider")).toHaveValue("60");
+  } finally {
+    await lock.delete();
+  }
+  await save(page,"Retry");
+  await save(page,"Explore dashboard");
+  expect((await store.doc("users/"+uid).get()).get("preferred_subject")).toBe("Science");
+});
+
+test("new Google account gets setup once via Firebase Auth emulator", async ({page})=>{
+  test.skip(process.env.TEST_GAPI !== "1", "The Firebase provider popup needs the Google client script.");
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.goto("/login");
+  const popup = page.waitForEvent("popup",{timeout:10000});
+  await button(page,"Continue with Google").click();
+  const provider = await popup;
+  await provider.waitForLoadState("load");
+  await provider.getByText("Add new account",{exact:false}).click();
+  await provider.getByText("Auto-generate user information").click();
+  await provider.getByRole("button",{name:/sign in/i}).click();
+  await save(page,"Skip for now");
+  await expect(dialog(page)).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("heading",{name:/Welcome/})).toBeVisible();
+  await expect(dialog(page)).toHaveCount(0);
+});
+
+test("note selection retains text and opens an editable linked card", async ({page})=>{
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await login(page);
+  await page.goto("/notes");
+  await button(page,"New note").click();
+  await page.getByLabel("Note title").fill("Algorithm");
+  const field = page.getByLabel("Note content");
+  await field.fill("Binary search");
+  await field.press("Control+a");
+  const toolbar = page.getByRole("toolbar",{name:"Selection formatting"});
+  await toolbar.getByRole("button",{name:"B",exact:true}).click();
+  await expect(field).toHaveValue("**Binary search**");
+  await field.press("Control+a");
+  await toolbar.getByRole("button",{name:"Flashcard"}).click();
+  await expect(page.locator("textarea[name=back]")).toHaveValue("**Binary search**");
+  await page.locator("textarea[name=back]").fill("Halve a sorted range");
+  await button(page,"Save flashcard").click();
+  await expect(page.getByText("Flashcard added to revision queue")).toBeVisible();
+  await expect(field).toHaveValue("**Binary search**");
+});
+
+test("successive note edits stay isolated and library previews retain the last save",async({page})=>{
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await login(page);
+  await page.goto("/notes");
+  for (const name of ["Binary","Linear"]) {
+    await button(page,"New note").click();
+    await page.getByLabel("Note title").fill(name);
+    await page.getByLabel("Note content").fill(name+" first draft");
+    await save(page,"Save note");
+  }
+  for (const name of ["Binary","Linear"]) {
+    await page.locator(".note-list-item").filter({hasText:name}).click();
+    await button(page,"Edit note").click();
+    const field=page.getByLabel("Note content");
+    await expect(field).toHaveValue(name+" first draft");
+    await field.fill("Temporary");
+    await field.fill(name+" final");
+    await save(page,"Save note");
+    await expect(dialog(page)).toHaveCount(0);
+  }
+  await page.goto("/library");
+  await button(page,"List view").click();
+  for (const name of ["Binary","Linear"]) {
+    const preview=page.locator(".library-preview").filter({hasText:name});
+    await preview.locator("summary").click();
+    await expect(preview.locator("p")).toHaveText(name+" final");
+  }
+});
+
+test("a timer shared by two tabs is cleared in both after one save",async({page,context})=>{
+  await page.emulateMedia({reducedMotion:"reduce"});
+  const user=await startDemo(page);
+  await button(page,"Start study timer").click();
+  const peer=await context.newPage();
+  await peer.route("**/*",route=>new URL(route.request().url()).hostname==="127.0.0.1" ? route.continue() : route.abort());
+  await peer.emulateMedia({reducedMotion:"reduce"});
+  await peer.goto(page.url());
+  await expect(button(peer,"Pause timer")).toBeVisible();
+  await expect(page.getByRole("timer")).not.toHaveText(/^0+:0+(:0+)?$/);
+  await button(peer,"Pause timer").click();
+  await expect(button(page,"Resume timer")).toBeVisible();
+  await button(page,"Stop & save").click();
+  await expect(button(peer,"Start study timer")).toBeVisible();
+  await expect.poll(async()=>(await user.collection("sessions").get()).size).toBe(1);
+});
+
+test("revision displays a card missing its legacy ease value without changing the document", async({page})=>{
+  await page.emulateMedia({reducedMotion:"reduce"});
+  const user=await login(page);
+  const root=store.doc("users/"+user.uid);
+  const timestamps={ownerId:user.uid,createdAt:new Date(),updatedAt:new Date()};
+  await root.collection("decks").doc("first").set({...timestamps,title:"Study"});
+  const card=root.collection("cards").doc("older");
+  await card.set({...timestamps,deckId:"first",kind:"qa",front:"Define recursion",back:"A function calling itself",interval:0,repetitions:0,lapses:0,due_date:"2000-01-01",suspended:false});
+  await page.goto("/revision");
+  await expect(page.getByText("Define recursion").first()).toBeVisible();
+  if (process.env.CURRIO_VISUAL) await page.screenshot({path:"/tmp/c3-card-fixed.png"});
+  await button(page,"Show answer").click();
+  await expect(page.getByText("A function calling itself").first()).toBeVisible();
+  expect((await card.get()).get("ease_factor")).toBeUndefined();
+});

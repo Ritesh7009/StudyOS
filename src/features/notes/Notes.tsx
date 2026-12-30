@@ -1,3 +1,4 @@
+import { studyToday, shiftCalendarDate } from "../../lib/date";
 import { NotesSkeleton } from "../../components/ui/Skeletons";
 import { onTabKeyDown } from "../../lib/tabs";
 import {
@@ -137,6 +138,44 @@ export function Render({
   );
 }
 
+type SelectionAction = {kind:"Practice"|"Revision"; text:string};
+
+function SelectionTask({selection, lesson, course, close}: {
+  selection: SelectionAction; lesson?:string | null; course?:string; close:()=>void;
+}) {
+  const practice = selection.kind === "Practice";
+  const [text, edit] = useState(selection.text);
+  const [busy, wait] = useState(false);
+  const limit = practice ? 2000 : 240;
+  return <Modal title={practice ? "Create a practice prompt" : "Schedule revision"} close={close} lockClose={busy}>
+    <form className="stack" onSubmit={async e=>{
+      e.preventDefault();
+      const form = new FormData(e.currentTarget);
+      const date = String(form.get("date"));
+      const base = {title:text.trim(),lesson_id:lesson || null,course_id:course || null};
+      wait(true);
+      const result = practice
+        ? await save("practice",{...base,kind:"Short answer",topic:form.get("topic"),scheduled_date:date})
+        : await save("tasks",{...base,kind:"Revision",date,minutes:Number(form.get("minutes"))});
+      wait(false);
+      if (result) {
+        toast.success(practice ? "Practice prompt saved" : "Revision added to Planner");
+        close();
+      }
+    }}>
+      <label>{practice ? "Question" : "Revision task"}
+        <textarea rows={5} required value={text} onChange={e=>edit(e.target.value)} />
+      </label>
+      {text.length > limit && <p role="alert">Shorten the selection to {limit} characters before saving.</p>}
+      {practice ? <label>Topic<input name="topic" maxLength={80} /></label> :
+        <label>Study minutes<input type="number" name="minutes" required min={1} max={1440} defaultValue={15} /></label>}
+      <label>Study date<input type="date" name="date" min={studyToday()} required defaultValue={shiftCalendarDate(studyToday(),1)} /></label>
+      {!practice && <small>This creates a dated Planner task without a notification.</small>}
+      <Button disabled={busy || !text.trim() || text.length>limit}>{busy ? "Saving…" : practice ? "Save practice prompt" : "Add to Planner"}</Button>
+    </form>
+  </Modal>;
+}
+
 export function Editor({
   note,
   lesson,
@@ -153,6 +192,9 @@ export function Editor({
   const initialBody = note?.body || "";
   const initialTags = note?.tags || "";
 
+  const [action, setAction] = useState<SelectionAction>();
+  const [selectionCard, makeCard] = useState<Note>();
+  const [localFailure, setLocalFailure] = useState(false);
   const [title, setTitle] = useState(initialTitle),
     [body, setBody] = useState(initialBody),
     [tags, setTags] = useState(initialTags),
@@ -169,6 +211,7 @@ export function Editor({
     stored = useRef(note),
     queue = useRef(Promise.resolve(true)),
     saveSeq = useRef(0),
+    pendingWrites = useRef(0),
     mounted = useRef(true),
     last = useRef(normalize(initialTitle, initialBody, initialTags)),
     latest = useRef(normalize(initialTitle, initialBody, initialTags));
@@ -194,9 +237,9 @@ export function Editor({
           snap !== last.current &&
           (parsed.title?.trim() || parsed.body?.trim())
         ) {
-          setTitle(parsed.title || initialTitle);
-          setBody(parsed.body || initialBody);
-          setTags(parsed.tags || initialTags);
+          setTitle(parsed.title ?? initialTitle);
+          setBody(parsed.body ?? initialBody);
+          setTags(parsed.tags ?? initialTags);
           setHasDraftNotice(true);
           setStatus("Offline draft");
         }
@@ -227,8 +270,9 @@ export function Editor({
         draftKey,
         JSON.stringify({ title: t, body: b, tags: tg, at: Date.now() }),
       );
+      setLocalFailure(false);
     } catch {
-      // ignore storage quota errors
+      setLocalFailure(true);
     }
   }
 
@@ -241,7 +285,7 @@ export function Editor({
       setStatus("Untouched");
       return Promise.resolve(true);
     }
-    if (content === last.current && stored.current) {
+    if (!pendingWrites.current && content === last.current && stored.current) {
       clearDraft();
       setSaveFailed(false);
       setStatus("Saved");
@@ -264,11 +308,18 @@ export function Editor({
     const snapBody = body;
     const snapTags = tags.trim();
 
+    pendingWrites.current++;
     queue.current = queue.current.then(async () => {
+      if (useAuth.getState().user?.id !== uid) return false;
       if (seq < saveSeq.current && latest.current !== content && !explicit) {
         return true;
       }
-      if (content === last.current && stored.current) return true;
+      if (content === last.current && stored.current) {
+        if (latest.current !== content) return false;
+        clearDraft();
+        if (mounted.current) setStatus("Saved");
+        return true;
+      }
       const current = stored.current;
       if (mounted.current) {
         setSaveFailed(false);
@@ -297,16 +348,18 @@ export function Editor({
           setStatus(latest.current === content ? "Saved" : "Unsaved changes");
         }
         const activeUid = useAuth.getState().user?.id;
-        if (activeUid && hasOfflineNote(activeUid, out.id)) cache(out);
+        if (activeUid === uid && hasOfflineNote(activeUid, out.id)) cache(out);
         void qc.invalidateQueries({
           predicate: (q) => String(q.queryKey[0]).startsWith("notes"),
         });
-        return true;
+        // An older successful write cannot close the editor over newer typing.
+        return latest.current === content;
       } catch (e) {
         const msg = (e as Error).message || "Could not save note";
         if (latest.current === content)
           saveDraftLocal(snapTitle, snapBody, snapTags);
         if (mounted.current) {
+          if (latest.current !== content) return false;
           setSaveFailed(true);
           if (/conflict|modified/i.test(msg)) setStatus("Conflict detected");
           else if (!navigator.onLine || /offline|network/i.test(msg))
@@ -315,13 +368,13 @@ export function Editor({
         }
         return false;
       }
-    });
+    }).finally(()=>{ pendingWrites.current--; });
     return queue.current;
   }
 
   useEffect(() => {
     const content = normalize(title, body, tags);
-    const dirty = last.current !== content;
+    const dirty = pendingWrites.current > 0 || last.current !== content;
     if (dirty) {
       saveDraftLocal(title, body, tags);
       if (title.trim() && status !== "Saving…") {
@@ -334,7 +387,7 @@ export function Editor({
     }
 
     function warn(e: BeforeUnloadEvent) {
-      if (last.current !== normalize(title, body, tags)) e.preventDefault();
+      if (pendingWrites.current || last.current !== normalize(title, body, tags)) e.preventDefault();
     }
     function onKey(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
@@ -372,7 +425,7 @@ export function Editor({
 
   async function finish() {
     // Opening and closing an untouched editor must never show a warning.
-    if (!isDirty || isBlankNew) {
+    if (!pendingWrites.current && (!isDirty || isBlankNew)) {
       close();
       return;
     }
@@ -380,9 +433,10 @@ export function Editor({
       close();
       return;
     }
+    if (latest.current !== normalize(title, body, tags)) return;
     const ok = await confirmDialog({
       title: "Discard unsaved edits?",
-      description:
+      description: localFailure ? "The draft could not be saved on this device. Closing will lose your changes." :
         "Your latest note edits could not be synced yet. A local draft is kept in this browser, or you can keep editing to save them.",
       confirmLabel: "Close anyway",
       cancelLabel: "Keep editing",
@@ -393,6 +447,8 @@ export function Editor({
 
   return (
     <Modal title={note ? "Edit note" : "New note"} close={finish} xl>
+      {action && <SelectionTask selection={action} lesson={note?.lesson_id || lesson} course={note?.course_id} close={()=>setAction(undefined)} />}
+      {selectionCard && <CardFromNote note={selectionCard} close={()=>makeCard(undefined)} />}
       {hasDraftNotice && (
         <div className="practice-notice row wrap">
           <span className="grow">
@@ -569,15 +625,15 @@ export function Editor({
             <div className="note-editor-wrap">
               {hasSelection && (
                 <div
-                  className="row !gap-0.5 mb-1.5 px-1.5 py-1 rounded-lg border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow-sm)] w-fit"
+                  className="row wrap !gap-0.5 mb-1.5 px-1.5 py-1 rounded-lg border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow-sm)] w-fit"
                   role="toolbar"
                   aria-label="Selection formatting"
                 >
                   <button
                     type="button"
                     className="px-2 py-0.5 text-xs font-semibold rounded hover:bg-[var(--surface-secondary)]"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
+                    onMouseDown={e=>e.preventDefault()}
+                    onClick={() => {
                       insertSnippet("**", "**", "bold");
                       setHasSelection(false);
                     }}
@@ -587,8 +643,8 @@ export function Editor({
                   <button
                     type="button"
                     className="px-2 py-0.5 text-xs italic rounded hover:bg-[var(--surface-secondary)]"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
+                    onMouseDown={e=>e.preventDefault()}
+                    onClick={() => {
                       insertSnippet("*", "*", "italic");
                       setHasSelection(false);
                     }}
@@ -598,8 +654,8 @@ export function Editor({
                   <button
                     type="button"
                     className="px-2 py-0.5 text-xs rounded hover:bg-[var(--surface-secondary)]"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
+                    onMouseDown={e=>e.preventDefault()}
+                    onClick={() => {
                       insertSnippet("`", "`", "code");
                       setHasSelection(false);
                     }}
@@ -609,8 +665,8 @@ export function Editor({
                   <button
                     type="button"
                     className="px-2 py-0.5 text-xs rounded hover:bg-[var(--surface-secondary)]"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
+                    onMouseDown={e=>e.preventDefault()}
+                    onClick={() => {
                       insertSnippet("==", "==", "highlight");
                       setHasSelection(false);
                     }}
@@ -620,14 +676,34 @@ export function Editor({
                   <button
                     type="button"
                     className="px-2 py-0.5 text-xs rounded hover:bg-[var(--surface-secondary)]"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
+                    onMouseDown={e=>e.preventDefault()}
+                    onClick={() => {
                       insertSnippet("[", "](https://)", "label");
                       setHasSelection(false);
                     }}
                   >
                     Link
                   </button>
+                  <button type="button" className="btn ghost" disabled={!title.trim()}
+                    title={title.trim() ? "Make a flashcard" : "Name the note first"}
+                    onMouseDown={e=>e.preventDefault()}
+                    onClick={async()=>{
+                      const field = area.current;
+                      if (!field) return;
+                      const text = field.value.slice(field.selectionStart,field.selectionEnd);
+                      if (text && await persist(true) && stored.current && mounted.current) {
+                        makeCard({...stored.current,body:text});
+                      }
+                    }}>Flashcard</button>
+                  {(["Practice","Revision"] as const).map(kind=>
+                    <button key={kind} type="button" className="btn ghost"
+                      onMouseDown={e=>e.preventDefault()}
+                      onClick={()=>{
+                        const field = area.current;
+                        const text = field?.value.slice(field.selectionStart,field.selectionEnd);
+                        if (text) setAction({kind,text});
+                      }}>{kind}</button>
+                  )}
                 </div>
               )}
               <textarea
@@ -640,7 +716,9 @@ export function Editor({
                   const el = e.currentTarget;
                   setHasSelection(el.selectionEnd > el.selectionStart);
                 }}
-                onBlur={() => setHasSelection(false)}
+                onBlur={e=>{
+                  if (!e.relatedTarget?.closest('[aria-label="Selection formatting"]')) setHasSelection(false);
+                }}
                 onChange={(e) => {
                   const val = e.target.value;
                   setBody(val);
@@ -718,7 +796,9 @@ export function Editor({
       />
       <div className="row wrap">
         <small className="grow" role="status">
-          {status}
+          {localFailure && isDirty ? "Local storage full or unavailable. Keep this editor open." :
+            status === "Offline draft" ? "Offline — saved locally" :
+            status === "Unsaved changes" ? "Editing" : status}
         </small>
         {saveFailed && (
           <Button
@@ -745,14 +825,19 @@ export function Editor({
 
 function CardFromNote({ note, close }: { note: Note; close: () => void }) {
   const decks = useData<Deck[]>("decks");
+  const [busy,setBusy] = useState(false);
+  const createdDeck = useRef("");
   return (
-    <Modal title="Create flashcard from note" close={close}>
+    <Modal title="Create flashcard from note" close={close} lockClose={busy}>
       <form
         className="stack"
         onSubmit={async (e) => {
           e.preventDefault();
           const d = values(e.currentTarget);
-          let deckId = d.deck_id;
+          if (busy || !d.front.trim() || !d.back.trim()) return;
+          setBusy(true);
+          try {
+          let deckId = d.deck_id || createdDeck.current;
           if (!deckId) {
             const created = await save<Deck>("decks", {
               title: d.new_deck || "From Notes",
@@ -760,6 +845,7 @@ function CardFromNote({ note, close }: { note: Note; close: () => void }) {
             });
             if (!created) return;
             deckId = created.id;
+            createdDeck.current = deckId;
           }
           if (
             await save("cards", {
@@ -775,6 +861,7 @@ function CardFromNote({ note, close }: { note: Note; close: () => void }) {
             toast.success("Flashcard added to revision queue");
             close();
           }
+          } finally { setBusy(false); }
         }}
       >
         <label>
@@ -812,7 +899,7 @@ function CardFromNote({ note, close }: { note: Note; close: () => void }) {
           Code language (optional)
           <input name="code_language" placeholder="python" />
         </label>
-        <Button>Save flashcard</Button>
+        <Button disabled={busy}>{busy ? "Saving…" : "Save flashcard"}</Button>
       </form>
     </Modal>
   );
@@ -1001,10 +1088,13 @@ export default function Notes({ lesson, position, seek }: Props) {
       {!data ? (
         <NotesSkeleton error={error} />
       ) : !data.length ? (
-        <p>
-          No notes here yet. Capture concepts, code snippets, or timestamps as
-          you study.
-        </p>
+        <section className="card stack">
+          <h3>{query || course ? "No matching notes" : "No notes here yet"}</h3>
+          {query || course ? <p>Try a different search or course.</p> : <>
+            <p>Capture a concept, code snippet or timestamp as you study.</p>
+            <Button className="w-fit" variant="secondary" onClick={()=>set(null)}>Write your first note</Button>
+          </>}
+        </section>
       ) : lesson ? (
         data.map((n) => (
           <article key={n.id} className="card stack">

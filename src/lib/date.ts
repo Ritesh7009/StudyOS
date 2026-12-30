@@ -23,11 +23,16 @@ export function browserTimeZone(): string {
   }
 }
 
+let configuredZone: string | undefined;
+export function setStudyZone(zone?: string) {
+  configuredZone = isValidTimeZone(zone) ? zone : undefined;
+}
+
 export function formatCalendarDate(
   date: Date = new Date(),
   timeZone?: string | null,
 ): string {
-  const safeZone = isValidTimeZone(timeZone) ? timeZone : undefined;
+  const safeZone = isValidTimeZone(timeZone) ? timeZone : configuredZone;
   if (safeZone) {
     const parts = new Intl.DateTimeFormat("en-US", {
       timeZone: safeZone,
@@ -89,7 +94,7 @@ export function formatDisplayDate(
       { ...options, timeZone: "UTC" },
     );
   }
-  const safeZone = isValidTimeZone(timeZone) ? timeZone : undefined;
+  const safeZone = isValidTimeZone(timeZone) ? timeZone : configuredZone;
   return new Date().toLocaleDateString(undefined, {
     ...options,
     ...(safeZone ? { timeZone: safeZone } : {}),

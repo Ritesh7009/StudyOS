@@ -420,6 +420,10 @@ test("Phase 2 rules validate lesson URLs, optional IDs, full weekday list, and c
     updatedAt: stamp,
   };
   await assertSucceeds(setDoc(doc(ownDb, sBase), profile));
+  await assertSucceeds(updateDoc(doc(ownDb,sBase),{timezone:"Asia/Kolkata",preferred_subject:"Design",onboarding:"done",updatedAt:stamp}));
+  for (const change of [{days:[]},{days:[1,1]},{daily:1.5},{onboarding:"maybe"},{timezone:" "},{preferred_subject:""}]) {
+    await assertFails(updateDoc(doc(ownDb,sBase),{...change,updatedAt:stamp}));
+  }
   await assertFails(updateDoc(doc(ownDb, sBase), { days: [1, 99], updatedAt: stamp }));
   await assertFails(updateDoc(doc(ownDb, sBase), { days: [1, "bad"], updatedAt: stamp }));
 
@@ -484,3 +488,22 @@ test("Phase 2 rules validate lesson URLs, optional IDs, full weekday list, and c
 });
 
 
+
+test("routine allocations require owner, bounded minutes and an unfinished parent", async () => {
+  const student = uid+"blocks";
+  const db = env.authenticatedContext(student,{email_verified:true}).firestore();
+  const other = env.authenticatedContext("foreign",{email_verified:true}).firestore();
+  const path = "users/"+student+"/tasks/routine-course-2099-01-05";
+  const ref = doc(db,path);
+  await assertSucceeds(setDoc(ref,{ownerId:student,courseId:"course",title:"Study",kind:"Study",minutes:60,
+    done:false,date:"2099-01-05",startMinute:540,timeZone:"UTC",createdAt:stamp,updatedAt:stamp}));
+  const item={lessonId:"first",title:"Practice",minutes:40};
+  const update={allocations:[item],updatedAt:stamp};
+  await assertFails(updateDoc(doc(other,path),update));
+  await assertFails(updateDoc(ref,{...update,allocations:[item,{...item,lessonId:"other"}]}));
+  await assertFails(updateDoc(ref,{...update,allocations:[{...item,minutes:-1}]}));
+  await assertSucceeds(updateDoc(ref,update));
+  await assertFails(updateDoc(ref,{minutes:10,updatedAt:stamp}));
+  await assertSucceeds(updateDoc(ref,{done:true,updatedAt:stamp}));
+  await assertFails(updateDoc(ref,{allocations:[],updatedAt:stamp}));
+});

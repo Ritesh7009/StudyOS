@@ -1,3 +1,7 @@
+import { allocations, fillBlocks, capacityError, type Allocation } from "../lib/plan";
+import type { PlannerPreview, PlannedItem } from "../types";
+import { preferencePatch, readPreferences } from "../lib/preferences";
+import { studyToday, setStudyZone } from "../lib/date";
 import { archivedCourseIds, countsTowardStudy, inSchedule } from "../lib/workload";
 import {
   collection,
@@ -22,7 +26,7 @@ import {
 } from "firebase/firestore";
 import { readRoutineExport } from "../lib/routineAccess";
 import { validateMcqOptions } from "../lib/validation";
-import { isRoutineOccurrence, overlaps, previewRoutine, timingPatch, validateRoutine, validateTiming, type Timing } from "../lib/studySchedule";
+import { parseDate, isRoutineOccurrence, overlaps, previewRoutine, timingPatch, validateRoutine, validateTiming, type Timing } from "../lib/studySchedule";
 import { db } from "../lib/database";
 import { auth, handleFirestoreError, OperationType } from "../lib/firebase";
 
@@ -59,8 +63,7 @@ function iso(v: unknown): string {
 }
 
 function todayStr(): string {
-  const d = new Date();
-  return new Date(+d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  return studyToday();
 }
 
 function addDays(base: string, days: number): string {
@@ -747,6 +750,7 @@ export async function ensureUserProfile(
   } catch (e) {
     handleFirestoreError(e, OperationType.GET, `users/${userId}`);
   }
+  if (auth.currentUser?.uid === userId) setStudyZone(snap.data()?.timezone);
   if (!snap.exists()) {
     try {
       await setDoc(ref, {
@@ -958,21 +962,24 @@ async function request<T>(
     if (method === "GET") {
       const snap = await getDoc(ref);
       const d = snap.data() || {};
-      return {
-        daily: Number(d.daily ?? 60),
-        days: Array.isArray(d.days) ? d.days : [1, 2, 3, 4, 5],
-        auto_complete: Boolean(d.auto_complete),
-        auto_next: Boolean(d.auto_next),
-        theme: d.theme === "light" ? "light" : "dark",
-      } as T;
+      const prefs = readPreferences(d);
+      if (auth.currentUser?.uid === userId) setStudyZone(prefs.timezone);
+      return prefs as T;
     }
     if (method === "PATCH") {
+      const parsed = preferencePatch.safeParse(data);
+      if (!parsed.success) throw new Error("Choose 1–1440 minutes, at least one valid weekday and a valid timezone.");
+      if (parsed.data.onboarding === "pending") {
+        // A late setup request must never reopen a finished account.
+        await runTransaction(db, async tx=>{
+          const profile = await tx.get(ref);
+          if (profile.exists() && !profile.get("onboarding"))
+            tx.update(ref,{onboarding:"pending",updatedAt:serverTimestamp()});
+        });
+        return {ok:true} as T;
+      }
       await updateDoc(ref, {
-        ...(data.daily !== undefined ? { daily: Math.max(1, Math.min(1440, Number(data.daily))) } : {}),
-        ...(Array.isArray(data.days) ? { days: data.days.map(Number).filter((x) => x >= 0 && x <= 6).slice(0, 7) } : {}),
-        ...(data.auto_complete !== undefined ? { auto_complete: Boolean(data.auto_complete) } : {}),
-        ...(data.auto_next !== undefined ? { auto_next: Boolean(data.auto_next) } : {}),
-        ...(data.theme === "dark" || data.theme === "light" ? { theme: data.theme } : {}),
+        ...parsed.data,
         updatedAt: serverTimestamp(),
       });
       return { ok: true } as T;
@@ -1283,7 +1290,36 @@ async function request<T>(
         else if (k === "difficulty") updates[k] = validDifficulty(data[k]);
         else updates[k] = data[k] === null ? null : clampStr(data[k], fieldLimits[k] ?? 2000);
       }
-      await updateDoc(userDoc(userId, "courses", courseId), updates);
+      if (updates.archived === true && data.transfer_to) {
+        const target = String(data.transfer_to);
+        const today = todayStr();
+        const templates = (await listAllCol(userId,"routines")).filter(r =>
+          r.courseId === courseId && !r.archived && (!r.endDate || String(r.endDate) > today));
+        const linked = new Set(templates.map(r => String(r.id)));
+        const blocks = (await listAllCol(userId,"tasks")).filter(t =>
+          t.courseId === courseId && isRoutineOccurrence(String(t.id)) &&
+          linked.has(String(t.id).slice(8,-11)) && !t.done && !t.cancelled &&
+          t.date && String(t.date)>today && !t.lessonId && !allocations(t).length);
+        if (!linked.size || linked.size + blocks.length > 440)
+          throw new Error("No eligible routines or too many blocks for one transfer. You can still archive and pause.");
+        const refs = [...templates.map(r=>userDoc(userId,"routines",String(r.id))),
+          ...blocks.map(t=>userDoc(userId,"tasks",String(t.id)))];
+        await runTransaction(db, async tx => {
+          const source = await tx.get(userDoc(userId,"courses",courseId));
+          const destination = await tx.get(userDoc(userId,"courses",target));
+          if (!source.exists() || source.get("archived") || !destination.exists() || destination.get("archived") || target===courseId)
+            throw new Error("Choose two different active courses.");
+          const snapshots = await Promise.all(refs.map(ref=>tx.get(ref)));
+          const reviewed = [...templates,...blocks];
+          snapshots.forEach((snap,i)=>{
+            if (!snap.exists() || snap.get("courseId") !== courseId || iso(snap.get("updatedAt")) !== reviewed[i].updated_at ||
+                snap.get("archived") || snap.get("done") || snap.get("cancelled") || snap.get("lessonId") || allocations(snap.data()!).length)
+              throw new Error("Schedule changed. Review the transfer again.");
+            tx.update(snap.ref,{courseId:target,updatedAt:serverTimestamp()});
+          });
+          tx.update(source.ref,updates);
+        });
+      } else await updateDoc(userDoc(userId, "courses", courseId), updates);
       return (await buildCourseFull(userId, courseId)) as T;
     }
     if (seg.length === 2 && method === "DELETE") {
@@ -2104,6 +2140,8 @@ async function request<T>(
         const existing = timingFrom(current.data());
         const merged = timingFrom({ ...existing, ...data });
         const timing = timingPatch(existing, merged);
+        const reserved = allocations(current.data()).reduce((sum,a)=>sum+a.minutes,0);
+        if (timing.minutes < reserved) throw new Error("This block already contains " + reserved + " minutes of lessons.");
         await ensureNoOverlap(timing, seg[1]);
         Object.assign(updates, existing.startMinute == null && timing.startMinute == null
           ? {date: timing.date, minutes: timing.minutes} : timing);
@@ -2114,7 +2152,19 @@ async function request<T>(
         updates.lessonId = lid;
         updates.courseId = await resolveCourse(lid, data.course_id);
       }
-      await updateDoc(userDoc(userId, "tasks", seg[1]), updates);
+      const taskRef = userDoc(userId, "tasks", seg[1]);
+      if ("courseId" in updates || "minutes" in updates || "kind" in updates) {
+        await runTransaction(db, async tx => {
+          const task = await tx.get(taskRef);
+          if (!task.exists()) throw new Error("Task not found.");
+          const assigned = allocations(task.data());
+          if (assigned.length && (updates.lessonId || ("courseId" in updates && updates.courseId !== task.get("courseId")) ||
+              ("kind" in updates && !countsTowardStudy(String(updates.kind))) ||
+              Number(updates.minutes ?? task.get("minutes")) < assigned.reduce((sum,a)=>sum+a.minutes,0)))
+            throw new Error("Keep this study block linked to its allocated lessons and course.");
+          tx.update(taskRef, updates);
+        });
+      } else await updateDoc(taskRef, updates);
       return { ok: true } as T;
     }
     if (seg.length === 2 && method === "DELETE") {
@@ -2200,8 +2250,9 @@ async function request<T>(
   if (seg[0] === "planner") {
     if (seg[1] === "preview" && method === "POST") {
       const prefSnap = await getDoc(doc(db, "users", userId));
-      const daily = Math.max(1, Number(prefSnap.data()?.daily || 60));
-      const days: number[] = Array.isArray(prefSnap.data()?.days) ? prefSnap.data()!.days : [1, 2, 3, 4, 5];
+      const {daily, days, timezone} = readPreferences(prefSnap.data() || {});
+      if (data.mode && !["fill","free","replace"].includes(String(data.mode)))
+        throw new Error("Unknown scheduling mode.");
       const start = String(data.start || todayStr());
       const end = String(data.end || addDays(start, 14));
       const validDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) &&
@@ -2211,7 +2262,9 @@ async function request<T>(
       if (end < start) {
         throw new Error("End date must be on or after the start date.");
       }
-      const fallback = Math.max(1, Math.min(480, Number(data.fallback || 20)));
+      if (data.mode && start < studyToday(timezone)) throw new Error("Start today or on a future date.");
+      const fallback = Number(data.fallback ?? 20);
+      if (!Number.isInteger(fallback) || fallback < 1 || fallback > 480) throw new Error("Use 1–480 fallback minutes.");
       const includeRevision = Boolean(data.include_revision);
       const respectPrereqs = Boolean(data.respect_prerequisites ?? true);
       const warnings: string[] = [];
@@ -2231,20 +2284,31 @@ async function request<T>(
         courseIds = [String(data.course_id)];
       }
 
-      const [progressList, tasks, cards] = await Promise.all([
+      const [progressList, allTasks, cards] = await Promise.all([
         listAllCol(userId, "progress"),
         listAllCol(userId, "tasks"),
         listAllCol(userId, "cards"),
       ]);
+      const approvedIds = Array.isArray(data.replace_ids) ? new Set(data.replace_ids.map(String)) : null;
+      const replaceIds = data.mode === "replace" ? allTasks.filter(t =>
+        generatedTask(String(t.id)) && (!approvedIds || approvedIds.has(String(t.id))) && !t.done && !t.cancelled && courseIds.includes(String(t.courseId)) &&
+        String(t.date) >= start && String(t.date) > todayStr() && String(t.date) <= end
+      ).map(t => String(t.id)).sort() : [];
+      if (data.mode === "replace" && approvedIds && !replaceIds.length)
+        throw new Error("Select a future generated lesson inside this date range.");
+      const tasks = allTasks.filter(t => !replaceIds.includes(String(t.id)));
       const doneSet = new Set(progressList.filter((p: Record<string, unknown>) => p.completed).map((p: Record<string, unknown>) => String(p.id)));
       const openScheduled = new Set(tasks.filter((t: Record<string, unknown>) => !t.cancelled && !t.done && t.lessonId).map((t: Record<string, unknown>) => String(t.lessonId)));
+      for (const task of tasks) {
+        if (!task.cancelled && !task.done) for (const a of allocations(task)) openScheduled.add(a.lessonId);
+      }
       const dueCount = cards.filter((c: Record<string, unknown>) => !c.suspended && String(c.due_date) <= todayStr()).length;
 
       const candidates: { lesson_id: string; course_id: string; title: string; minutes: number; reason: string }[] = [];
       let skippedCompleted = 0;
       let skippedScheduled = 0;
-      const archived = archivedCourseIds(await view(userId, "courses"));
-      for (const cid of courseIds) {
+      const archived = archivedCourseIds(await listAllCol(userId, "courses"));
+      for (const cid of new Set(courseIds)) {
         if (archived.has(cid)) {
           warnings.push("Skipped an archived course.");
           continue;
@@ -2258,6 +2322,7 @@ async function request<T>(
         }
         for (const m of full.modules) {
           for (const l of m.lessons as Record<string, unknown>[]) {
+            if (l.required === false && !data.include_optional) continue;
             if (doneSet.has(String(l.id))) {
               skippedCompleted++;
               continue;
@@ -2286,7 +2351,7 @@ async function request<T>(
       if (!studyDates.length) {
         throw new Error("Choose a range that includes one of your active study days.");
       }
-      const items: { title: string; lesson_id: string | null; course_id: string | null; date: string; minutes: number; kind: string; reason: string }[] = [];
+      const items: PlannedItem[] = [];
       const used: Record<string, number> = Object.fromEntries(studyDates.map((d) => [d, 0]));
       const revisionDates = new Set<string>();
       for (const t of tasks) {
@@ -2294,6 +2359,20 @@ async function request<T>(
         if (!Object.hasOwn(used, date) || !inSchedule(t, archived) || !countsTowardStudy(t.kind)) continue;
         used[date] += Number(t.minutes || 0);
         if (t.kind === "Revision") revisionDates.add(date);
+      }
+      const capacity = Object.fromEntries(studyDates.map(d => [d, Math.max(0, daily-used[d])]));
+      const fingerprint = JSON.stringify([daily, days, timezone, candidates, replaceIds, dueCount,
+        allTasks.filter(t => String(t.date)>=start && String(t.date)<=end).map(t=>[t.id,t.updated_at]).sort()]);
+      const requiredMinutes = candidates.reduce((s, c) => s + c.minutes, 0);
+      if (data.mode === "fill") {
+        const fill = fillBlocks(tasks, studyDates, candidates, Boolean(data.path_id && respectPrereqs));
+        for (const t of tasks) {
+          if (isRoutineOccurrence(String(t.id))) capacity[String(t.id)] = Number(t.minutes) - allocations(t).reduce((n,a)=>n+a.minutes,0);
+        }
+        if (fill.overflow) warnings.push(fill.overflow + " min still need matching blocks. Extend the range or use free capacity.");
+        return { capacity, fingerprint, replaceIds, items:fill.items.map((item,slot)=>({...item,slot})), warnings,
+          unrealistic:fill.overflow>0, required_minutes:requiredMinutes, available_minutes:fill.available,
+          skipped_completed:skippedCompleted, skipped_scheduled:skippedScheduled } as T;
       }
       if (includeRevision && dueCount > 0) {
         const revMin = Math.min(daily, Math.max(10, Math.min(25, dueCount * 2)));
@@ -2305,7 +2384,6 @@ async function request<T>(
         }
       }
       let idx = 0;
-      const requiredMinutes = candidates.reduce((s, c) => s + c.minutes, 0);
       const availableMinutes = studyDates.reduce((n, d) => n + Math.max(0, daily - used[d]), 0);
       for (const c of candidates) {
         let rem = c.minutes;
@@ -2335,10 +2413,72 @@ async function request<T>(
       }
       const unrealistic = requiredMinutes > availableMinutes;
       if (unrealistic) warnings.push(`Extend the deadline or free up ${requiredMinutes - availableMinutes} minutes before saving. Only blocks that fit are shown.`);
-      return { items, warnings, unrealistic, required_minutes: requiredMinutes, available_minutes: availableMinutes, skipped_completed: skippedCompleted, skipped_scheduled: skippedScheduled } as T;
+      return { capacity, fingerprint, replaceIds, items:items.map((item,slot)=>({...item,slot})), warnings, unrealistic, required_minutes: requiredMinutes, available_minutes: availableMinutes, skipped_completed: skippedCompleted, skipped_scheduled: skippedScheduled } as T;
     }
     if (seg[1] === "apply" && method === "POST") {
-      const list = Array.isArray(body) ? (body as Record<string, unknown>[]) : [];
+      if (!Array.isArray(body)) {
+        const list = data.items as PlannedItem[];
+        if (!Array.isArray(list) || !list.length || !(data.options as {mode?: string})?.mode) throw new Error("Preview your schedule first.");
+        const options = data.options as {mode:string;replace_ids?:string[]};
+        if (options.mode === "replace" && !options.replace_ids?.length)
+          throw new Error("Select which generated tasks to replace.");
+        const profile = doc(db,"users",userId);
+        return await runTransaction(db, async tx => {
+          await tx.get(profile);
+          const fresh = await request<PlannerPreview>("planner/preview","POST",data.options);
+          if (uid() !== userId || data.fingerprint !== fresh.fingerprint) throw new Error("Your schedule changed. Regenerate the preview.");
+          const error = capacityError(list, fresh.capacity);
+          if (error) throw new Error(error);
+          const groups = new Map<string,Allocation[]>();
+          const standalone: PlannedItem[] = [];
+          let previous = -1;
+          let previousLessonDate = "";
+          const revisions = new Set<string>();
+          for (const item of list) {
+            const slot = item.slot ?? -1;
+            const original = fresh.items[slot];
+            if (!original || slot <= previous || original.lesson_id !== item.lesson_id ||
+              original.course_id !== item.course_id || original.blockId !== item.blockId ||
+              (item.blockId && original.date !== item.date)) throw new Error("Invalid or repeated block. Regenerate your plan.");
+            previous = slot;
+            if (original.kind === "Revision") {
+              if (revisions.has(item.date)) throw new Error("Only one revision block per day.");
+              revisions.add(item.date);
+            } else if ((data.options as {respect_prerequisites?: boolean}).respect_prerequisites) {
+              if (item.date < previousLessonDate) throw new Error("Keep lessons in prerequisite order.");
+              previousLessonDate = item.date;
+            }
+            if (item.blockId && original.lesson_id) {
+              const group = groups.get(item.blockId) || [];
+              group.push({lessonId:original.lesson_id, minutes:item.minutes, title:original.title.slice(0,240)});
+              groups.set(item.blockId,group);
+            } else standalone.push({...original, date:item.date, minutes:item.minutes});
+          }
+          if (groups.size + standalone.length + fresh.replaceIds.length > 450) throw new Error("Use a shorter date range.");
+          const parents = await Promise.all([...groups.keys()].map(id=>tx.get(userDoc(userId,"tasks",id))));
+          const replaced = await Promise.all(fresh.replaceIds.map(id=>tx.get(userDoc(userId,"tasks",id))));
+          for (const snap of replaced) {
+            if (!snap.exists() || snap.get("done") || snap.get("date") <= todayStr()) throw new Error("Plan changed. Preview again.");
+            tx.delete(snap.ref);
+          }
+          for (const parent of parents) {
+            const extra = groups.get(parent.id)!;
+            const merged = [...allocations(parent.data() || {}), ...extra];
+            if (!parent.exists() || parent.get("done") || parent.get("cancelled") ||
+              merged.reduce((n,a)=>n+a.minutes,0)>parent.get("minutes")) throw new Error("Study block changed. Preview again.");
+            tx.update(parent.ref,{allocations:merged,updatedAt:serverTimestamp()});
+          }
+          for (const item of standalone) tx.set(userDoc(userId,"tasks","plan-"+makeId()),{
+            ownerId:userId,courseId:item.course_id || null,lessonId:item.lesson_id,title:item.title.slice(0,240),
+            kind:item.kind,date:item.date,minutes:item.minutes,done:false,createdAt:serverTimestamp(),updatedAt:serverTimestamp()
+          });
+          tx.update(profile,{updatedAt:serverTimestamp()});
+          return {count:list.length} as T;
+        });
+      }
+      // Older bulk imports have no preview metadata or lesson references.
+      const list = body as Record<string, unknown>[];
+      if (list.some(item=>item.lesson_id || item.blockId || item.slot != null)) throw new Error("Regenerate this lesson schedule.");
       const ops: BatchOp[] = [];
       const archived = archivedCourseIds(await view(userId, "courses"));
       for (const item of list) {
@@ -2445,6 +2585,7 @@ async function request<T>(
         options: Array.isArray(data.options) ? data.options.slice(0, 10).map(String) : [],
         correct_answer: clampStr(data.correct_answer, 500),
         language: clampStr(data.language, 40),
+        scheduled_date: data.scheduled_date ? parseDate(String(data.scheduled_date)) : null, week: data.week ?? null,
         starter_code: clampStr(data.starter_code, 20000),
         examples: clampStr(data.examples, 5000),
         constraints: clampStr(data.constraints, 1000),
@@ -2469,6 +2610,8 @@ async function request<T>(
       if ("options" in data && Array.isArray(data.options)) updates.options = data.options.slice(0, 10).map(String);
       if ("correct_answer" in data) updates.correct_answer = clampStr(data.correct_answer, 500);
       if ("language" in data) updates.language = clampStr(data.language, 40);
+      if ("week" in data) updates.week = data.week;
+      if ("scheduled_date" in data) updates.scheduled_date = data.scheduled_date ? parseDate(String(data.scheduled_date)) : null;
       if ("starter_code" in data) updates.starter_code = clampStr(data.starter_code, 20000);
       if ("examples" in data) updates.examples = clampStr(data.examples, 5000);
       if ("constraints" in data) updates.constraints = clampStr(data.constraints, 1000);

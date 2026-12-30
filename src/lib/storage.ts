@@ -71,6 +71,7 @@ function listStorageKeys(storage: StorageLike | undefined): string[] {
 }
 
 function keyBelongsToUser(key: string, uid: string, storage: StorageLike): boolean {
+  if (key === `currio:focus:${uid}` || key === `currio:new-user-onboarding:${uid}`) return true;
   if (key === `currio:timer:${uid}`) return true;
   if (key === `currio:quick-study:${uid}`) return true;
   if (key === `currio:onboarding-dismissed:${uid}`) return true;
