@@ -45,7 +45,7 @@
 .modal > .row:first-child {
   position: sticky;
   top: -22px;
-  background: var(--bg);
+  background: var(--surface);
   z-index: 3;
   padding-block: 10px;
   margin-top: -10px;
@@ -1878,11 +1878,6 @@ body:has(.studio) [data-sonner-toaster][data-y-position="bottom"] {
 }
 .shell .studio-methods button:hover {
   transform: translateY(-2px);
-}
-.shell .modal {
-  background: var(--surface);
-  border-radius: var(--radius-dialog);
-  box-shadow: var(--shadow-menu);
 }
 .shell .kpi-cell {
   transition: border-color var(--dur-fast) var(--ease),

@@ -1067,9 +1067,14 @@ nav a.active,
 .shade {
   position: fixed;
   inset: 0;
-  background: rgba(10, 11, 20, 0.6);
+  background: rgba(8, 9, 11, 0.64);
   backdrop-filter: blur(2px);
   z-index: 30;
+}
+
+:root.light .overlay,
+:root.light .shade {
+  background: rgba(25, 26, 28, 0.4);
 }
 
 .modal {
@@ -1081,11 +1086,25 @@ nav a.active,
   width: min(580px, 94vw);
   max-height: 90dvh;
   overflow: auto;
-  background: var(--bg);
+  background: var(--surface);
   border-color: var(--edge);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-dialog);
   box-shadow: var(--shadow-menu);
   padding: 22px;
+}
+
+.modal input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(.input-bare),
+.modal select,
+.modal textarea,
+.modal .input {
+  background-color: var(--bg);
+}
+
+.modal .input > input:-webkit-autofill,
+.modal .input > input:-webkit-autofill:hover,
+.modal .input > input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px var(--bg) inset !important;
+  -webkit-text-fill-color: var(--text) !important;
 }
 
 .modal.wide {
@@ -1892,7 +1911,7 @@ body::before {
 select {
   appearance: none;
   -webkit-appearance: none;
-  background-color: var(--surface-2);
+  background-color: var(--surface);
   color: var(--text);
   border: 1px solid var(--edge);
   border-radius: var(--radius-sm);
