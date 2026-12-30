@@ -405,6 +405,7 @@ test("public operator details, safe support and local sample organizer", async (
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
   await expect(contactBtn).toBeFocused();
+  await button(page, "Video editing").click();
   await page.getByRole("link", { name: "Try a sample course" }).first().click();
   await button(page, "Organize playlist").click();
   await page.getByRole("checkbox").first().uncheck();
@@ -853,7 +854,21 @@ test("landing preview stays usable at mobile, tablet and desktop widths", async 
   await expect(page.getByRole("heading", { name: "Turn curiosity into curriculum." })).toBeVisible();
   for (const width of [320, 360, 390, 412, 768, 1024, 1366, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
+    const mobile = width <= 820;
+    if (mobile) {
+      await button(page, "Open menu").click();
+      await expect(button(page, "Close menu")).toHaveAttribute("aria-expanded", "true");
+    }
+    const header = page.getByRole("banner");
+    const signIn = header.getByRole("link", { name: "Sign in", exact: true });
+    await expect(signIn).toBeVisible();
+    await expect(signIn).toHaveAttribute("href", "/login");
+    await expect(header.getByRole("link", { name: "Import a playlist" })).toBeVisible();
+    if (mobile) {
+      await button(page, "Close menu").click();
+      await expect(button(page, "Open menu")).toHaveAttribute("aria-expanded", "false");
+      await expect(signIn).toHaveCount(0);
+    }
     await button(page, "Video editing").click();
     await expect(page.locator(".lp-frame-note time")).toHaveText("02:18");
     const blend = page.locator(".lp-frame-outline").getByRole("button", { name: /Blend two shots/ });
@@ -863,7 +878,7 @@ test("landing preview stays usable at mobile, tablet and desktop widths", async 
     await button(page, "Photography").click();
     await expect(page.locator(".lp-frame-note time")).toHaveText("02:05");
     await button(page, "Mathematics").click();
-    await expect(page.locator(".lp-frame-note time")).toHaveText("03:15");
+    await expect(page.locator(".lp-frame-note time")).toHaveText("03:40");
     await button(page, "Python").click();
     for (const [title, time] of [
       ["Functions and type hints", "04:12"],
