@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
   CheckCircle2,
@@ -18,12 +18,13 @@ import { classifyAppError } from "../../lib/format";
 import { Modal, values } from "../../components/ui/common";
 import { SpotlightCard } from "../../components/ui/effects";
 import { ListPageSkeleton } from "../../components/ui/Skeletons";
+import PracticeSectionNav from "../../components/layout/PracticeSectionNav";
 import {
   MISTAKE_CATEGORIES,
   formatMistakesMarkdown,
   mistakeFingerprint,
 } from "../../lib/mistakeHelpers";
-import { day } from "../planner/Planner";
+import { studyToday } from "../../lib/date";
 import type { Deck, MistakeCategory, MistakeItem, Summary } from "../../types";
 
 function MistakeForm({
@@ -195,7 +196,7 @@ function MistakeForm({
             <input
               type="date"
               name="next_review"
-              defaultValue={initial?.next_review || day()}
+              defaultValue={initial?.next_review || studyToday()}
             />
           </label>
         </div>
@@ -255,6 +256,7 @@ function MistakeForm({
 }
 
 export default function MistakeNotebook() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { data, error, refetch, isFetching } = useData<MistakeItem[]>("mistakes");
   const courses = useData<Summary[]>("courses");
   const decks = useData<Deck[]>("decks");
@@ -267,8 +269,40 @@ export default function MistakeNotebook() {
   const [busyId, setBusyId] = useState("");
   const [rowBusy, setRowBusy] = useState<Record<string, boolean>>({});
   const [rowError, setRowError] = useState<Record<string, string>>({});
+  const [focusedItemId, setFocusedItemId] = useState<string | null>(null);
+  const [missingItemNotice, setMissingItemNotice] = useState<string | null>(null);
+  const itemRefs = useRef<Record<string, HTMLElement | null>>({});
 
-  const today = day();
+  const requestedItem = searchParams.get("item") || "";
+  useEffect(() => {
+    if (!data || !requestedItem) return;
+    const found = data.find((m) => m.id === requestedItem);
+    if (found) {
+      setQuery("");
+      setStatus("all");
+      setCategoryFilter("all");
+      setCourseFilter("all");
+      setFocusedItemId(found.id);
+      setMissingItemNotice(null);
+    } else {
+      setFocusedItemId(null);
+      setMissingItemNotice("The linked mistake entry could not be found or was deleted.");
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete("item");
+    setSearchParams(next, { replace: true });
+  }, [data, requestedItem, searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (!focusedItemId) return;
+    const el = itemRefs.current[focusedItemId];
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.focus({ preventScroll: true });
+    }
+  }, [focusedItemId, data]);
+
+  const today = studyToday();
 
   const filtered = useMemo(() => {
     const list = data || [];
@@ -407,6 +441,17 @@ export default function MistakeNotebook() {
         </Button>
       </div>
 
+      <PracticeSectionNav />
+
+      {missingItemNotice && (
+        <div className="card row wrap !gap-2" role="status">
+          <span className="grow text-sm">{missingItemNotice}</span>
+          <Button variant="ghost" onClick={() => setMissingItemNotice(null)}>
+            Dismiss
+          </Button>
+        </div>
+      )}
+
       <div className="row wrap !gap-2">
         <span className="input grow min-w-[200px]">
           <Search />
@@ -480,8 +525,23 @@ export default function MistakeNotebook() {
               m.category === "Other" && m.custom_category
                 ? m.custom_category
                 : m.category;
+            const isFocused = focusedItemId === m.id;
             return (
-              <SpotlightCard as="article" className="card stack" key={m.id}>
+              <div
+                key={m.id}
+                ref={(node) => {
+                  itemRefs.current[m.id] = node;
+                }}
+                tabIndex={-1}
+                data-focused-item={isFocused ? "true" : undefined}
+                className={
+                  "rounded-[var(--radius-card)] outline-none" +
+                  (isFocused
+                    ? " ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--bg)]"
+                    : "")
+                }
+              >
+              <SpotlightCard as="article" className="card stack">
                 <div className="row wrap !gap-2 items-start">
                   <div className="grow min-w-0 stack !gap-1">
                     <div className="row wrap !gap-2">
@@ -600,12 +660,16 @@ export default function MistakeNotebook() {
                     </Link>
                   )}
                   {m.practice_id && (
-                    <Link className="link" to="/practice">
+                    <Link
+                      className="link"
+                      to={"/practice?item=" + encodeURIComponent(m.practice_id)}
+                    >
                       Retry in Practice
                     </Link>
                   )}
                 </div>
               </SpotlightCard>
+              </div>
             );
           })}
         </div>

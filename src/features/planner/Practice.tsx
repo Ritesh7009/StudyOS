@@ -1,7 +1,7 @@
 import { confirmDialog } from "../../stores/confirm";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { motion } from "motion/react";
-import { Link } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import {
   Trash2,
   Plus,
@@ -16,6 +16,7 @@ import { Button } from "../../components/ui/button";
 import { Icon, Modal, values } from "../../components/ui/common";
 import { ListPageSkeleton } from "../../components/ui/Skeletons";
 import ActionMenu from "../../components/ui/ActionMenu";
+import PracticeSectionNav from "../../components/layout/PracticeSectionNav";
 import { validateMcqOptions } from "../../lib/validation";
 import { onTabKeyDown } from "../../lib/tabs";
 import { save, useData, remove, useAuth } from "../../services/api";
@@ -617,6 +618,7 @@ const PRACTICE_TABS = [
 type PracticeTab = (typeof PRACTICE_TABS)[number];
 
 export default function Practice({ lesson }: { lesson?: Lesson }) {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [add, setAdd] = useState(false);
   const [editing, setEditing] = useState<PracticeItem | null>(null);
   const [tab, setTab] = useState<PracticeTab>("all");
@@ -626,9 +628,42 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
     "all",
   );
   const [submittingId, setSubmittingId] = useState<string | null>(null);
+  const [focusedItemId, setFocusedItemId] = useState<string | null>(null);
+  const [missingItemNotice, setMissingItemNotice] = useState<string | null>(null);
+  const itemRefs = useRef<Record<string, HTMLElement | null>>({});
 
   const { data, error } = useData<PracticeItem[]>("practice");
   const attempts = useData<AttemptItem[]>("attempts");
+  const requestedItem = !lesson ? searchParams.get("item") || "" : "";
+
+  useEffect(() => {
+    if (lesson || !data || !requestedItem) return;
+    const found = data.find((t) => t.id === requestedItem);
+    if (found) {
+      setTab("all");
+      setSearch("");
+      setTopicFilter("");
+      setStatusFilter("all");
+      setFocusedItemId(found.id);
+      setMissingItemNotice(null);
+    } else {
+      setFocusedItemId(null);
+      setMissingItemNotice("The linked practice item could not be found or was deleted.");
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete("item");
+    setSearchParams(next, { replace: true });
+  }, [lesson, data, requestedItem, searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (!focusedItemId) return;
+    const el = itemRefs.current[focusedItemId];
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.focus({ preventScroll: true });
+    }
+  }, [focusedItemId, data]);
+
   const q = search.trim().toLowerCase();
 
   const items = data?.filter((t) => {
@@ -676,17 +711,14 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
         </Button>
       </div>
 
-      {!lesson && (
-        <div className="row wrap !gap-2" role="navigation" aria-label="Practice sections">
-          <Link to="/practice" className="btn secondary !min-h-[34px] text-xs">
-            Exercises
-          </Link>
-          <Link to="/revision" className="btn ghost !min-h-[34px] text-xs">
-            Flashcards &amp; Revision
-          </Link>
-          <Link to="/mistakes" className="btn ghost !min-h-[34px] text-xs">
-            Mistake Notebook
-          </Link>
+      {!lesson && <PracticeSectionNav />}
+
+      {!lesson && missingItemNotice && (
+        <div className="card row wrap !gap-2" role="status">
+          <span className="grow text-sm">{missingItemNotice}</span>
+          <Button variant="ghost" onClick={() => setMissingItemNotice(null)}>
+            Dismiss
+          </Button>
         </div>
       )}
 
@@ -790,8 +822,23 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
           const choices =
             t.kind === "True/False" ? ["True", "False"] : t.options || [];
 
+          const isFocused = focusedItemId === t.id;
           return (
-            <SpotlightCard className="card stack" key={t.id}>
+            <div
+              key={t.id}
+              ref={(node) => {
+                itemRefs.current[t.id] = node;
+              }}
+              tabIndex={-1}
+              data-focused-item={isFocused ? "true" : undefined}
+              className={
+                "rounded-[var(--radius-card)] outline-none" +
+                (isFocused
+                  ? " ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--bg)]"
+                  : "")
+              }
+            >
+            <SpotlightCard className="card stack">
               <div className="row wrap">
                 <label className="row grow min-w-0">
                   <input
@@ -995,6 +1042,7 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
                 </details>
               )}
             </SpotlightCard>
+            </div>
           );
         })
       )}

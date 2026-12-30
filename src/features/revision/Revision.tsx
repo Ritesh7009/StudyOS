@@ -2,6 +2,7 @@ import { readCardsCsv } from "./csv";
 import { qc } from "../../services/api";
 import { ListPageSkeleton } from "../../components/ui/Skeletons";
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Plus,
   Pencil,
@@ -17,12 +18,14 @@ import { useData, save, remove, download } from "../../services/api";
 import { Button } from "../../components/ui/button";
 import { Icon, Modal, values } from "../../components/ui/common";
 import ActionMenu from "../../components/ui/ActionMenu";
+import PracticeSectionNav from "../../components/layout/PracticeSectionNav";
 import { motion, AnimatePresence } from "motion/react";
 import { Render } from "../notes/Notes";
 import { EASE_CURRIO, FlipCard, ProgressRing, SPRING_SNAPPY } from "../../components/ui/Motion";
 import { SlidingNumber, StripeGuides } from "../../components/ui/effects";
 import { onTabKeyDown } from "../../lib/tabs";
 import { pluralize } from "../../lib/format";
+import { studyToday } from "../../lib/date";
 import type { CardReview, Deck, Flashcard, Summary } from "../../types";
 
 const REVISION_TABS = ["queue", "decks", "cards", "history"] as const;
@@ -68,6 +71,7 @@ function buildCardsCsv(cards: Flashcard[], decks: Deck[]): string {
 }
 
 export default function Revision() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [tab, setTab] = useState<RevisionTab>("queue");
   const [csv, setCsv] = useState<ReturnType<typeof readCardsCsv>>([]);
   const [deckFilter, setDeckFilter] = useState("");
@@ -78,14 +82,38 @@ export default function Revision() {
   const [busy, setBusy] = useState(false);
   const [reviewedCount, setReviewedCount] = useState(0);
   const [exitDir, setExitDir] = useState<-1 | 1>(-1);
+  const [missingDeckNotice, setMissingDeckNotice] = useState<string | null>(null);
 
   const decks = useData<Deck[]>("decks");
   const rawCards = useData<Flashcard[]>("cards");
   const [visible, setVisible] = useState(50);
   const reviews = useData<CardReview[]>("cards/reviews", tab === "history");
+  const requestedDeck = searchParams.get("deck") || "";
+  const requestedMode = searchParams.get("mode") || "";
+
   useEffect(() => {
     setVisible(50);
   }, [tab, deckFilter, search]);
+
+  useEffect(() => {
+    if (!decks.data) return;
+    if (!requestedDeck && !requestedMode) return;
+    if (requestedMode === "due") setTab("queue");
+    if (requestedDeck) {
+      if (decks.data.some((d) => d.id === requestedDeck)) {
+        setDeckFilter(requestedDeck);
+        setMissingDeckNotice(null);
+      } else {
+        setDeckFilter("");
+        setMissingDeckNotice("The linked deck could not be found. Showing all decks instead.");
+      }
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete("deck");
+    next.delete("mode");
+    setSearchParams(next, { replace: true });
+  }, [decks.data, requestedDeck, requestedMode, searchParams, setSearchParams]);
+
   useEffect(() => {
     if (
       decks.data &&
@@ -99,9 +127,7 @@ export default function Revision() {
   );
   const courses = useData<Summary[]>("courses?sort=name");
 
-  const todayStr = new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 10);
+  const todayStr = studyToday();
   const q =
     tab === "cards" || tab === "decks" ? search.trim().toLowerCase() : "";
   const allUnfilteredDue = rawCards.data
@@ -366,6 +392,17 @@ export default function Revision() {
         </Button>
       </div>
 
+      <PracticeSectionNav />
+
+      {missingDeckNotice && (
+        <div className="card row wrap !gap-2" role="status">
+          <span className="grow text-sm">{missingDeckNotice}</span>
+          <Button variant="ghost" onClick={() => setMissingDeckNotice(null)}>
+            Dismiss
+          </Button>
+        </div>
+      )}
+
       <div className="row wrap">
         <div
           className="currio-seg"
@@ -576,38 +613,50 @@ export default function Revision() {
                     <Button
                       variant="destructive"
                       className="rev-rate-btn"
+                      aria-label="Again (1)"
+                      aria-keyshortcuts="1"
+                      title="Again — needs immediate review"
                       disabled={busy}
                       onClick={() => void rate("again")}
                     >
-                      <RotateCcw />
+                      <RotateCcw aria-hidden="true" />
                       <span>Again</span>
-                      <kbd>1</kbd>
+                      <kbd aria-hidden="true">1</kbd>
                     </Button>
                     <Button
                       variant="secondary"
                       className="rev-rate-btn"
+                      aria-label="Hard (2)"
+                      aria-keyshortcuts="2"
+                      title="Hard — difficult recall"
                       disabled={busy}
                       onClick={() => void rate("hard")}
                     >
                       <span>Hard</span>
-                      <kbd>2</kbd>
+                      <kbd aria-hidden="true">2</kbd>
                     </Button>
                     <Button
                       className="rev-rate-btn"
+                      aria-label="Good (3)"
+                      aria-keyshortcuts="3"
+                      title="Good — successful recall"
                       disabled={busy}
                       onClick={() => void rate("good")}
                     >
                       <span>Good</span>
-                      <kbd>3</kbd>
+                      <kbd aria-hidden="true">3</kbd>
                     </Button>
                     <Button
                       variant="secondary"
                       className="rev-rate-btn"
+                      aria-label="Easy (4)"
+                      aria-keyshortcuts="4"
+                      title="Easy — confident recall"
                       disabled={busy}
                       onClick={() => void rate("easy")}
                     >
                       <span>Easy</span>
-                      <kbd>4</kbd>
+                      <kbd aria-hidden="true">4</kbd>
                     </Button>
                   </div>
                 </div>

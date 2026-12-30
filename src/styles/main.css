@@ -125,6 +125,14 @@
   --dur-fast: 120ms;
   --dur-base: 160ms;
   --dur-layout: 220ms;
+  --dur-btn: 120ms;
+  --dur-hover: 160ms;
+  --dur-menu: 180ms;
+  --dur-tab: 200ms;
+  --dur-expand: 260ms;
+  --dur-modal: 260ms;
+  --dur-page: 220ms;
+  --dur-story: 520ms;
 
   /* Focus ring */
   --focus-ring: color-mix(in srgb, var(--ring) 34%, transparent);

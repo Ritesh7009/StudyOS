@@ -32,6 +32,7 @@ import { download } from "../../services/api";
 import type { Full, Item, Path, PlannedItem, PlannerPreview, Summary } from "../../types";
 import { buildStudyCalendar, compareTasks, deviceZone, formatClock, parseClock, timeLabel, validateTiming, type Timing } from "../../lib/studySchedule";
 import { formatDurationMinutes, pluralize } from "../../lib/format";
+import { calendarDates, formatCalendarDate } from "../../lib/date";
 import { SPRING_SNAPPY } from "../../components/ui/Motion";
 
 const PLANNER_TABS = ["Today", "Week", "Month", "Upcoming", "Backlog"] as const;
@@ -54,16 +55,12 @@ export type Prefs = {
   theme: string;
 };
 
-export function day(d = new Date()) {
-  return new Date(+d - d.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 10);
+export function day(d = new Date(), timeZone?: string | null) {
+  return formatCalendarDate(d, timeZone);
 }
 
-export function dates(n: number, start = new Date()) {
-  return Array.from({ length: n }, (_, i) =>
-    day(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)),
-  );
+export function dates(n: number, start = new Date(), timeZone?: string | null) {
+  return calendarDates(n, start, timeZone);
 }
 
 function TaskCompletion({task}: {task: Task}) {

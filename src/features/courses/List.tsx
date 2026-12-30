@@ -29,19 +29,17 @@ import { api, download, save, useAuth, useData } from "../../services/api";
 import { confirmDeleteCourse } from "../../services/actions";
 import { open } from "../../stores/dialog";
 import useDebounce from "../../hooks/useDebounce";
-import { pluralize } from "../../lib/format";
+import { clampProgressPercent, formatProgressPercent, pluralize } from "../../lib/format";
 import { getSubjectAccent } from "../../lib/subjectColors";
 import { levels } from "./Forms";
 
 export function Meter({ done, total }: { done: number; total: number }) {
-  const safeTotal = Math.max(0, Number(total) || 0);
-  const safeDone = Math.max(0, Math.min(safeTotal || 0, Number(done) || 0));
-  const raw = safeTotal > 0 ? Math.round((100 * safeDone) / safeTotal) : 0;
-  const n = Number.isFinite(raw) ? Math.max(0, Math.min(100, raw)) : 0;
+  const n = clampProgressPercent(done, total);
+  const label = formatProgressPercent(done, total);
   return (
     <div className="row">
       <progress aria-label="Course completion" value={n} max="100" />
-      <small className="tabular">{n}%</small>
+      <small className="tabular">{label}</small>
     </div>
   );
 }

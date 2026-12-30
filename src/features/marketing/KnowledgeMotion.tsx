@@ -1,40 +1,40 @@
 import { useEffect, useRef } from "react";
 
-// Currio-native learning glyphs, code tokens, and math/CS notation
+// Multi-discipline learning glyphs spanning code, math, photography, video, design, languages & study
 const GLYPHS = [
-  "λ", "∑", "∫", "∞", "Δ", "π", "θ", "μ", "σ", "Ω",
-  "≈", "≤", "≥", "≠", "∈", "∉", "∪", "∩", "⊂", "∀",
-  "∃", "√", "∂", "⊕", "⊗", "→", "⇄", "↦", "⊥", "≡",
-  "{}", "[]", "()", "<>", "=>", "::", "//", "++", "&&", "||",
-  "def", "fn", "py", "ts", "js", "sql", "api", "git", "ast", "dag",
-  "bfs", "dfs", "dp", "lg", "01", "10", "xᵢ", "f(x)", "n²", "O(1)",
-  "◇", "△", "□", "○", "◦", "▸", "✓", "§", "¶", "⌘",
+  "∑", "∫", "Δ", "π", "θ", "μ", "∞", "√", "∂", "≈",
+  "f(x)", "m·x", "∠", "△", "□", "○", "◇", "⊕", "→", "⇄",
+  "{}", "[]", "()", "def", "fn", "py", "sql", "=>", "01", "git",
+  "f/2.8", "ISO", "1/250", "EV", "35mm", "[+]", "◉", "◫", "◐", "⌖",
+  "24fps", "◆", "▶", "⏸", "∿", "⫶", "cut", "LUT", "J·L", "4:3",
+  "Aa", "あ", "α", "β", "é", "ñ", "字", "語", "§", "¶",
+  "⌘", "✓", "✎", "⌹", "▚", "⊞", "◳", "◦", "▸", "✦",
 ];
 
-// Concept words that fade in smoothly in dark ink on the periphery or on click
+// Multi-discipline concept words revealed gently on click or periphery
 const FEATURE_WORDS = [
+  "Photography",
+  "Exposure Triangle",
+  "Video Editing",
+  "J-Cuts & Pacing",
   "Python",
-  "Algorithms",
-  "FastAPI",
-  "Databases",
-  "Revision",
-  "Flashcards",
-  "Binary Search",
-  "Graphs",
-  "Recursion",
+  "Calculus",
+  "Linear Functions",
+  "Graphic Design",
+  "Bézier Curves",
+  "Languages",
+  "Vocabulary",
   "Timestamped Notes",
   "Study Planner",
+  "Flashcards",
+  "Active Recall",
   "Focus Timer",
-  "SQL",
-  "TypeScript",
-  "System Design",
-  "Arrays & Trees",
-  "Testing",
-  "Async I/O",
-  "Calculus",
-  "Statistics",
-  "Git",
-  "REST APIs",
+  "Algorithms",
+  "Exam Prep",
+  "Color Grading",
+  "Composition",
+  "Mistake Notebook",
+  "Revision",
 ];
 
 type Cell = {
@@ -497,6 +497,16 @@ export default function KnowledgeMotion() {
     host.addEventListener("pointerdown", onPointerDown, { passive: true });
     window.addEventListener("resize", onResize);
 
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (raf) {
+          window.cancelAnimationFrame(raf);
+          raf = 0;
+        }
+      } else if (!reducedMotion && !raf) {
+        raf = window.requestAnimationFrame(tick);
+      }
+    };
     const observer =
       typeof IntersectionObserver !== "undefined"
         ? new IntersectionObserver(
@@ -507,6 +517,7 @@ export default function KnowledgeMotion() {
           )
         : null;
     observer?.observe(canvas);
+    document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
       window.cancelAnimationFrame(raf);
@@ -514,6 +525,7 @@ export default function KnowledgeMotion() {
       host.removeEventListener("pointerleave", onPointerLeave);
       host.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("resize", onResize);
+      document.removeEventListener("visibilitychange", onVisibility);
       observer?.disconnect();
     };
   }, []);

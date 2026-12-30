@@ -308,7 +308,7 @@ export function buildQuickStudyPlan(input: QuickStudyInput): QuickStudyStep[] {
       title: `Review due flashcards (${input.dueCards})`,
       subtitle: "Spaced repetition queue",
       minutes: Math.min(cardSlice || 5, remaining),
-      href: "/revision",
+      href: "/revision?mode=due",
     });
   }
 
@@ -354,7 +354,7 @@ export function buildQuickStudyPlan(input: QuickStudyInput): QuickStudyStep[] {
           ? `Scheduled for ${firstPractice.scheduled_date}`
           : "Practice what you’ve learned",
       minutes: Math.min(practiceSlice || 10, remaining),
-      href: "/practice",
+      href: "/practice?item=" + encodeURIComponent(firstPractice.id),
     });
   }
 
@@ -366,7 +366,7 @@ export function buildQuickStudyPlan(input: QuickStudyInput): QuickStudyStep[] {
       title: `Review mistake: ${firstMistake.title}`,
       subtitle: firstMistake.topic || "Mistake Notebook",
       minutes: Math.min(mistakeSlice || 5, remaining),
-      href: "/mistakes",
+      href: "/mistakes?item=" + encodeURIComponent(firstMistake.id),
     });
   }
 

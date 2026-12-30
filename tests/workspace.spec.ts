@@ -267,7 +267,7 @@ test("cancel then reauthenticate and delete disposable account", async ({
   await save(page, "Verify and delete");
   await expect(
     page.getByRole("heading", {
-      name: "Turn a YouTube playlist into a course you can finish.",
+      name: "Turn curiosity into curriculum.",
     }),
   ).toBeVisible();
   await expect(
@@ -389,7 +389,8 @@ test("public operator details, safe support and local sample organizer", async (
   page,
 }) => {
   await page.goto("/");
-  await button(page, "Contact & Feedback").click();
+  const contactBtn = button(page, "Contact");
+  await contactBtn.click();
   await expect(dialog(page)).toContainText("Ritesh Kumar Choubey");
   await expect(dialog(page)).toContainText("Never post");
   const trackerLink = dialog(page).getByRole("link", {
@@ -402,6 +403,8 @@ test("public operator details, safe support and local sample organizer", async (
   await expect(trackerLink).toHaveAttribute("target", "_blank");
   await expect(trackerLink).toHaveAttribute("rel", "noopener noreferrer");
   await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(contactBtn).toBeFocused();
   await page.getByRole("link", { name: "Try a sample course" }).first().click();
   await button(page, "Organize playlist").click();
   await page.getByRole("checkbox").first().uncheck();
@@ -847,8 +850,8 @@ test("routine editor previews and persists a weekday schedule, and reminder pane
 
 test("landing preview stays usable at mobile, tablet and desktop widths", async ({ page }) => {
   await page.goto("/welcome");
-  await expect(page.getByRole("heading", { name: "Turn a YouTube playlist into a course you can finish." })).toBeVisible();
-  for (const width of [320, 390, 640, 820, 1024, 1440]) {
+  await expect(page.getByRole("heading", { name: "Turn curiosity into curriculum." })).toBeVisible();
+  for (const width of [320, 360, 390, 412, 768, 1024, 1366, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
     await button(page, "Video editing").click();
@@ -859,6 +862,8 @@ test("landing preview stays usable at mobile, tablet and desktop widths", async 
     await expect(page.locator(".lp-frame-note time")).toHaveText("06:42");
     await button(page, "Photography").click();
     await expect(page.locator(".lp-frame-note time")).toHaveText("02:05");
+    await button(page, "Mathematics").click();
+    await expect(page.locator(".lp-frame-note time")).toHaveText("03:15");
     await button(page, "Python").click();
     for (const [title, time] of [
       ["Functions and type hints", "04:12"],
@@ -889,7 +894,7 @@ test("landing preview stays usable at mobile, tablet and desktop widths", async 
 test("signed-in users can inspect the public page without losing their workspace", async ({ page }) => {
   await login(page);
   await page.goto("/welcome");
-  await expect(page.getByRole("heading", { name: "Turn a YouTube playlist into a course you can finish." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Turn curiosity into curriculum." })).toBeVisible();
   await expect(page.getByRole("link", { name: "Sign in", exact: true })).toHaveCount(0);
   await page.getByRole("link", { name: "Open workspace", exact: true }).first().click();
   await expect(page.getByRole("heading", { name: /^Welcome,/ })).toBeVisible();
@@ -1022,6 +1027,7 @@ test("landing subject switcher keeps demo link synchronized across rapid switche
   const sequence = [
     ["Video editing", "/demo?subject=editing&lesson=trim", "Edit your first travel film"],
     ["Photography", "/demo?subject=photo&lesson=frame", "Take better landscape photos"],
+    ["Mathematics", "/demo?subject=math&lesson=math-1", "Visual calculus & functions"],
     ["Python", "/demo?subject=python&lesson=py-1", "Python foundations"],
     ["Video editing", "/demo?subject=editing&lesson=trim", "Edit your first travel film"],
   ] as const;

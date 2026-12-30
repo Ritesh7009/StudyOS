@@ -88,17 +88,21 @@ export const subjects = {
   editing: "Video editing",
   photo: "Photography",
   python: "Python",
+  math: "Mathematics",
 };
 export type Subject = keyof typeof subjects;
 
 export function readSubject(value: string | null): Subject {
-  return value === "photo" || value === "python" ? value : "editing";
+  return value === "photo" || value === "python" || value === "math"
+    ? value
+    : "editing";
 }
 
 export const courseNames = {
   editing: "Edit your first travel film",
   photo: "Take better landscape photos",
   python: "Python foundations",
+  math: "Visual calculus & functions",
 };
 
 function tutorial(id: string, title: string, duration: string, timestamp: string,
@@ -148,6 +152,19 @@ export const courses: Record<Subject, DemoModule[]> = {
       tutorial("tones", "Adjust the tones", "08:05", "05:02",
         "Raise shadows gradually and compare with the original to keep the scene natural.",
         "How do you preserve natural shadows?", "Compare a subtle edit with the original."),
+    ] },
+  ],
+  math: [
+    { title: "Build geometric intuition", lessons: [
+      tutorial("math-1", "Slope and linear functions", "11:15", "03:40",
+        "Slope m tells you how steep the line rises for each step right. Change m to see how quickly y grows.",
+        "What happens when the slope becomes negative?", "Evaluate f(x) = 2x + 1 at x = 3 and check the rise."),
+      tutorial("math-2", "Rate of change & derivatives", "14:20", "07:10",
+        "A derivative zooms in on a curve until a tiny slice looks like a straight line whose slope you can measure.",
+        "What does a zero derivative tell you at a curve peak?", "Sketch where the tangent line turns flat on x² - 4x."),
+      tutorial("math-3", "Area as accumulated change", "13:05", "05:22",
+        "Adding thin vertical rectangles under a speed graph gives you the total distance traveled.",
+        "How do thinner slices improve an area estimate?", "Sum four unit rectangles under y = x from 0 to 4."),
     ] },
   ],
 };

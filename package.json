@@ -9,7 +9,7 @@
     "start": "NODE_ENV=production node server.ts",
     "lint": "eslint src server server.ts tests firestore.rules firestore.rules.test.ts vite.config.ts playwright.config.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json",
-    "test": "node --import tsx --test tests/unit.test.ts tests/bookmarks.test.tsx tests/study-schedule.test.ts tests/beta-features.test.ts && node tests/studyos-regression.test.mjs",
+    "test": "node --import tsx --test tests/unit.test.ts tests/bookmarks.test.tsx tests/study-schedule.test.ts tests/beta-features.test.ts tests/refinements.test.ts && node tests/studyos-regression.test.mjs",
     "test:routes": "node --test tests/routes.test.mjs",
     "test:emulators": "node --input-type=module -e \"import fs from 'node:fs'; fs.rmSync('dist-test',{recursive:true,force:true})\" && vite build --mode emulator --outDir dist-test && npx --yes firebase-tools@16 emulators:exec --only auth,firestore --project demo-currio \"sh tests/emulated.sh\""
   },

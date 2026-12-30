@@ -28,6 +28,22 @@ export function pluralize(
   return `${safe} ${safe === 1 ? singular : plural}`;
 }
 
+export function clampProgressPercent(done: number, total: number): number {
+  const safeTotal = Math.max(0, Number(total) || 0);
+  if (safeTotal <= 0) return 0;
+  const safeDone = Math.max(0, Math.min(safeTotal, Number(done) || 0));
+  const raw = (100 * safeDone) / safeTotal;
+  return Number.isFinite(raw) ? Math.max(0, Math.min(100, raw)) : 0;
+}
+
+export function formatProgressPercent(done: number, total: number): string {
+  const pct = clampProgressPercent(done, total);
+  if (pct <= 0) return "0%";
+  if (pct < 1) return "<1%";
+  if (pct >= 100) return "100%";
+  return `${Math.round(pct)}%`;
+}
+
 export type AppErrorKind =
   | "offline"
   | "auth"

@@ -19,6 +19,7 @@ import { Button } from "../../components/ui/button";
 import { mins, Icon } from "../../components/ui/common";
 import { EASE_CURRIO } from "../../components/ui/Motion";
 import { formatDays, formatDurationMinutes } from "../../lib/format";
+import { calendarDates, formatDisplayDate, studyToday } from "../../lib/date";
 import { SlidingNumber, SpotlightCard } from "../../components/ui/effects";
 import { DashboardSkeleton } from "../../components/ui/Skeletons";
 import {
@@ -29,7 +30,7 @@ import {
   type Summary,
 } from "../../types";
 import { Courses, CourseCover, Meter } from "../courses/List";
-import { Tasks, day, dates, type Task } from "../planner/Planner";
+import { Tasks, type Task } from "../planner/Planner";
 import { compareTasks } from "../../lib/studySchedule";
 
 const IS_MAC =
@@ -71,14 +72,15 @@ export default function Home() {
   )
     return <DashboardSkeleton error={error} />;
   const a = stats.data;
-  const today = tasks.data.filter((t) => t.date === day()).sort(compareTasks);
+  const todayDate = studyToday();
+  const today = tasks.data.filter((t) => t.date === todayDate).sort(compareTasks);
   const overdue = tasks.data.filter(
-    (t) => t.date && t.date < day() && !t.done,
+    (t) => t.date && t.date < todayDate && !t.done,
   ).length;
   const activeCount = courses.filter((c) => !c.archived).length;
   const firstName = user.name.split(" ")[0] || user.name;
 
-  const week = dates(7, new Date(Date.now() - 6 * 86400000));
+  const week = calendarDates(7, new Date(Date.now() - 6 * 86400000));
   const peak = Math.max(60, ...week.map((d) => a.days[d] || 0));
   const steps = [
     ["Add a course", !!current, "/courses"],
@@ -136,13 +138,7 @@ export default function Home() {
       <header className="desk-header">
         <div className="desk-header-copy">
           <div className="desk-date">
-            <span>
-              {new Date().toLocaleDateString(undefined, {
-                weekday: "long",
-                month: "long",
-                day: "numeric",
-              })}
-            </span>
+            <span>{formatDisplayDate(todayDate)}</span>
             {summaryBits.map((bit) => (
               <span key={bit} className="desk-date-sep">
                 {bit}

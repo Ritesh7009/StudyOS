@@ -3,36 +3,73 @@ import { Link } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowRight,
-  BookOpen,
-  CalendarDays,
   Check,
   CheckCircle2,
+  ChevronDown,
   Circle,
-  Clock,
-  Layers,
   Menu,
   Pause,
   Play,
-  RotateCcw,
   Sparkles,
   X,
 } from "lucide-react";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { useAuth } from "../../services/api";
+import { Theme } from "../../components/ui/common";
+import { FlipCard } from "../../components/ui/Motion";
 import KnowledgeMotion from "./KnowledgeMotion";
 import LegalModal, { type LegalTopic } from "./LegalModal";
 import { ScrollProgress } from "../../components/ui/effects";
-import { courses, type Subject } from "./sample";
+import { courses, courseNames, subjects, type Subject } from "./sample";
+import editingCover from "../../assets/images/course_cover_editing_1798464870876.webp";
+import photoFallback from "../../assets/images/course_cover_photo_1798464870222.webp";
 import "./landing.css";
+
+const SUBJECT_ORDER: Subject[] = ["python", "editing", "photo", "math"];
 
 const SHOWCASE_TABS = [
   { id: "workspace", label: "Workspace", tone: "bg-sand" },
   { id: "courses", label: "Courses", tone: "bg-cyan" },
   { id: "planner", label: "Planner", tone: "bg-peach" },
   { id: "focus", label: "Focus", tone: "bg-lavender" },
-  { id: "revision", label: "Revision", tone: "bg-cyan" },
+  { id: "revision", label: "Plan & remember", tone: "bg-cyan" },
   { id: "analytics", label: "Analytics", tone: "bg-sand" },
 ] as const;
+
+const FAQ_ITEMS = [
+  {
+    q: "What is Currio?",
+    a: "Currio is a calm personal learning workspace that turns scattered videos, articles, and notes into organized courses, practice exercises, flashcards, and a realistic weekly study plan.",
+  },
+  {
+    q: "Can I use my own YouTube playlists?",
+    a: "Yes. Paste a YouTube playlist or single video link to preview items, skip duplicates, and group lessons into your own modules. Manual links also work without metadata lookups.",
+  },
+  {
+    q: "Can I study non-programming subjects?",
+    a: "Yes. Currio supports anything you learn independently—including photography, video editing, mathematics, languages, design, business, academic coursework, and exam preparation.",
+  },
+  {
+    q: "Can I organize an existing course?",
+    a: "Yes. The Course Builder lets you rename courses, create modules, move and reorder lessons, and add videos, articles, or exercises without losing existing progress.",
+  },
+  {
+    q: "Can I take timestamped notes?",
+    a: "Yes. Write Markdown notes beside each lesson and attach exact playback timestamps so you can jump back to the moment a concept clicked.",
+  },
+  {
+    q: "Can I export my data?",
+    a: "Yes. Settings includes a JSON export covering your courses, lessons, progress, notes, bookmarks, resources, tasks, practice attempts, flashcards, review history, and mistakes. Flashcards also export as CSV.",
+  },
+  {
+    q: "What works offline?",
+    a: "The installed app shell and notes you explicitly save for offline reading remain accessible offline, and note or coding drafts stay saved on your device until you reconnect.",
+  },
+  {
+    q: "How is my data stored?",
+    a: "When you sign in, your workspace data is stored privately under your account in Cloud Firestore, scoped by owner security rules. The interactive demo stays strictly local in your browser.",
+  },
+];
 
 const SCATTERED_ITEMS = [
   { id: "s1", label: "YouTube Watch Later · Part 7 of 19", meta: "42:10", target: "Module 1 · Lesson 3" },
@@ -45,7 +82,7 @@ const CYCLE_STEPS = [
   { num: "01", title: "Organize", copy: "Turn playlists, articles, and docs into clear modules." },
   { num: "02", title: "Plan", copy: "Assign lessons to realistic days and study blocks." },
   { num: "03", title: "Learn", copy: "Watch and read in a calm, distraction-free room." },
-  { num: "04", title: "Practice", copy: "Capture notes, code drafts, and tricky mistakes." },
+  { num: "04", title: "Practice", copy: "Capture notes, drafts, and tricky mistakes." },
   { num: "05", title: "Review", copy: "Lock in concepts with spaced-repetition flashcards." },
 ];
 
@@ -72,8 +109,17 @@ export default function Landing() {
   const signedIn = Boolean(user);
   const reduced = useReducedMotion();
 
-  const [subject] = useState<Subject>("python");
-  const lesson = courses[subject][0].lessons[0];
+  const [subject, setSubject] = useState<Subject>("python");
+  const activeModules = courses[subject];
+  const allSubjectLessons = activeModules.flatMap((m) => m.lessons);
+  const [lessonId, setLessonId] = useState<string>(courses.python[0].lessons[0].id);
+  const lesson =
+    allSubjectLessons.find((l) => l.id === lessonId) || activeModules[0].lessons[0];
+
+  const selectSubject = (next: Subject) => {
+    setSubject(next);
+    setLessonId(courses[next][0].lessons[0].id);
+  };
 
   // Preserved routing contract (verified by regression test #27)
   const workspaceHref = signedIn ? "/" : "/login";
@@ -86,7 +132,10 @@ export default function Landing() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [legal, setLegal] = useState<LegalTopic | null>(null);
 
-  // Interactive states for Before/After and 6-tab Showcase
+  // Interactive preview controls (strictly local sample state)
+  const [editPlayhead, setEditPlayhead] = useState(38);
+  const [photoEv, setPhotoEv] = useState(0);
+  const [mathSlope, setMathSlope] = useState(1.2);
   const [removedIds, setRemovedIds] = useState<string[]>(["s3"]);
   const [activeTab, setActiveTab] = useState<(typeof SHOWCASE_TABS)[number]["id"]>("workspace");
   const [doneLessons, setDoneLessons] = useState<string[]>(["l1"]);
@@ -124,6 +173,7 @@ export default function Landing() {
     SHOWCASE_TABS.find((t) => t.id === activeTab)?.tone ?? "bg-sand";
 
   const keptItems = SCATTERED_ITEMS.filter((i) => !removedIds.includes(i.id));
+
 
   return (
     <div className="lp-root">
@@ -202,7 +252,8 @@ export default function Landing() {
           <div className="lp-hero-inner">
             <h1 className="lp-hero-title">Turn curiosity into curriculum.</h1>
             <p className="lp-hero-copy">
-              One calm workspace to organize courses, plan your week, and retain what you learn.
+              Bring your YouTube playlists, articles and study materials together.
+              Learn at your own pace with organized lessons, notes, practice and a personal study plan.
             </p>
             <div className="lp-hero-ctas">
               <Link
@@ -215,25 +266,54 @@ export default function Landing() {
                 }}
               >
                 <span className="lp-cta-swatch" aria-hidden="true" />
-                <span>{signedIn ? "Open workspace" : "Start learning"}</span>
+                <span>{signedIn ? "Open workspace" : "Create your first course"}</span>
               </Link>
               <Link to={demo} className="lp-hero-demo-link">
-                Explore interactive demo
+                Try a sample course
               </Link>
             </div>
           </div>
         </section>
 
-        {/* 3. Product Introduction */}
+        {/* 3. Multi-Subject Interactive Product Preview */}
         <section id="product" className="lp-section-tight">
           <div className="lp-wrap">
             <div className="lp-section-head is-center">
               <span className="lp-eyebrow">The workspace</span>
               <h2 className="lp-section-title">A place for everything you learn.</h2>
               <p className="lp-section-copy">
-                One quiet surface for your active courses, today’s planned lessons,
-                timestamped notes, and spaced-repetition reviews.
+                Pick a subject below to explore how Currio organizes lessons, notes,
+                practice prompts, and previews in one quiet workspace.
               </p>
+            </div>
+
+            <div className="lp-subject-bar" role="group" aria-label="Choose a sample subject">
+              {SUBJECT_ORDER.map((key) => {
+                const active = subject === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    className="lp-subject-btn"
+                    aria-pressed={active}
+                    onClick={() => selectSubject(key)}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="lp-subject-pill"
+                        className="lp-subject-pill"
+                        aria-hidden="true"
+                        transition={
+                          reduced
+                            ? { duration: 0 }
+                            : { type: "spring", stiffness: 460, damping: 36 }
+                        }
+                      />
+                    )}
+                    <span className="lp-subject-label">{subjects[key]}</span>
+                  </button>
+                );
+              })}
             </div>
 
             <div className="lp-intro-frame">
@@ -244,78 +324,186 @@ export default function Landing() {
                     <i />
                     <i />
                   </span>
-                  <span className="font-mono text-[11px]">currio.ai.studio · sample workspace</span>
-                  <span className="text-[11px]">65 min planned</span>
+                  <span className="font-mono text-[11px]">
+                    {courseNames[subject]} · sample preview
+                  </span>
+                  <span className="text-[11px] font-mono">{lesson.duration}</span>
                 </div>
 
-                <div className="lp-workspace-mock">
-                  <div className="lp-wm-side" aria-hidden="true">
-                    <div className="lp-wm-nav is-active">
-                      <Layers size={14} /> Overview
+                <div className="lp-frame-grid">
+                  <div className="lp-frame-outline" aria-label="Sample lessons">
+                    <div className="lp-frame-outline-head">
+                      {activeModules[0]?.title || "Curriculum"}
                     </div>
-                    <div className="lp-wm-nav">
-                      <BookOpen size={14} /> Courses
-                    </div>
-                    <div className="lp-wm-nav">
-                      <CalendarDays size={14} /> Planner
-                    </div>
-                    <div className="lp-wm-nav">
-                      <Clock size={14} /> Focus
-                    </div>
-                    <div className="lp-wm-nav">
-                      <RotateCcw size={14} /> Revision
-                    </div>
+                    {activeModules[0]?.lessons.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        aria-pressed={item.id === lesson.id}
+                        onClick={() => setLessonId(item.id)}
+                      >
+                        <span>{item.title}</span>
+                        <small>{item.duration}</small>
+                      </button>
+                    ))}
                   </div>
 
-                  <div className="lp-wm-main">
-                    <div className="lp-wm-hero-card">
-                      <div>
-                        <small className="font-mono text-[11px] uppercase tracking-wider text-[#5146c7]">
-                          Up next · Python Foundations
-                        </small>
-                        <h3>Functions and type hints</h3>
-                        <small className="text-[#52525b]">18:40 video · 2 timestamped notes</small>
-                      </div>
-                      <span className="lp-btn lp-btn-primary lp-btn-sm" aria-hidden="true">
-                        Resume
+                  <div className="lp-frame-stage">
+                    <div className="lp-frame-stage-head">
+                      <h3>{lesson.title}</h3>
+                      <span className="font-mono text-xs text-[#63636c]">
+                        {subjects[subject]} · {lesson.duration}
                       </span>
                     </div>
 
-                    <div className="lp-wm-courses">
-                      <div className="lp-wm-course">
-                        <strong className="text-[13.5px] text-[#18181b]">Striver’s A2Z DSA</strong>
-                        <small className="text-[#52525b]">42 of 120 lessons · Binary Search</small>
-                        <div className="lp-wm-progress">
-                          <i style={{ width: "35%" }} />
-                        </div>
+                    {subject === "python" && (
+                      <div className="lp-frame-media bg-[#141417] border-[#27272a]">
+                        <small className="font-mono text-[11px] text-[#a1a1aa]">
+                          {lesson.file || "example.py"}
+                        </small>
+                        <pre className="lp-frame-code border-0 p-0">
+                          <code>{lesson.code}</code>
+                        </pre>
                       </div>
-                      <div className="lp-wm-course">
-                        <strong className="text-[13.5px] text-[#18181b]">FastAPI Backend Path</strong>
-                        <small className="text-[#52525b]">8 of 14 lessons · Validation</small>
-                        <div className="lp-wm-progress">
-                          <i style={{ width: "57%" }} />
+                    )}
+
+                    {subject === "editing" && (
+                      <div className="lp-frame-media">
+                        <img
+                          src={editingCover}
+                          alt="A camper van on a coastal highway at sunset"
+                          onError={(e) => {
+                            if (!e.currentTarget.src.endsWith("/coast.webp")) {
+                              e.currentTarget.src = "/coast.webp";
+                            }
+                          }}
+                        />
+                        <div className="lp-frame-timeline" aria-hidden="true">
+                          <span className="lp-frame-clip bg-[#f2dfcf]">A-roll · Coast</span>
+                          <span className="lp-frame-clip bg-[#cfe6e8]">J-cut · Waves</span>
+                          <span className="lp-frame-clip bg-[#ded8f5]">Color</span>
+                          <i
+                            className="lp-frame-playhead"
+                            style={{ left: `${editPlayhead}%` }}
+                          />
                         </div>
+                        <label className="lp-frame-slider-row">
+                          <span>Illustrative playhead</span>
+                          <input
+                            type="range"
+                            min={4}
+                            max={96}
+                            value={editPlayhead}
+                            onChange={(e) => setEditPlayhead(Number(e.target.value))}
+                          />
+                          <span className="font-mono">{editPlayhead}%</span>
+                        </label>
                       </div>
-                    </div>
+                    )}
+
+                    {subject === "photo" && (
+                      <div className="lp-frame-media">
+                        <img
+                          src="/lake.webp"
+                          alt="A hiker standing beside a calm alpine lake and mountains"
+                          style={{
+                            filter: `brightness(${(1 + photoEv * 0.22).toFixed(2)}) contrast(${(1 + Math.abs(photoEv) * 0.05).toFixed(2)})`,
+                          }}
+                          onError={(e) => {
+                            if (!e.currentTarget.src.endsWith(photoFallback)) {
+                              e.currentTarget.src = photoFallback;
+                            }
+                          }}
+                        />
+                        <label className="lp-frame-slider-row">
+                          <span>Exposure demo</span>
+                          <input
+                            type="range"
+                            min={-1.5}
+                            max={1.5}
+                            step={0.1}
+                            value={photoEv}
+                            onChange={(e) => setPhotoEv(Number(e.target.value))}
+                          />
+                          <span className="font-mono">
+                            {photoEv > 0 ? `+${photoEv.toFixed(1)}` : photoEv.toFixed(1)} EV
+                          </span>
+                        </label>
+                      </div>
+                    )}
+
+                    {subject === "math" && (
+                      <div className="lp-frame-media">
+                        <svg
+                          viewBox="0 0 420 190"
+                          className="w-full h-auto rounded-lg bg-[#faf7f2] border border-[#eae5de]"
+                          role="img"
+                          aria-label={`Interactive linear function graph with slope ${mathSlope.toFixed(1)}`}
+                        >
+                          <line x1={210} y1={10} x2={210} y2={180} stroke="#d4d4d8" strokeWidth={1.2} />
+                          <line x1={12} y1={95} x2={408} y2={95} stroke="#d4d4d8" strokeWidth={1.2} />
+                          <line
+                            x1={30}
+                            y1={95 - (-3 * mathSlope * 18 + 9)}
+                            x2={390}
+                            y2={95 - (3 * mathSlope * 18 + 9)}
+                            stroke="#4338ca"
+                            strokeWidth={2.5}
+                            strokeLinecap="round"
+                          />
+                          <circle cx={210} cy={86} r={4} fill="#4338ca" />
+                          <text x={18} y={28} fill="#18181b" fontSize="13" fontFamily="JetBrains Mono Variable, monospace">
+                            f(x) = {mathSlope.toFixed(1)}x + 0.5
+                          </text>
+                        </svg>
+                        <label className="lp-frame-slider-row">
+                          <span>Slope m</span>
+                          <input
+                            type="range"
+                            min={-2}
+                            max={3}
+                            step={0.1}
+                            value={mathSlope}
+                            onChange={(e) => setMathSlope(Number(e.target.value))}
+                          />
+                          <span className="font-mono">{mathSlope.toFixed(1)}</span>
+                        </label>
+                      </div>
+                    )}
                   </div>
 
-                  <div className="lp-wm-right">
-                    <strong className="text-[12.5px] font-semibold text-[#18181b]">
-                      Today’s schedule
-                    </strong>
-                    <div className="lp-wm-agenda-row">
-                      <span>Lazy generators</span>
-                      <span className="font-mono text-[11px] text-[#63636c]">24m</span>
+                  <aside className="lp-frame-note" aria-label="Lesson note and practice">
+                    <div className="lp-frame-note-card">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold uppercase tracking-wide text-[#52525b]">
+                          Timestamped note
+                        </span>
+                        <time>{lesson.timestamp}</time>
+                      </div>
+                      <p>{lesson.note}</p>
                     </div>
-                    <div className="lp-wm-agenda-row">
-                      <span>SQL indexing practice</span>
-                      <span className="font-mono text-[11px] text-[#63636c]">25m</span>
+
+                    {lesson.practice && (
+                      <div className="lp-frame-note-card">
+                        <span className="text-[11px] font-semibold uppercase tracking-wide text-[#52525b]">
+                          Try this practice
+                        </span>
+                        <p>{lesson.practice}</p>
+                      </div>
+                    )}
+
+                    <div className="lp-frame-actions">
+                      <Link to={demo} className="lp-btn lp-btn-primary lp-btn-sm">
+                        Open in demo workspace
+                      </Link>
+                      <Link
+                        to={demo + "&organize=1"}
+                        className="text-xs font-medium text-[#5146c7] underline underline-offset-4"
+                      >
+                        Organize playlist
+                      </Link>
                     </div>
-                    <div className="lp-wm-agenda-row">
-                      <span>Flashcard review (4 due)</span>
-                      <span className="font-mono text-[11px] text-[#63636c]">16m</span>
-                    </div>
-                  </div>
+                  </aside>
                 </div>
               </div>
             </div>
@@ -670,21 +858,36 @@ export default function Landing() {
                         Click the sample flashcard to reveal the answer—reviewing directly
                         from notes and logged mistakes keeps concepts sharp.
                       </p>
-                    </div>
-                    <button
-                      type="button"
-                      className="lp-mini-surface text-left py-6 px-5 cursor-pointer hover:border-[#d8d2ca] transition-colors"
-                      onClick={() => setCardFlipped((f) => !f)}
-                    >
-                      <small className="font-mono uppercase tracking-wider text-[#5146c7]">
-                        {cardFlipped ? "Answer · Click to flip" : "Question · Click to reveal"}
+                      <small className="block mt-2 font-mono">
+                        {cardFlipped ? "Rate recall below to advance" : "Click card to flip"}
                       </small>
-                      <div className="text-[15px] leading-relaxed text-[#111111] mt-1">
-                        {cardFlipped
-                          ? "No. Type hints help editors and static checkers catch bugs; Python does not enforce them at runtime."
-                          : "Does Python enforce function type hints at runtime?"}
-                      </div>
-                    </button>
+                    </div>
+                    <div className="lp-stack-front">
+                      <FlipCard
+                        flipped={cardFlipped}
+                        onToggle={() => setCardFlipped((f) => !f)}
+                        front={
+                          <div className="flex flex-col gap-1.5">
+                            <small className="font-mono uppercase tracking-wider text-[#5146c7]">
+                              Question · Active recall
+                            </small>
+                            <div className="text-[15px] leading-relaxed text-[#111111]">
+                              {lesson.question || "Does Python enforce function type hints at runtime?"}
+                            </div>
+                          </div>
+                        }
+                        back={
+                          <div className="flex flex-col gap-1.5">
+                            <small className="font-mono uppercase tracking-wider text-[#5146c7]">
+                              Answer
+                            </small>
+                            <div className="text-[15px] leading-relaxed text-[#111111]">
+                              {lesson.note}
+                            </div>
+                          </div>
+                        }
+                      />
+                    </div>
                   </div>
                 </TabsPrimitive.Content>
 
@@ -826,7 +1029,28 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* 10. Final CTA */}
+        {/* 10. Frequently Asked Questions */}
+        <section id="faq" className="lp-section lp-rule-top">
+          <div className="lp-wrap">
+            <div className="lp-section-head is-center">
+              <span className="lp-eyebrow">Questions</span>
+              <h2 className="lp-section-title">Everything you should know.</h2>
+            </div>
+            <div className="lp-faq-list">
+              {FAQ_ITEMS.map((item) => (
+                <details key={item.q} className="lp-faq-item">
+                  <summary>
+                    <span>{item.q}</span>
+                    <ChevronDown aria-hidden="true" />
+                  </summary>
+                  <p>{item.a}</p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 11. Final CTA */}
         <section className="lp-section lp-rule-top">
           <div className="lp-wrap lp-closing">
             <span className="lp-eyebrow">Ready when you are</span>
@@ -837,11 +1061,11 @@ export default function Landing() {
             </p>
             <div className="lp-hero-ctas">
               <Link to={signedIn ? workspaceHref : importHref} className="lp-btn lp-btn-primary">
-                {signedIn ? "Open workspace" : "Start using Currio"}
+                {signedIn ? "Open workspace" : "Create your first course"}
                 <ArrowRight />
               </Link>
               <Link to={demo} className="lp-btn lp-btn-secondary">
-                Explore demo
+                Try a sample course
               </Link>
             </div>
           </div>
@@ -858,10 +1082,12 @@ export default function Landing() {
           <div className="lp-footer-links">
             <a href="#product">Product</a>
             <a href="#how-it-works">How it works</a>
+            <a href="#faq">FAQ</a>
             <Link to={demo}>Demo</Link>
             <button type="button" onClick={() => setLegal("privacy")}>Privacy</button>
             <button type="button" onClick={() => setLegal("terms")}>Terms</button>
             <button type="button" onClick={() => setLegal("contact")}>Contact</button>
+            <Theme />
           </div>
         </div>
       </footer>
