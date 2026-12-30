@@ -313,8 +313,14 @@
     justify-content: space-between;
     gap: 8px;
   }
+  .dm-subject-bar,
+  .dm-topbar-right,
+  .dm-stage-nav {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
   .dm-room {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .dm-outline {
     position: fixed;
@@ -349,6 +355,19 @@
     background: var(--surface);
     color: var(--text);
     flex: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .dm-subject-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .dm-subject-btn {
+    min-height: 36px;
+    padding-inline: 4px;
+    white-space: normal;
   }
 }
 

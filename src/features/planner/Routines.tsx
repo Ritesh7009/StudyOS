@@ -1,3 +1,4 @@
+import { taskKinds } from "../../lib/workload";
 import { useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Modal } from "../../components/ui/common";
@@ -41,7 +42,7 @@ function RoutineEditor({initial, close, calendarOnly}: {initial:StudyRoutine;clo
           <option value="">Independent subject</option>{courses.data?.map(c=><option key={c.id} value={c.id}>{c.title}</option>)}
         </select></label>
         <label>Type<select value={r.kind} onChange={e=>edit({kind:e.target.value})}>
-          {["Study","Lesson","Revision","Practice"].map(k=><option key={k}>{k}</option>)}
+          {taskKinds.map(k=><option key={k}>{k}</option>)}
         </select></label>
       </div>
       <fieldset className="stack"><legend>Repeat on</legend><div className="row wrap">

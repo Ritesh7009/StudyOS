@@ -1,3 +1,4 @@
+import { countsTowardStudy, taskKinds } from "../../lib/workload";
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import Routines from "./Routines";
@@ -425,7 +426,7 @@ function Generate({ close }: { close: () => void }) {
             {previewData.skipped_scheduled} already scheduled
           </small>
 
-          {!items.length && (
+          {!items.length && !previewData.unrealistic && (
             <p className="text-sm">No remaining lessons need scheduling.</p>
           )}
 
@@ -481,7 +482,7 @@ function Generate({ close }: { close: () => void }) {
               Back
             </Button>
             <Button
-              disabled={!items.length || busy}
+              disabled={!items.length || busy || previewData.unrealistic || items.some(t => !t.date || !Number.isInteger(t.minutes) || t.minutes < 1 || t.minutes > 1440)}
               onClick={async () => {
                 wait(true);
                 if (await save("planner/apply", items)) {
@@ -681,7 +682,9 @@ export default function Planner() {
       </div>
 
       {tab === "Today" && data && (() => {
-        const todayTasks = data.filter((t) => t.date === today);
+        const scheduled = data.filter(t => t.date === today);
+        const todayTasks = scheduled.filter(t => countsTowardStudy(t.kind));
+        const otherMin = scheduled.filter(t => !countsTowardStudy(t.kind)).reduce((n,t) => n + t.minutes, 0);
         const plannedMin = todayTasks.reduce((s, t) => s + (t.minutes || 0), 0);
         const doneMin = todayTasks
           .filter((t) => t.done)
@@ -714,6 +717,7 @@ export default function Planner() {
             ) : (
               <div className="skeleton !h-2 !rounded-full" aria-hidden="true" />
             )}
+            {otherMin > 0 && <small>Outside study target · {formatDurationMinutes(otherMin)} for career and personal tasks</small>}
             <div className="capacity-metrics">
               <div>
                 <small>Scheduled</small>
@@ -759,7 +763,7 @@ export default function Planner() {
           <div className="calendar">
             {range.map((d, i) => {
               const dayTasks = items.filter((t) => t.date === d);
-              const dayMins = dayTasks.reduce((sum, t) => sum + (t.minutes || 0), 0);
+              const dayMins = dayTasks.filter(t => countsTowardStudy(t.kind)).reduce((sum, t) => sum + (t.minutes || 0), 0);
               const dayCap = dailyTarget;
               const isOver = dayCap !== null && dayMins > dayCap;
               const fillPct =
@@ -896,11 +900,12 @@ export default function Planner() {
             <label>
               Type
               <select name="kind" defaultValue={edit?.kind || "Study"}>
-                {["Study", "Lesson", "Revision", "Practice"].map((k) => (
+                {taskKinds.map((k) => (
                   <option key={k}>{k}</option>
                 ))}
               </select>
             </label>
+            <small>Career and Personal tasks stay on your calendar without counting toward study time.</small>
             <TaskLinks task={edit} />
             <label>
               Date (blank for backlog)

@@ -80,7 +80,7 @@ function courseMenuItems(c: Summary, nav: ReturnType<typeof useNavigate>) {
       separatorBefore: true,
       onSelect: async () => {
         if (await save("courses/" + c.id, { archived: !c.archived }, "PATCH")) {
-          toast.success(c.archived ? "Course restored" : "Course archived");
+          toast.success(c.archived ? "Course and linked schedule restored" : "Course archived. Open tasks and routines paused.");
         }
       },
     },
