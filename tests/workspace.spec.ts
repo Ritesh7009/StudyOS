@@ -878,7 +878,7 @@ test("landing preview stays usable at mobile, tablet and desktop widths", async 
     await button(page, "Photography").click();
     await expect(page.locator(".lp-frame-note time")).toHaveText("02:05");
     await button(page, "Mathematics").click();
-    await expect(page.locator(".lp-frame-note time")).toHaveText("03:15");
+    await expect(page.locator(".lp-frame-note time")).toHaveText("03:40");
     await button(page, "Python").click();
     for (const [title, time] of [
       ["Functions and type hints", "04:12"],
