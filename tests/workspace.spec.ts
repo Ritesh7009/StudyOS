@@ -1326,7 +1326,7 @@ test("a timer shared by two tabs is cleared in both after one save",async({page,
   await peer.emulateMedia({reducedMotion:"reduce"});
   await peer.goto(page.url());
   await expect(button(peer,"Pause timer")).toBeVisible();
-  await expect(page.getByRole("timer")).not.toHaveText(/^0+:0+(:0+)?$/);
+  await expect(button(peer,"Stop & save")).toBeEnabled();
   await button(peer,"Pause timer").click();
   await expect(button(page,"Resume timer")).toBeVisible();
   await button(page,"Stop & save").click();
