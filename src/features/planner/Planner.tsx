@@ -1,4 +1,4 @@
-import { capacityError, distributeMissedTasks, type Allocation } from "../../lib/plan";
+import { capacityError, distributeMissedTasks, type Allocation, type OverdueUnscheduledReason } from "../../lib/plan";
 import { countsTowardStudy, taskKinds } from "../../lib/workload";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -293,11 +293,22 @@ function Generate({ close }: { close: () => void }) {
   const [accepted, accept] = useState(false);
   const [mode, setMode] = useState("free");
   const schedule = useData<Task[]>("tasks");
+  const sourcesReady = Boolean(paths.data && courses.data && schedule.data);
   const [sourceId, setSource] = useState("");
-  const selectedSource = sourceId || (paths.data?.length ? "path_id/"+paths.data[0].id : "course_id/"+courses.data?.[0]?.id);
-  const [sourceType, selectedId] = selectedSource.split("/");
+  useEffect(() => {
+    if (!sourcesReady || sourceId) return;
+    if (paths.data?.length) setSource("path_id/" + paths.data[0].id);
+    else if (courses.data?.length) setSource("course_id/" + courses.data[0].id);
+  }, [sourcesReady, sourceId, paths.data, courses.data]);
+  const fallbackSource = paths.data?.length
+    ? "path_id/" + paths.data[0].id
+    : courses.data?.[0]?.id
+      ? "course_id/" + courses.data[0].id
+      : "";
+  const selectedSource = sourceId || fallbackSource;
+  const [sourceType, selectedId] = selectedSource ? selectedSource.split("/") : ["", ""];
   const selectedPath = sourceType === "path_id" ? paths.data?.find(p=>p.id===selectedId) : undefined;
-  const ids = selectedPath ? selectedPath.courses : [selectedId];
+  const ids = selectedPath ? selectedPath.courses : selectedId ? [selectedId] : [];
   const hasExplicitPrereqs = Boolean(
     selectedPath?.entries?.some((e) => Array.isArray(e.prerequisites) && e.prerequisites.length > 0),
   );
@@ -322,10 +333,11 @@ function Generate({ close }: { close: () => void }) {
   const replacements = future.filter(t=>t.generated && t.date! > day());
 
   const error = previewData && capacityError(items,previewData.capacity);
-  const total = items.reduce((n,i)=>n+i.minutes,0);
+  const revisionMinutes = previewData?.revision_minutes ?? items.filter((it) => it.kind === "Revision").reduce((n, i) => n + i.minutes, 0);
+  const availableLessonMinutes = previewData?.available_lesson_minutes ?? Math.max(0, (previewData?.available_minutes ?? 0) - revisionMinutes);
   const allocatedLessons = previewData?.allocated_minutes ?? items.filter((it) => it.kind !== "Revision").reduce((n, i) => n + i.minutes, 0);
   const unallocatedMinutes = previewData ? Math.max(0, previewData.required_minutes - allocatedLessons) : 0;
-  const unusedCapacity = previewData?.unused_capacity_minutes ?? (previewData ? Math.max(0, previewData.available_minutes - total) : 0);
+  const unusedCapacity = previewData?.unused_capacity_minutes ?? (previewData ? Math.max(0, availableLessonMinutes - allocatedLessons) : 0);
   const needsConsent = previewData && (previewData.unrealistic || previewData.replaceIds.length > 0);
   const defaultEnd = day(new Date(Date.now() + 28 * 86400000));
 
@@ -494,8 +506,8 @@ function Generate({ close }: { close: () => void }) {
             lessons are split into manageable chunks, completed lessons are
             skipped, and open scheduled lessons are deduplicated.
           </small>
-          <Button disabled={busy || !(paths.data?.length || courses.data?.length)}>
-            {busy ? "Computing…" : "Preview schedule"}
+          <Button disabled={busy || !sourcesReady || !selectedSource}>
+            {busy ? "Computing…" : !sourcesReady ? "Loading courses…" : "Preview schedule"}
           </Button>
         </form>
       ) : (
@@ -521,12 +533,18 @@ function Generate({ close }: { close: () => void }) {
             <div className="row wrap !gap-x-4 !gap-y-1">
               <span><strong>{formatDurationMinutes(previewData.required_minutes)}</strong> required</span>
               <span><strong>{formatDurationMinutes(previewData.available_minutes)}</strong> available</span>
+              {revisionMinutes > 0 && (
+                <span><strong>{formatDurationMinutes(revisionMinutes)}</strong> revision</span>
+              )}
+              {revisionMinutes > 0 && (
+                <span><strong>{formatDurationMinutes(availableLessonMinutes)}</strong> for lessons</span>
+              )}
               <span><strong>{formatDurationMinutes(allocatedLessons)}</strong> allocated</span>
               {unallocatedMinutes > 0 && (
                 <span><strong>{formatDurationMinutes(unallocatedMinutes)}</strong> unallocated</span>
               )}
               {unusedCapacity > 0 && (
-                <span><strong>{formatDurationMinutes(unusedCapacity)}</strong> unused matching capacity</span>
+                <span><strong>{formatDurationMinutes(unusedCapacity)}</strong> unused capacity</span>
               )}
             </div>
             <small>
@@ -624,24 +642,43 @@ function Generate({ close }: { close: () => void }) {
   );
 }
 
+function overdueReasonLabel(reason: OverdueUnscheduledReason, dailyLimit?: number): string {
+  if (reason === "invalid_preferences") return "Study schedule preferences are unavailable.";
+  if (reason === "no_active_weekdays") return "No active study weekdays are configured in Settings.";
+  if (reason === "oversized_for_daily_limit") {
+    return dailyLimit
+      ? `Exceeds daily limit (${formatDurationMinutes(dailyLimit)}). Choose a single target date instead.`
+      : "Exceeds daily limit. Choose a single target date instead.";
+  }
+  return "No open slot found within the next 365 days.";
+}
+
 function RecoverOverdueModal({
   overdue,
   allTasks,
   today,
   prefs,
+  prefsError,
+  onRetryPrefs,
   close,
 }: {
   overdue: Task[];
   allTasks: Task[];
   today: string;
   prefs?: Prefs;
+  prefsError?: boolean;
+  onRetryPrefs?: () => void;
   close: () => void;
 }) {
   const [action, setAction] = useState<"distribute" | "reschedule" | "backlog">("distribute");
   const [targetDate, setTargetDate] = useState(today);
   const [selected, setSelected] = useState<string[]>(() => overdue.map((t) => t.id));
   const [busy, setBusy] = useState(false);
+  const [lastSummary, setLastSummary] = useState<string>("");
 
+  const hasLoadedPrefs = Boolean(
+    prefs && Array.isArray(prefs.days) && Number.isFinite(Number(prefs.daily)) && Number(prefs.daily) > 0,
+  );
   const chosenTasks = overdue.filter((t) => selected.includes(t.id));
   const existingUsed: Record<string, number> = {};
   for (const t of allTasks) {
@@ -649,19 +686,34 @@ function RecoverOverdueModal({
       existingUsed[t.date] = (existingUsed[t.date] || 0) + Number(t.minutes || 0);
     }
   }
-  const previewRows =
+  const distribution =
     action === "distribute"
-      ? distributeMissedTasks(
-          chosenTasks,
-          targetDate,
-          prefs?.days || [1, 2, 3, 4, 5],
-          prefs?.daily || 60,
-          existingUsed,
-        )
-      : chosenTasks.map((task) => ({
-          task,
-          date: action === "backlog" ? "" : targetDate,
-        }));
+      ? hasLoadedPrefs
+        ? distributeMissedTasks(
+            chosenTasks,
+            targetDate,
+            prefs!.days,
+            prefs!.daily,
+            existingUsed,
+          )
+        : {
+            allocated: [],
+            unscheduled: chosenTasks.map((task) => ({
+              task,
+              reason: "invalid_preferences" as OverdueUnscheduledReason,
+            })),
+          }
+      : {
+          allocated: chosenTasks.map((task) => ({
+            task,
+            date: action === "backlog" ? "" : targetDate,
+          })),
+          unscheduled: [] as Array<{ task: Task; reason: OverdueUnscheduledReason }>,
+        };
+
+  const allocatedById = new Map(distribution.allocated.map((r) => [r.task.id, r]));
+  const unscheduledById = new Map(distribution.unscheduled.map((r) => [r.task.id, r]));
+  const canApply = distribution.allocated.length > 0 && (action !== "distribute" || hasLoadedPrefs);
 
   return (
     <Modal title="Recover missed study tasks" close={close} wide lockClose={busy}>
@@ -669,12 +721,29 @@ function RecoverOverdueModal({
         <p className="text-sm muted m-0">
           Review how your overdue untimed tasks will move before confirming. Nothing is deleted.
         </p>
+        {action === "distribute" && !hasLoadedPrefs && (
+          <div className="card row wrap justify-between !gap-2" role="alert">
+            <span className="text-sm">
+              {prefsError
+                ? "Could not load your study preferences. Retry or choose a single target date or backlog."
+                : "Loading your daily limit and study weekdays…"}
+            </span>
+            {prefsError && onRetryPrefs && (
+              <Button type="button" variant="secondary" onClick={onRetryPrefs}>
+                Retry
+              </Button>
+            )}
+          </div>
+        )}
         <div className="pair">
           <label>
             Action
             <select
               value={action}
-              onChange={(e) => setAction(e.target.value as "distribute" | "reschedule" | "backlog")}
+              onChange={(e) => {
+                setLastSummary("");
+                setAction(e.target.value as "distribute" | "reschedule" | "backlog");
+              }}
             >
               <option value="distribute">Distribute across available future study slots</option>
               <option value="reschedule">Reschedule all to one date</option>
@@ -693,10 +762,26 @@ function RecoverOverdueModal({
             </label>
           )}
         </div>
+        {action === "distribute" && distribution.unscheduled.length > 0 && hasLoadedPrefs && (
+          <div className="card stack !gap-1 text-sm" role="status">
+            <strong className="font-medium">
+              {pluralize(distribution.unscheduled.length, "task")} cannot be auto-distributed
+            </strong>
+            <small className="muted">
+              These tasks will stay untouched unless you switch to &ldquo;Reschedule all to one date&rdquo; or &ldquo;Move to backlog&rdquo;.
+            </small>
+          </div>
+        )}
+        {lastSummary && (
+          <div className="card text-sm" role="status">
+            {lastSummary}
+          </div>
+        )}
         <div className="max-h-64 overflow-y-auto stack !gap-1">
           {overdue.map((t) => {
             const checked = selected.includes(t.id);
-            const row = previewRows.find((r) => r.task.id === t.id);
+            const row = allocatedById.get(t.id);
+            const skipped = unscheduledById.get(t.id);
             return (
               <label key={t.id} className="line row wrap text-sm">
                 <input
@@ -708,14 +793,23 @@ function RecoverOverdueModal({
                     )
                   }
                 />
-                <span className="grow min-w-0 truncate">{t.title}</span>
+                <span className="grow min-w-0">
+                  <span className="block truncate">{t.title}</span>
+                  {checked && skipped && hasLoadedPrefs && (
+                    <small className="block danger-text">
+                      {overdueReasonLabel(skipped.reason, prefs?.daily)}
+                    </small>
+                  )}
+                </span>
                 <small className="tabular muted">
                   {formatDurationMinutes(t.minutes)} · {t.date}
                   {checked && row
                     ? action === "backlog"
                       ? " → Backlog"
                       : ` → ${row.date}`
-                    : ""}
+                    : checked && skipped
+                      ? " · Unscheduled"
+                      : ""}
                 </small>
               </label>
             );
@@ -727,33 +821,52 @@ function RecoverOverdueModal({
           </Button>
           <Button
             type="button"
-            disabled={busy || !previewRows.length}
+            disabled={busy || !canApply}
             onClick={async () => {
+              if (busy || !canApply) return;
               setBusy(true);
               let updated = 0;
-              for (const row of previewRows) {
+              const failedIds: string[] = [];
+              const skippedCount = distribution.unscheduled.length;
+              for (const row of distribution.allocated) {
                 const nextDate = action === "backlog" ? null : row.date;
                 const ok = await save("tasks/" + row.task.id, { date: nextDate }, "PATCH", false);
                 if (ok) updated++;
+                else failedIds.push(row.task.id);
               }
               setBusy(false);
-              if (updated) {
+              if (failedIds.length === 0 && skippedCount === 0) {
                 toast.success(
                   action === "backlog"
                     ? `Moved ${pluralize(updated, "task")} to backlog`
                     : `Rescheduled ${pluralize(updated, "task")}`,
                 );
                 close();
-              } else {
-                toast.error("Could not update those tasks. Please retry.");
+                return;
               }
+              const parts: string[] = [];
+              if (updated) parts.push(`${updated} updated`);
+              if (failedIds.length) parts.push(`${failedIds.length} failed`);
+              if (skippedCount) parts.push(`${skippedCount} skipped`);
+              const summary = parts.join(" · ");
+              setLastSummary(
+                failedIds.length
+                  ? `${summary}. Failed tasks remain selected so you can retry.`
+                  : `${summary}. Unscheduled tasks were left unchanged.`,
+              );
+              setSelected([
+                ...failedIds,
+                ...distribution.unscheduled.map((u) => u.task.id),
+              ]);
+              if (failedIds.length > 0) toast.warning(summary);
+              else toast.success(summary);
             }}
           >
             {busy
               ? "Updating…"
               : action === "backlog"
-                ? `Move ${previewRows.length} to backlog`
-                : `Apply to ${previewRows.length} ${previewRows.length === 1 ? "task" : "tasks"}`}
+                ? `Move ${distribution.allocated.length} to backlog`
+                : `Apply to ${distribution.allocated.length} ${distribution.allocated.length === 1 ? "task" : "tasks"}`}
           </Button>
         </div>
       </div>
@@ -1138,6 +1251,8 @@ export default function Planner() {
           allTasks={data}
           today={today}
           prefs={prefs.data}
+          prefsError={Boolean(prefs.isError)}
+          onRetryPrefs={() => void prefs.refetch()}
           close={() => setRecoverOpen(false)}
         />
       )}

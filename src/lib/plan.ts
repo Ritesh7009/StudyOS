@@ -146,33 +146,155 @@ export function capacityError(items: PlannedItem[], capacity: Record<string, num
   return "";
 }
 
+export type OverdueUnscheduledReason =
+  | "invalid_preferences"
+  | "no_active_weekdays"
+  | "oversized_for_daily_limit"
+  | "no_capacity_in_horizon";
+
+export type OverdueDistributionResult<T> = {
+  allocated: Array<{ task: T; date: string }>;
+  unscheduled: Array<{ task: T; reason: OverdueUnscheduledReason }>;
+};
+
 export function distributeMissedTasks<T extends { id: string; minutes: number; kind: string }>(
   overdue: T[],
   startDate: string,
-  studyDays: number[],
-  dailyLimit: number,
+  studyDays: number[] | null | undefined,
+  dailyLimit: number | null | undefined,
   existingUsedByDate: Record<string, number> = {},
-): Array<{ task: T; date: string }> {
-  const validDays = studyDays.length ? studyDays : [0, 1, 2, 3, 4, 5, 6];
-  const limit = Math.max(1, dailyLimit);
+): OverdueDistributionResult<T> {
+  const limit = Number(dailyLimit);
+  if (!Number.isFinite(limit) || limit <= 0 || !Array.isArray(studyDays)) {
+    return {
+      allocated: [],
+      unscheduled: overdue.map((task) => ({ task, reason: "invalid_preferences" })),
+    };
+  }
+  const validDays = Array.from(
+    new Set(studyDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)),
+  );
+  if (!validDays.length) {
+    return {
+      allocated: [],
+      unscheduled: overdue.map((task) => ({ task, reason: "no_active_weekdays" })),
+    };
+  }
+  const safeLimit = Math.floor(limit);
   const used: Record<string, number> = { ...existingUsedByDate };
-  const result: Array<{ task: T; date: string }> = [];
+  const allocated: Array<{ task: T; date: string }> = [];
+  const unscheduled: Array<{ task: T; reason: OverdueUnscheduledReason }> = [];
   for (const task of overdue) {
     const mins = Math.max(0, Number(task.minutes || 0));
     const counts = countsTowardStudy(task.kind);
-    let assigned = startDate;
+    if (counts && mins > safeLimit) {
+      unscheduled.push({ task, reason: "oversized_for_daily_limit" });
+      continue;
+    }
+    let assigned: string | null = null;
     for (let offset = 0; offset < 365; offset++) {
       const candidate = shiftCalendarDate(startDate, offset);
       const wd = new Date(candidate + "T12:00:00Z").getUTCDay();
       if (!validDays.includes(wd)) continue;
       const cur = used[candidate] || 0;
-      if (!counts || cur + mins <= limit || (cur === 0 && mins > limit)) {
+      if (!counts || cur + mins <= safeLimit) {
         assigned = candidate;
         if (counts) used[candidate] = cur + mins;
         break;
       }
     }
-    result.push({ task, date: assigned });
+    if (assigned) {
+      allocated.push({ task, date: assigned });
+    } else {
+      unscheduled.push({ task, reason: "no_capacity_in_horizon" });
+    }
+  }
+  return { allocated, unscheduled };
+}
+
+/**
+ * Verifies that in "prerequisites" mode no lesson of a dependent course is
+ * scheduled earlier than the latest lesson of any prerequisite course present
+ * in the same schedule. Mutually reachable prerequisite pairs (cycles) are
+ * skipped so cyclic declarations never make valid edits impossible to save.
+ */
+export function checkPrerequisiteOrder(
+  items: PlannedItem[],
+  coursePrereqs: Record<string, string[]>,
+): string {
+  const presentCourses = new Set(
+    items
+      .filter((item) => item.kind !== "Revision" && item.course_id)
+      .map((item) => String(item.course_id)),
+  );
+  if (presentCourses.size < 2) return "";
+
+  const canReach = (from: string, target: string): boolean => {
+    const seen = new Set<string>();
+    const stack = [...(coursePrereqs[from] || [])];
+    while (stack.length) {
+      const cur = stack.pop()!;
+      if (cur === target) return true;
+      if (seen.has(cur)) continue;
+      seen.add(cur);
+      for (const next of coursePrereqs[cur] || []) stack.push(next);
+    }
+    return false;
+  };
+
+  const latestByCourse = new Map<string, string>();
+  const earliestByCourse = new Map<string, string>();
+  for (const item of items) {
+    if (item.kind === "Revision" || !item.course_id || !item.date) continue;
+    const cid = String(item.course_id);
+    const prevLatest = latestByCourse.get(cid);
+    if (!prevLatest || item.date > prevLatest) latestByCourse.set(cid, item.date);
+    const prevEarliest = earliestByCourse.get(cid);
+    if (!prevEarliest || item.date < prevEarliest) earliestByCourse.set(cid, item.date);
+  }
+
+  for (const cid of presentCourses) {
+    const earliest = earliestByCourse.get(cid);
+    if (!earliest) continue;
+    for (const dep of coursePrereqs[cid] || []) {
+      if (dep === cid || !presentCourses.has(dep)) continue;
+      if (canReach(dep, cid)) continue; // Ignore cyclic pair
+      const depLatest = latestByCourse.get(dep);
+      if (depLatest && earliest < depLatest) {
+        return "Keep dependent courses scheduled after their prerequisite lessons.";
+      }
+    }
+  }
+  return "";
+}
+
+/**
+ * Pure helper to interleave course lessons in round-robin order while strictly
+ * preserving each course's internal module/lesson order.
+ */
+export function interleaveByCourse<T extends { course_id: string }>(items: T[]): T[] {
+  const queues = new Map<string, T[]>();
+  const order: string[] = [];
+  for (const item of items) {
+    const q = queues.get(item.course_id);
+    if (q) q.push(item);
+    else {
+      queues.set(item.course_id, [item]);
+      order.push(item.course_id);
+    }
+  }
+  if (order.length <= 1) return items;
+  const result: T[] = [];
+  let added = true;
+  while (added) {
+    added = false;
+    for (const cid of order) {
+      const q = queues.get(cid)!;
+      if (q.length) {
+        result.push(q.shift()!);
+        added = true;
+      }
+    }
   }
   return result;
 }

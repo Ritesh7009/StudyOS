@@ -1,5 +1,5 @@
-import { allocations, fillBlocks, capacityError, type Allocation } from "../lib/plan";
-import type { PlannerPreview, PlannedItem, SequenceMode } from "../types";
+import { allocations, fillBlocks, capacityError, checkPrerequisiteOrder, interleaveByCourse, type Allocation } from "../lib/plan";
+import type { PlannerPreview, PlannedItem, PracticeScheduleBatchResult, SequenceMode } from "../types";
 import { preferencePatch, readPreferences } from "../lib/preferences";
 import { studyToday, setStudyZone } from "../lib/date";
 import { archivedCourseIds, countsTowardStudy, inSchedule } from "../lib/workload";
@@ -2382,7 +2382,7 @@ async function request<T>(
         if (t.kind === "Revision") revisionDates.add(date);
       }
       const capacity = Object.fromEntries(studyDates.map(d => [d, Math.max(0, daily-used[d])]));
-      const fingerprint = JSON.stringify([daily, days, timezone, sequenceMode, candidates, replaceIds, dueCount,
+      const fingerprint = JSON.stringify([daily, days, timezone, sequenceMode, coursePrereqs, candidates, replaceIds, dueCount,
         allTasks.filter(t => String(t.date)>=start && String(t.date)<=end).map(t=>[t.id,t.updated_at]).sort()]);
       const requiredMinutes = candidates.reduce((s, c) => s + c.minutes, 0);
       if (data.mode === "fill") {
@@ -2394,10 +2394,13 @@ async function request<T>(
         if (fill.overflow) warnings.push(fill.overflow + " min still need matching blocks. Extend the range or use free capacity.");
         return { capacity, fingerprint, replaceIds, items:fill.items.map((item,slot)=>({...item,slot})), warnings,
           unrealistic:fill.overflow>0, required_minutes:requiredMinutes, available_minutes:fill.available,
+          revision_minutes:0, available_lesson_minutes:fill.available,
           allocated_minutes:fill.allocated, unused_capacity_minutes:fill.unused, unused_reason:fill.unusedReason,
           skipped_completed:skippedCompleted, skipped_scheduled:skippedScheduled, skipped_optional:skippedOptional,
           sequence_mode:sequenceMode } as T;
       }
+      const grossAvailable = studyDates.reduce((n, d) => n + Math.max(0, daily - used[d]), 0);
+      let revisionMinutes = 0;
       if (includeRevision && dueCount > 0) {
         const revMin = Math.min(daily, Math.max(10, Math.min(25, dueCount * 2)));
         for (const d of studyDates) {
@@ -2405,11 +2408,14 @@ async function request<T>(
           const reserved = Math.min(revMin, daily - used[d]);
           items.push({ title: `Flashcard revision (${dueCount} due)`, lesson_id: null, course_id: null, date: d, minutes: reserved, kind: "Revision", reason: "Daily spaced repetition block" });
           used[d] += reserved;
+          revisionMinutes += reserved;
         }
       }
+      const availableLessonMinutes = Math.max(0, grossAvailable - revisionMinutes);
+      const orderedCandidates =
+        sequenceMode === "parallel" ? interleaveByCourse(candidates) : candidates;
       let idx = 0;
-      const availableMinutes = studyDates.reduce((n, d) => n + Math.max(0, daily - used[d]), 0);
-      for (const c of candidates) {
+      for (const c of orderedCandidates) {
         let rem = c.minutes;
         let part = 1;
         while (rem > 0 && idx < studyDates.length) {
@@ -2436,12 +2442,13 @@ async function request<T>(
         }
       }
       const allocatedMinutes = items.filter((it) => it.kind !== "Revision").reduce((s, it) => s + it.minutes, 0);
-      const unusedCapacity = Math.max(0, availableMinutes - items.reduce((s, it) => s + it.minutes, 0));
-      const unrealistic = requiredMinutes > availableMinutes;
-      if (unrealistic) warnings.push(`Extend the deadline or free up ${requiredMinutes - availableMinutes} minutes before saving. Only blocks that fit are shown.`);
+      const unusedCapacity = Math.max(0, availableLessonMinutes - allocatedMinutes);
+      const unrealistic = requiredMinutes > availableLessonMinutes;
+      if (unrealistic) warnings.push(`Extend the deadline or free up ${requiredMinutes - availableLessonMinutes} minutes before saving. Only blocks that fit are shown.`);
       return { capacity, fingerprint, replaceIds, items:items.map((item,slot)=>({...item,slot})), warnings, unrealistic,
-        required_minutes: requiredMinutes, available_minutes: availableMinutes, allocated_minutes: allocatedMinutes,
-        unused_capacity_minutes: unusedCapacity,
+        required_minutes: requiredMinutes, available_minutes: grossAvailable,
+        revision_minutes: revisionMinutes, available_lesson_minutes: availableLessonMinutes,
+        allocated_minutes: allocatedMinutes, unused_capacity_minutes: unusedCapacity,
         unused_reason: unusedCapacity > 0 && !unrealistic ? "All pending lessons fit within the available study capacity." : "",
         skipped_completed: skippedCompleted, skipped_scheduled: skippedScheduled, skipped_optional: skippedOptional,
         sequence_mode: sequenceMode } as T;
@@ -2464,9 +2471,23 @@ async function request<T>(
           if (error) throw new Error(error);
           const groups = new Map<string,Allocation[]>();
           const standalone: PlannedItem[] = [];
-          const applyOptions = data.options as { sequence_mode?: SequenceMode; respect_prerequisites?: boolean };
+          const applyOptions = data.options as { path_id?: string; sequence_mode?: SequenceMode; respect_prerequisites?: boolean };
           const applyMode: SequenceMode = applyOptions.sequence_mode
             || (applyOptions.respect_prerequisites === false ? "parallel" : "strict");
+          if (applyMode === "prerequisites" && applyOptions.path_id) {
+            const pSnap = await tx.get(userDoc(userId, "paths", String(applyOptions.path_id)));
+            const pData = pSnap.data();
+            const applyPrereqs: Record<string, string[]> = {};
+            if (Array.isArray(pData?.entries)) {
+              for (const entry of pData.entries as { course_id?: string; prerequisites?: string[] }[]) {
+                if (entry.course_id && Array.isArray(entry.prerequisites)) {
+                  applyPrereqs[String(entry.course_id)] = entry.prerequisites.map(String);
+                }
+              }
+            }
+            const prereqErr = checkPrerequisiteOrder(list, applyPrereqs);
+            if (prereqErr) throw new Error(prereqErr);
+          }
           let previous = -1;
           let previousLessonDate = "";
           const previousDateByCourse = new Map<string, string>();
@@ -2679,6 +2700,83 @@ async function request<T>(
       if ("lesson_id" in data) updates.lessonId = data.lesson_id ? String(data.lesson_id) : null;
       await updateDoc(userDoc(userId, "practice", seg[1]), updates);
       return { ok: true } as T;
+    }
+    if (seg.length === 2 && seg[1] === "schedule-batch" && method === "POST") {
+      const rawItems = Array.isArray(data.items) ? data.items : [];
+      if (!rawItems.length) throw new Error("Select at least one exercise to schedule.");
+      if (rawItems.length > 100) throw new Error("Schedule up to 100 exercises at a time.");
+      const result: PracticeScheduleBatchResult = { scheduled: [], skipped: [], failed: [] };
+      const seenIds = new Set<string>();
+      for (const raw of rawItems as Record<string, unknown>[]) {
+        const id = String(raw?.id || "").trim();
+        if (!id || seenIds.has(id)) {
+          result.skipped.push({ id: id || "unknown", reason: "Duplicate or invalid exercise ID." });
+          continue;
+        }
+        seenIds.add(id);
+        let parsedDate: string;
+        try {
+          parsedDate = parseDate(String(raw?.scheduled_date || ""));
+        } catch {
+          result.failed.push({ id, reason: "Invalid scheduled date." });
+          continue;
+        }
+        let nextWeek: number | null | undefined = undefined;
+        if ("week" in raw) {
+          if (raw.week === null || raw.week === undefined || raw.week === "") {
+            nextWeek = null;
+          } else {
+            const w = Number(raw.week);
+            if (!Number.isInteger(w) || w < 1 || w > 999) {
+              result.failed.push({ id, reason: "Week must be a whole number between 1 and 999." });
+              continue;
+            }
+            nextWeek = w;
+          }
+        }
+        const expectedWeek =
+          raw.expected_week === null || raw.expected_week === undefined || raw.expected_week === ""
+            ? null
+            : Number(raw.expected_week);
+        try {
+          const outcome = await runTransaction(db, async (tx) => {
+            const ref = userDoc(userId, "practice", id);
+            const snap = await tx.get(ref);
+            if (!snap.exists()) return { status: "skipped" as const, reason: "Exercise no longer exists." };
+            const existing = snap.data() || {};
+            if (existing.ownerId && String(existing.ownerId) !== userId) {
+              return { status: "failed" as const, reason: "Not authorized to update this exercise." };
+            }
+            if (existing.done) return { status: "skipped" as const, reason: "Already completed." };
+            if (existing.scheduled_date) return { status: "skipped" as const, reason: "Already scheduled." };
+            const existingWeek =
+              existing.week === null || existing.week === undefined || existing.week === ""
+                ? null
+                : Number(existing.week);
+            if ("expected_week" in raw && existingWeek !== expectedWeek) {
+              return { status: "skipped" as const, reason: "Exercise week changed elsewhere." };
+            }
+            const patch: Record<string, unknown> = {
+              scheduled_date: parsedDate,
+              updatedAt: serverTimestamp(),
+            };
+            if (nextWeek !== undefined && nextWeek !== existingWeek) {
+              patch.week = nextWeek;
+            }
+            tx.update(ref, patch);
+            return { status: "scheduled" as const };
+          });
+          if (outcome.status === "scheduled") result.scheduled.push(id);
+          else if (outcome.status === "skipped") result.skipped.push({ id, reason: outcome.reason });
+          else result.failed.push({ id, reason: outcome.reason });
+        } catch (err) {
+          result.failed.push({
+            id,
+            reason: err instanceof Error ? err.message : "Could not schedule exercise.",
+          });
+        }
+      }
+      return result as T;
     }
     if (seg.length === 2 && method === "DELETE") {
       await deleteDoc(userDoc(userId, "practice", seg[1]));
@@ -2991,11 +3089,35 @@ async function request<T>(
       });
     }
 
+    const knownCourseIds = new Set(allCourses.map((c) => String(c.id)));
     const allIndexedLessons = new Map<string, string>();
-    for (const course of allCourses) {
-      const cid = String(course.id);
-      for (const lesson of await lessonView(userId, cid)) {
-        allIndexedLessons.set(String(lesson.id), cid);
+    for (const [lid, entry] of indexedLessons.entries()) {
+      allIndexedLessons.set(lid, entry.courseId);
+    }
+    const needsArchivedLookup = sessions.some((s) => {
+      const sec = Number(s.seconds || 0);
+      if (sec <= 0) return false;
+      if (s.courseId && knownCourseIds.has(String(s.courseId))) return false;
+      if (s.lessonId && allIndexedLessons.has(String(s.lessonId))) return false;
+      return Boolean(s.lessonId);
+    });
+    if (needsArchivedLookup) {
+      const archivedCourses = allCourses.filter((c) => archived.has(String(c.id)));
+      const CONCURRENCY = 5;
+      for (let i = 0; i < archivedCourses.length; i += CONCURRENCY) {
+        const chunk = archivedCourses.slice(i, i + CONCURRENCY);
+        const batchLessons = await Promise.all(
+          chunk.map(async (course) => {
+            const cid = String(course.id);
+            const lessons = await lessonView(userId, cid);
+            return { cid, lessons };
+          }),
+        );
+        for (const { cid, lessons } of batchLessons) {
+          for (const lesson of lessons) {
+            allIndexedLessons.set(String(lesson.id), cid);
+          }
+        }
       }
     }
     const courseSeconds = new Map<string, number>();
@@ -3003,15 +3125,17 @@ async function request<T>(
     for (const s of sessions) {
       const sec = Number(s.seconds || 0);
       if (sec <= 0) continue;
-      const cid = s.lessonId ? allIndexedLessons.get(String(s.lessonId)) : undefined;
+      const directCid =
+        s.courseId && knownCourseIds.has(String(s.courseId)) ? String(s.courseId) : undefined;
+      const cid = directCid || (s.lessonId ? allIndexedLessons.get(String(s.lessonId)) : undefined);
       if (cid) courseSeconds.set(cid, (courseSeconds.get(cid) || 0) + sec);
       else unattributedSeconds += sec;
     }
+    const courseMetaById = new Map<string, Record<string, unknown>>();
+    for (const c of allCourses) courseMetaById.set(String(c.id), c as Record<string, unknown>);
     const courseTime = [...courseSeconds.entries()]
       .map(([course_id, seconds]) => {
-        const meta = allCourses.find((c) => String(c.id) === course_id) as
-          | Record<string, unknown>
-          | undefined;
+        const meta = courseMetaById.get(course_id);
         return {
           course_id,
           title: String(meta?.title || "Course"),
@@ -3380,9 +3504,10 @@ export async function importStructuredCourse(
   const run = runImportStructuredCourse(userId, idempKey, input, onProgress, options);
   if (idempKey) {
     inFlightImports.set(idempKey, run);
-    void run.finally(() => {
+    const clearInFlight = () => {
       if (inFlightImports.get(idempKey) === run) inFlightImports.delete(idempKey);
-    });
+    };
+    run.then(clearInFlight, clearInFlight);
   }
   return run;
 }

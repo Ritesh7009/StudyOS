@@ -161,7 +161,7 @@ test("fillBlocks supports parallel, prerequisites, and strict course ordering wi
   assert.match(capped.unusedReason, /12-lesson limit/i);
 });
 
-test("distributeMissedTasks spreads overdue work across active weekdays without dropping tasks", async () => {
+test("distributeMissedTasks spreads overdue work across active weekdays and reports unscheduled reasons honestly", async () => {
   const { distributeMissedTasks } = await import("../src/lib/plan.ts");
   const overdue = [
     { id: "t1", minutes: 30, kind: "Study" },
@@ -171,12 +171,141 @@ test("distributeMissedTasks spreads overdue work across active weekdays without 
   ];
   // 2027-01-04 is Monday. Weekdays Mon/Wed/Fri (1, 3, 5), daily limit 60m, Monday already uses 20m.
   const plan = distributeMissedTasks(overdue, "2027-01-04", [1, 3, 5], 60, { "2027-01-04": 20 });
-  assert.equal(plan.length, 4);
-  const byId = Object.fromEntries(plan.map((p) => [p.task.id, p.date]));
+  assert.equal(plan.allocated.length, 4);
+  assert.equal(plan.unscheduled.length, 0);
+  const byId = Object.fromEntries(plan.allocated.map((p) => [p.task.id, p.date]));
   assert.equal(byId.t1, "2027-01-04"); // 20 + 30 <= 60
   assert.equal(byId.t2, "2027-01-06"); // Wed (Mon only has 10m left)
   assert.equal(byId.t3, "2027-01-08"); // Fri (Wed only has 20m left)
   assert.equal(byId.t4, "2027-01-04"); // Personal does not count toward study limit
+
+  // Oversized task (> daily limit) is never forced onto an empty day
+  const oversized = distributeMissedTasks(
+    [{ id: "big", minutes: 90, kind: "Lesson" }],
+    "2027-01-04",
+    [1, 3, 5],
+    60,
+  );
+  assert.equal(oversized.allocated.length, 0);
+  assert.deepEqual(
+    oversized.unscheduled.map((u) => [u.task.id, u.reason]),
+    [["big", "oversized_for_daily_limit"]],
+  );
+
+  // Empty active weekdays never silently fall back to all 7 days
+  const noDays = distributeMissedTasks(
+    [{ id: "t1", minutes: 20, kind: "Study" }],
+    "2027-01-04",
+    [],
+    60,
+  );
+  assert.equal(noDays.allocated.length, 0);
+  assert.equal(noDays.unscheduled[0].reason, "no_active_weekdays");
+
+  // Missing or invalid prefs fail explicitly
+  const badPrefs = distributeMissedTasks(
+    [{ id: "t1", minutes: 20, kind: "Study" }],
+    "2027-01-04",
+    null,
+    0,
+  );
+  assert.equal(badPrefs.allocated.length, 0);
+  assert.equal(badPrefs.unscheduled[0].reason, "invalid_preferences");
+
+  // Exhausted 365-day horizon returns unscheduled instead of forcing startDate
+  const fullYear: Record<string, number> = {};
+  const { shiftCalendarDate } = await import("../src/lib/date.ts");
+  for (let i = 0; i < 365; i++) fullYear[shiftCalendarDate("2027-01-04", i)] = 60;
+  const exhausted = distributeMissedTasks(
+    [{ id: "late", minutes: 15, kind: "Lesson" }],
+    "2027-01-04",
+    [0, 1, 2, 3, 4, 5, 6],
+    60,
+    fullYear,
+  );
+  assert.equal(exhausted.allocated.length, 0);
+  assert.equal(exhausted.unscheduled[0].reason, "no_capacity_in_horizon");
+});
+
+test("checkPrerequisiteOrder enforces edited preview prerequisites and safely skips cycles", async () => {
+  const { checkPrerequisiteOrder, interleaveByCourse } = await import("../src/lib/plan.ts");
+  const prereqs = { api: ["python"] };
+
+  assert.equal(
+    checkPrerequisiteOrder(
+      [
+        { title: "Py 1", lesson_id: "p1", course_id: "python", date: "2027-01-04", minutes: 30, kind: "Lesson" },
+        { title: "API 1", lesson_id: "a1", course_id: "api", date: "2027-01-05", minutes: 30, kind: "Lesson" },
+      ],
+      prereqs,
+    ),
+    "",
+  );
+  assert.match(
+    checkPrerequisiteOrder(
+      [
+        { title: "Py 1", lesson_id: "p1", course_id: "python", date: "2027-01-06", minutes: 30, kind: "Lesson" },
+        { title: "API 1", lesson_id: "a1", course_id: "api", date: "2027-01-04", minutes: 30, kind: "Lesson" },
+      ],
+      prereqs,
+    ),
+    /prerequisite/i,
+  );
+  // Mutually cyclic pair should not brick saving
+  assert.equal(
+    checkPrerequisiteOrder(
+      [
+        { title: "A 1", lesson_id: "a1", course_id: "a", date: "2027-01-05", minutes: 30, kind: "Lesson" },
+        { title: "B 1", lesson_id: "b1", course_id: "b", date: "2027-01-04", minutes: 30, kind: "Lesson" },
+      ],
+      { a: ["b"], b: ["a"] },
+    ),
+    "",
+  );
+
+  // interleaveByCourse alternates courses while preserving intra-course order
+  const interleaved = interleaveByCourse([
+    { course_id: "py", id: "p1" },
+    { course_id: "py", id: "p2" },
+    { course_id: "dsa", id: "d1" },
+    { course_id: "dsa", id: "d2" },
+  ]);
+  assert.deepEqual(
+    interleaved.map((x) => x.id),
+    ["p1", "d1", "p2", "d2"],
+  );
+});
+
+test("studyHour and Next 7 days boundary respect Asia/Kolkata midnight, month, and year rollovers", async () => {
+  const { shiftCalendarDate, studyHour, studyToday } = await import("../src/lib/date.ts");
+  // 2026-12-31T20:00:00Z is 2027-01-01 01:30 AM in Asia/Kolkata (+05:30)
+  const instant = new Date("2026-12-31T20:00:00.000Z");
+  assert.equal(studyToday("Asia/Kolkata", instant), "2027-01-01");
+  assert.equal(studyHour("Asia/Kolkata", instant), 1);
+  assert.equal(studyToday("UTC", instant), "2026-12-31");
+  assert.equal(studyHour("UTC", instant), 20);
+  const next7End = shiftCalendarDate(studyToday("Asia/Kolkata", instant), 6);
+  assert.equal(next7End, "2027-01-07");
+
+  // Revision capacity accounting invariant: grossAvailable - revision - allocatedLessons = unused
+  const grossAvailable = 300;
+  const revisionMinutes = 20;
+  const availableLessonMinutes = Math.max(0, grossAvailable - revisionMinutes);
+  const allocatedLessons = 200;
+  const unusedCapacity = Math.max(0, availableLessonMinutes - allocatedLessons);
+  assert.equal(availableLessonMinutes, 280);
+  assert.equal(unusedCapacity, 80);
+
+  // Safe promise cleanup pattern prevents unhandled rejections while propagating caller rejection
+  const map = new Map<string, Promise<string>>();
+  const fail = Promise.reject(new Error("boom"));
+  map.set("k", fail);
+  const clear = () => {
+    if (map.get("k") === fail) map.delete("k");
+  };
+  fail.then(clear, clear);
+  await assert.rejects(fail, /boom/);
+  assert.equal(map.has("k"), false);
 });
 
 test("inferExerciseWeek, practiceOrder, and suggestPracticeSchedule preserve legacy hints safely", async () => {

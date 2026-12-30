@@ -34,7 +34,7 @@ import {
   SpotlightCard,
 } from "../../components/ui/effects";
 import { SPRING_SNAPPY } from "../../components/ui/Motion";
-import type { AttemptItem, Lesson, PracticeItem, Summary } from "../../types";
+import type { AttemptItem, Lesson, PracticeItem, PracticeScheduleBatchResult, Summary } from "../../types";
 
 const WEEKDAY_OPTIONS = [
   [1, "Mon"],
@@ -862,27 +862,39 @@ function ScheduleExistingModal({
             onClick={async () => {
               if (busy || !preview.length || !startDate || invalidWeek) return;
               setBusy(true);
-              let saved = 0;
-              let failed = 0;
               const byId = new Map(items.map((item) => [item.id, item]));
-              for (const row of preview) {
-                const orig = byId.get(row.id);
-                if (!orig || orig.scheduled_date) continue;
-                const patch: { scheduled_date: string; week?: number | null } = {
-                  scheduled_date: row.date,
-                };
-                if ((orig.week ?? null) !== (row.week ?? null)) {
-                  patch.week = row.week ?? null;
-                }
-                const ok = await save(
-                  "practice/" + row.id,
-                  patch,
-                  "PATCH",
-                  false,
-                );
-                if (ok) saved++;
-                else failed++;
+              const batchItems = preview
+                .map((row) => {
+                  const orig = byId.get(row.id);
+                  if (!orig || orig.scheduled_date || orig.done) return null;
+                  const entry: {
+                    id: string;
+                    scheduled_date: string;
+                    expected_week: number | null;
+                    week?: number | null;
+                  } = {
+                    id: row.id,
+                    scheduled_date: row.date,
+                    expected_week: orig.week ?? null,
+                  };
+                  if ((orig.week ?? null) !== (row.week ?? null)) {
+                    entry.week = row.week ?? null;
+                  }
+                  return entry;
+                })
+                .filter((x): x is NonNullable<typeof x> => Boolean(x));
+              if (!batchItems.length) {
+                setBusy(false);
+                toast.info("All selected exercises are already scheduled or completed.");
+                close();
+                return;
               }
+              const res = await save<PracticeScheduleBatchResult>(
+                "practice/schedule-batch",
+                { items: batchItems },
+                "POST",
+                false,
+              );
               await qc.invalidateQueries({
                 predicate: (q) =>
                   ["practice", "analytics", "search"].includes(
@@ -890,13 +902,29 @@ function ScheduleExistingModal({
                   ),
               });
               setBusy(false);
-              if (failed > 0) {
-                toast.warning(
-                  `Scheduled ${saved} exercise${saved === 1 ? "" : "s"}. ${failed} could not be updated — please retry.`,
-                );
+              if (!res) {
+                toast.error("Could not schedule exercises. Please retry.");
+                return;
+              }
+              const scheduledCount = res.scheduled.length;
+              const skippedCount = res.skipped.length;
+              const failedCount = res.failed.length;
+              const summary = [
+                scheduledCount ? `${scheduledCount} scheduled` : "",
+                skippedCount ? `${skippedCount} skipped` : "",
+                failedCount ? `${failedCount} failed` : "",
+              ]
+                .filter(Boolean)
+                .join(" · ");
+              if (failedCount > 0) {
+                setSelected(res.failed.map((f) => f.id));
+                toast.warning(summary || "Some exercises could not be scheduled.");
+              } else if (skippedCount > 0) {
+                toast.info(summary || "Some exercises were already updated elsewhere.");
+                close();
               } else {
                 toast.success(
-                  `Scheduled ${saved} exercise${saved === 1 ? "" : "s"}.`,
+                  `Scheduled ${scheduledCount} exercise${scheduledCount === 1 ? "" : "s"}.`,
                 );
                 close();
               }
@@ -1125,7 +1153,7 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
           >
             <option value="all">All statuses</option>
             <option value="today">Today</option>
-            <option value="this_week">Current week</option>
+            <option value="this_week">Next 7 days</option>
             <option value="overdue">Overdue</option>
             <option value="upcoming">Upcoming</option>
             <option value="unscheduled">Unscheduled</option>

@@ -57,6 +57,29 @@ export function studyToday(
   return formatCalendarDate(now, timeZone);
 }
 
+export function studyHour(
+  timeZone?: string | null,
+  now: Date = new Date(),
+): number {
+  const safeZone = isValidTimeZone(timeZone) ? timeZone : configuredZone;
+  if (safeZone) {
+    try {
+      const part = new Intl.DateTimeFormat("en-US", {
+        timeZone: safeZone,
+        hour: "2-digit",
+        hourCycle: "h23",
+      })
+        .formatToParts(now)
+        .find((p) => p.type === "hour")?.value;
+      const parsed = Number(part);
+      if (Number.isInteger(parsed) && parsed >= 0 && parsed <= 23) return parsed;
+    } catch {
+      // fall through to local hour
+    }
+  }
+  return now.getHours();
+}
+
 export function shiftCalendarDate(isoDate: string, deltaDays: number): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
   if (!m) return isoDate;

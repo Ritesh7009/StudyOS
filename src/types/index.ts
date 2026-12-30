@@ -225,7 +225,15 @@ export type PlannerPreview = {
   allocated_minutes?: number;
   unused_capacity_minutes?: number;
   unused_reason?: string;
+  revision_minutes?: number;
+  available_lesson_minutes?: number;
   sequence_mode?: SequenceMode;
+};
+
+export type PracticeScheduleBatchResult = {
+  scheduled: string[];
+  skipped: Array<{ id: string; reason: string }>;
+  failed: Array<{ id: string; reason: string }>;
 };
 
 export function progress(lessons: Lesson[]) {
