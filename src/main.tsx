@@ -6,15 +6,8 @@ import { Toaster, toast } from "sonner";
 import { reloadWorkspace } from "./lib/reloadWorkspace";
 import { buildAuthRedirect, readSafeNext } from "./lib/safeRedirect";
 import { qc, refresh, useAuth } from "./services/api";
-import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
-import {
-  AnimatePresence,
-  MotionConfig,
-  motion,
-  useIsPresent,
-  useReducedMotion,
-} from "motion/react";
-import { Logo } from "./components/ui/common";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { MotionConfig, useReducedMotion } from "motion/react";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import "./styles/main.css";
 import "./styles/work.css";
@@ -49,72 +42,89 @@ document
 if (navigator.onLine) void refresh();
 else window.addEventListener("online", () => location.reload(), { once: true });
 
-function BootMessage() {
+const initialCurtain = document.querySelector<HTMLElement>(".app-boot-curtain");
+
+function BootScreen() {
   return (
-    <div className="stack items-center !gap-3">
-      <Logo />
+    <div className="app-boot" role="status">
       <small>Loading your workspace…</small>
     </div>
   );
 }
 
-function BootScreen() {
-  return (
-    <div className="app-boot" role="status" aria-label="Loading Currio">
-      <BootMessage />
-    </div>
-  );
-}
+type StartupProps = { onReady: (userId: string | null) => void };
 
-function StartupCurtain() {
-  const isPresent = useIsPresent();
-  const reduceMotion = useReducedMotion();
-  return (
-    <motion.div
-      className="app-boot app-boot-curtain"
-      role="status"
-      aria-label="Loading Currio"
-      aria-hidden={!isPresent}
-      initial={false}
-      exit={reduceMotion ? undefined : {
-        clipPath: "ellipse(120% 0% at 50% -15%)",
-        transition: { duration: 0.2, ease: [0.4, 0, 0.2, 1] },
-      }}
-    >
-      <BootMessage />
-    </motion.div>
-  );
-}
-
-function StartupOutlet({ onReady }: { onReady: (ready: true) => void }) {
+function StartupOutlet({ onReady }: StartupProps) {
+  const userId = useAuth((state) => state.user?.id ?? null);
   useLayoutEffect(() => {
-    onReady(true);
-  }, [onReady]);
+    onReady(userId);
+  }, [onReady, userId]);
   return <Outlet />;
 }
 
 function Startup() {
   const online = useConnectivity();
-  const [started, setStarted] = useState(false);
-  const [showCurtain, setShowCurtain] = useState(false);
+  const { user, ready } = useAuth();
+  const userId = user?.id ?? null;
+  const [renderedFor, setRenderedFor] = useState<string | null>();
+  const activeCurtain = useRef(initialCurtain);
+  const previousUser = useRef<string | null>(null);
+  const reduceMotion = useReducedMotion();
+  const { pathname } = useLocation();
+  const path = pathname.toLowerCase().replace(/\/+$/, "") || "/";
+  const landing = path === "/welcome" || (path === "/" && !userId);
 
-  useEffect(() => {
-    if (!online || started) return;
-    const delay = window.setTimeout(() => setShowCurtain(true), 150);
-    return () => window.clearTimeout(delay);
-  }, [online, started]);
+  useLayoutEffect(() => () => activeCurtain.current?.remove(), []);
+
+  useLayoutEffect(() => {
+    if (!ready) return;
+    // A restored session already has the HTML curtain. Replay only on sign-in.
+    if (initialCurtain && userId && userId !== previousUser.current &&
+        renderedFor !== undefined && !reduceMotion && online) {
+      activeCurtain.current?.remove();
+      const next = initialCurtain.cloneNode(true) as HTMLElement;
+      next.classList.remove("is-leaving");
+      document.body.append(next);
+      activeCurtain.current = next;
+    }
+    previousUser.current = userId;
+    activeCurtain.current?.classList.toggle("over-workspace", !landing);
+  }, [ready, userId, renderedFor, reduceMotion, online, landing]);
+
+  useLayoutEffect(() => {
+    const curtain = activeCurtain.current;
+    if (!curtain?.isConnected) return;
+    if (!online || (renderedFor === userId && reduceMotion)) {
+      curtain.remove();
+      return;
+    }
+    if (renderedFor !== userId) return;
+
+    let cancelled = false;
+    async function finishStartup(element: HTMLElement) {
+      const sequence = element.querySelector(".startup-word-list")?.getAnimations()[0];
+      try {
+        await sequence?.finished;
+        if (cancelled) return;
+        element.classList.add("is-leaving");
+        const lift = element.getAnimations()[0];
+        await lift?.finished;
+      } catch {
+        // Changing motion preferences can cancel an in-flight CSS animation.
+      } finally {
+        if (!cancelled) element.remove();
+      }
+    }
+    void finishStartup(curtain);
+    return () => { cancelled = true; };
+  }, [online, renderedFor, userId, reduceMotion]);
 
   if (!online) return <Offline />;
 
   return (
-    <>
-      <Suspense fallback={started ? <BootScreen /> : null}>
-        <App onReady={setStarted} />
-      </Suspense>
-      <AnimatePresence>
-        {!started && showCurtain && <StartupCurtain />}
-      </AnimatePresence>
-    </>
+    <Suspense fallback={renderedFor !== undefined ? <BootScreen /> : null}>
+      <App onReady={setRenderedFor} />
+    </Suspense>
   );
 }
 
@@ -123,7 +133,7 @@ function ProtectedRedirect() {
   return <Navigate to={buildAuthRedirect(loc.pathname, loc.search, loc.hash)} replace />;
 }
 
-function App({ onReady }: { onReady: (ready: true) => void }) {
+function App({ onReady }: StartupProps) {
   const { user, ready } = useAuth();
   if (!ready) return null;
   if (!user) {
