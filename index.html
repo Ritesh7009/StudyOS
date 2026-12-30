@@ -3,6 +3,88 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      /* Start the sequence before React loads and keep it on one timeline. */
+      .app-boot-curtain {
+        position: fixed;
+        z-index: 70;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background: #0d0d10;
+        color: #fafafa;
+        pointer-events: none;
+      }
+
+      html:not(.light) .app-boot-curtain.over-workspace {
+        background: #fafafa;
+        color: #18181b;
+      }
+
+      .app-boot-curtain::after {
+        content: "";
+        position: absolute;
+        top: calc(100% - 1px);
+        left: 0;
+        width: 100%;
+        height: min(27vh, 18vw);
+        background: inherit;
+        clip-path: ellipse(52% 100% at 50% 0);
+        transform-origin: top;
+      }
+
+      .startup-word-window {
+        overflow: hidden;
+        height: 1.25em;
+        font: 500 clamp(2.125rem, 3.5vw, 4rem)/1.25 "Geist Variable", system-ui, sans-serif;
+        letter-spacing: -0.055em;
+        text-align: center;
+      }
+
+      .startup-word-list > span {
+        display: block;
+        white-space: nowrap;
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        .startup-word-window {
+          animation: startup-fade 620ms ease-out both;
+        }
+
+        .startup-word-list {
+          animation: startup-words 2350ms step-end both;
+        }
+
+        .app-boot-curtain.is-leaving {
+          animation: startup-lift 720ms cubic-bezier(0.76, 0, 0.24, 1) forwards;
+        }
+
+        .app-boot-curtain.is-leaving::after {
+          animation: startup-flatten 720ms cubic-bezier(0.76, 0, 0.24, 1) forwards;
+        }
+      }
+
+      @keyframes startup-fade {
+        from { opacity: 0.15; }
+        to { opacity: 1; }
+      }
+
+      @keyframes startup-words {
+        0% { transform: translateY(0); }
+        42% { transform: translateY(-20%); }
+        53% { transform: translateY(-40%); }
+        64% { transform: translateY(-60%); }
+        75%, 100% { transform: translateY(-80%); }
+      }
+
+      @keyframes startup-lift {
+        to { transform: translate3d(0, -101%, 0); }
+      }
+
+      @keyframes startup-flatten {
+        to { transform: scaleY(0); }
+      }
+    </style>
     <meta name="theme-color" content="#0D0D10" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#FAFAFA" media="(prefers-color-scheme: light)" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -38,6 +120,30 @@
     <title>Currio — Turn curiosity into curriculum.</title>
   </head>
   <body>
+    <div class="app-boot-curtain" role="status" aria-label="Loading your workspace">
+      <div class="startup-word-window" aria-hidden="true">
+        <div class="startup-word-list">
+          <span>Discover</span>
+          <span>Organize</span>
+          <span>Learn</span>
+          <span>Practice</span>
+          <span>Remember</span>
+        </div>
+      </div>
+    </div>
+    <script>
+      // Use the saved session as a first-paint hint until Firebase resolves.
+      try {
+        const path = location.pathname.toLowerCase().replace(/\/+$/, "") || "/";
+        const landing = path === "/welcome" || (path === "/" && !localStorage.workspace);
+        const light = localStorage.theme === "light" ||
+          (localStorage.theme === "system" && matchMedia("(prefers-color-scheme: light)").matches);
+        document.documentElement.classList.toggle("light", light);
+        document.querySelector(".app-boot-curtain").classList.toggle("over-workspace", !landing);
+      } catch {
+        // The public landing page uses the default dark curtain.
+      }
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
