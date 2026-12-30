@@ -2204,6 +2204,10 @@ async function request<T>(
       const days: number[] = Array.isArray(prefSnap.data()?.days) ? prefSnap.data()!.days : [1, 2, 3, 4, 5];
       const start = String(data.start || todayStr());
       const end = String(data.end || addDays(start, 14));
+      const validDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) &&
+        Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0,10) === v;
+      if (!validDay(start) || !validDay(end) || Date.parse(end) - Date.parse(start) > 366 * 86400000)
+        throw new Error("Choose valid dates within a year of each other.");
       if (end < start) {
         throw new Error("End date must be on or after the start date.");
       }
@@ -2280,8 +2284,7 @@ async function request<T>(
         if (days.includes(wd)) studyDates.push(d);
       }
       if (!studyDates.length) {
-        studyDates.push(start);
-        warnings.push("No active study weekdays in range; placed schedule on start date.");
+        throw new Error("Choose a range that includes one of your active study days.");
       }
       const items: { title: string; lesson_id: string | null; course_id: string | null; date: string; minutes: number; kind: string; reason: string }[] = [];
       const used: Record<string, number> = Object.fromEntries(studyDates.map((d) => [d, 0]));
@@ -2307,15 +2310,14 @@ async function request<T>(
       for (const c of candidates) {
         let rem = c.minutes;
         let part = 1;
-        while (rem > 0) {
-          if (idx >= studyDates.length) idx = studyDates.length - 1;
+        while (rem > 0 && idx < studyDates.length) {
           const ds = studyDates[idx];
           const free = daily - used[ds];
-          if (free <= 0 && idx < studyDates.length - 1) {
+          if (free <= 0) {
             idx++;
             continue;
           }
-          const chunk = idx === studyDates.length - 1 && free <= 0 ? rem : Math.min(rem, free);
+          const chunk = Math.min(rem, free);
           items.push({
             title: chunk === c.minutes && part === 1 ? c.title : `${c.title} (part ${part})`,
             lesson_id: c.lesson_id,
@@ -2328,11 +2330,11 @@ async function request<T>(
           used[ds] += chunk;
           rem -= chunk;
           part++;
-          if (used[ds] >= daily && idx < studyDates.length - 1) idx++;
+          if (used[ds] >= daily) idx++;
         }
       }
       const unrealistic = requiredMinutes > availableMinutes;
-      if (unrealistic) warnings.push(`Deadline warning: ${requiredMinutes} min needed vs ${availableMinutes} min available.`);
+      if (unrealistic) warnings.push(`Extend the deadline or free up ${requiredMinutes - availableMinutes} minutes before saving. Only blocks that fit are shown.`);
       return { items, warnings, unrealistic, required_minutes: requiredMinutes, available_minutes: availableMinutes, skipped_completed: skippedCompleted, skipped_scheduled: skippedScheduled } as T;
     }
     if (seg[1] === "apply" && method === "POST") {

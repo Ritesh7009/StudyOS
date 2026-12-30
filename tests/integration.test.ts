@@ -402,3 +402,20 @@ test("archiving pauses future work without losing tasks, history or exports", as
   assert.equal((await api("tasks")).length,5);
   assert.equal((await api("analytics")).planned_total_minutes,40);
 });
+
+test("plan preview respects occupied time and leaves overflow unscheduled", async () => {
+  await login();
+  await patch("preferences", {daily:60, days:[1,2]});
+  const course = await create("courses", {title:"Beta planning"});
+  const mod = await create("courses/" + course.id + "/modules", {title:"Basics"});
+  await create("modules/" + mod.id + "/lessons", {title:"Lecture", duration:5400});
+  const start = "2099-01-05";
+  await create("tasks", {title:"Existing", date:start, minutes:30, kind:"Study"});
+  const preview = (end:string) => create("planner/preview",{course_id:course.id,start,end});
+  const short = await preview(start);
+  assert.equal(short.unrealistic,true);
+  assert.deepEqual(short.items.map((i:{minutes:number}) => i.minutes),[30]);
+  const fit = await preview("2099-01-06");
+  assert.equal(fit.unrealistic,false);
+  assert.deepEqual(fit.items.map((i:{minutes:number}) => i.minutes),[30,60]);
+});

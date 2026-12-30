@@ -426,7 +426,7 @@ function Generate({ close }: { close: () => void }) {
             {previewData.skipped_scheduled} already scheduled
           </small>
 
-          {!items.length && (
+          {!items.length && !previewData.unrealistic && (
             <p className="text-sm">No remaining lessons need scheduling.</p>
           )}
 
@@ -482,7 +482,7 @@ function Generate({ close }: { close: () => void }) {
               Back
             </Button>
             <Button
-              disabled={!items.length || busy}
+              disabled={!items.length || busy || previewData.unrealistic || items.some(t => !t.date || !Number.isInteger(t.minutes) || t.minutes < 1 || t.minutes > 1440)}
               onClick={async () => {
                 wait(true);
                 if (await save("planner/apply", items)) {

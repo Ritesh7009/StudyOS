@@ -1,3 +1,4 @@
+import { practiceOrder } from "../../lib/workload";
 import { confirmDialog } from "../../stores/confirm";
 import { useState, useEffect, useRef } from "react";
 import { motion } from "motion/react";
@@ -687,7 +688,7 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
     if (q && !`${t.title} ${t.topic || ""} ${t.kind}`.toLowerCase().includes(q))
       return false;
     return true;
-  });
+  }).sort(practiceOrder);
 
   const openCount = data?.filter((t) => !t.done).length || 0;
   const doneCount = data?.filter((t) => t.done).length || 0;

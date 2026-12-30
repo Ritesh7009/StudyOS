@@ -106,3 +106,12 @@ test("accessibility labels, shared PracticeSectionNav, and landing preview are w
   assert.ok(landingSrc.includes("<Theme />"), "Landing footer should render Theme toggle");
   assert.ok(landingSrc.includes('Plan & remember'), "Landing should keep Plan & remember tab");
 });
+
+test("practice orders open weeks numerically before completed work", async () => {
+  const { practiceOrder } = await import("../src/lib/workload.ts");
+  const tasks = ["W1 done", "W10", "Week 2", "W1 · Basics", "W1 · Variables"].map(
+    (title, i) => ({title, done: i === 0}),
+  );
+  assert.deepEqual(tasks.sort(practiceOrder).map(t => t.title),
+    ["W1 · Basics", "W1 · Variables", "Week 2", "W10", "W1 done"]);
+});
