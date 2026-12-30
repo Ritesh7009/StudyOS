@@ -281,11 +281,13 @@ test("feedback submit handles timeouts, provider failures, and per-user rate lim
   const rr = makeRes();
   await rejectHandlers.submitHandler(makeReq(), rr.res, noopNext);
   assert.equal(rr.getStatus(), 502);
+  assert.equal(rr.getBody().code, "PROVIDER_TEMP_ERROR");
 
-  // Rate limit: 5 per 15 min per user
+  // Rate limit: 5 distinct submissions per 15 min per user
+  let seq = 0;
   const okHandlers = createFeedbackHandlers({
     getConfig: () => ENABLED_CONFIG,
-    fetchImpl: (async () => new Response("{}", { status: 200 })) as typeof fetch,
+    fetchImpl: (async () => new Response(JSON.stringify({ id: `em_${++seq}` }), { status: 200 })) as typeof fetch,
   });
   for (let i = 0; i < 5; i++) {
     const r = makeRes();
@@ -303,12 +305,455 @@ test("feedback submit handles timeouts, provider failures, and per-user rate lim
     noopNext,
   );
   assert.equal(blocked.getStatus(), 429);
+  assert.equal(blocked.getBody().code, "RATE_LIMITED");
+});
+
+test("feedback retries produce byte-for-byte identical Resend payloads across time and isolate users", async () => {
+  const captured: Array<{ headers: Record<string, string>; body: string }> = [];
+  let clock = Date.parse("2026-12-30T10:00:00.000Z");
+  let callNum = 0;
+  const handlers = createFeedbackHandlers({
+    getConfig: () => ENABLED_CONFIG,
+    now: () => clock,
+    fetchImpl: (async (_url: string | URL | Request, init?: RequestInit) => {
+      captured.push({
+        headers: (init?.headers || {}) as Record<string, string>,
+        body: String(init?.body || ""),
+      });
+      callNum++;
+      if (callNum === 1) return new Response(JSON.stringify({ name: "internal_server_error" }), { status: 500 });
+      return new Response(JSON.stringify({ id: `email_${callNum}` }), { status: 200 });
+    }) as typeof fetch,
+  });
+
+  const submittedAt = "2026-12-30T09:59:30.000Z";
+  const reqBody = {
+    ...(makeReq().body as object),
+    allowContact: true,
+    includeDiagnostics: true,
+    submittedAt,
+    diagnostics: {
+      deviceCategory: "Desktop",
+      browserFamily: "Chrome",
+      osFamily: "Linux",
+      appVersion: "2.2.0",
+      route: "/planner?secret=1",
+      submittedAt,
+    },
+    submissionId: "sub_idem_fixed_01",
+  };
+
+  // Attempt 1 fails with 500
+  const r1 = makeRes();
+  await handlers.submitHandler(makeReq({ body: reqBody }), r1.res, noopNext);
+  assert.equal(r1.getStatus(), 502);
+
+  // Advance clock by 2 minutes; retry of identical submission MUST produce identical payload & ref
+  clock += 120_000;
+  const r2 = makeRes();
+  await handlers.submitHandler(makeReq({ body: reqBody }), r2.res, noopNext);
+  assert.equal(r2.getStatus(), 200);
+  assert.equal(captured[1].body, captured[0].body);
+  assert.equal(captured[1].headers["Idempotency-Key"], captured[0].headers["Idempotency-Key"]);
+  assert.equal(r2.getBody().ref, r1.getBody().ref);
+
+  // Payload without submittedAt omits volatile timestamps and stays identical across time
+  const noTsBody = { ...(makeReq().body as object), submissionId: "sub_idem_notime_02" };
+  const n1 = makeRes();
+  await handlers.submitHandler(makeReq({ body: noTsBody }), n1.res, noopNext);
+  clock += 60_000;
+  const n2 = makeRes();
+  await handlers.submitHandler(makeReq({ body: noTsBody }), n2.res, noopNext);
+  assert.equal(captured[3].body, captured[2].body);
+  assert.equal(captured[2].body.includes("Submitted:"), false);
+
+  // Distinct user with same submissionId gets different Idempotency-Key and ref
+  const u2 = makeRes();
+  await handlers.submitHandler(makeReq({ firebaseUid: "user_2", body: reqBody }), u2.res, noopNext);
+  assert.equal(u2.getStatus(), 200);
+  assert.notEqual(captured[4].headers["Idempotency-Key"], captured[0].headers["Idempotency-Key"]);
+  assert.notEqual(u2.getBody().ref, r1.getBody().ref);
+
+  // Invalid / far-past / mismatched timestamps rejected with 422
+  const badTs1 = makeRes();
+  await handlers.submitHandler(
+    makeReq({ body: { ...noTsBody, submittedAt: "not-a-date" } }),
+    badTs1.res,
+    noopNext,
+  );
+  assert.equal(badTs1.getStatus(), 422);
+
+  const badTs2 = makeRes();
+  await handlers.submitHandler(
+    makeReq({ body: { ...reqBody, submittedAt: "2026-12-30T09:50:00.000Z" } }),
+    badTs2.res,
+    noopNext,
+  );
+  assert.equal(badTs2.getStatus(), 422);
+});
+
+test("feedback differentiates Resend 409, 401/403, 422, 429, 5xx, empty 200, and hides sensitive logs", async () => {
+  const logged: string[] = [];
+  const origInfo = console.info;
+  const origError = console.error;
+  console.info = (...args: unknown[]) => logged.push(args.map(String).join(" "));
+  console.error = (...args: unknown[]) => logged.push(args.map(String).join(" "));
+
+  try {
+    const cases: Array<{
+      name: string;
+      response: Response;
+      expectedStatus: number;
+      expectedCode: string;
+    }> = [
+      {
+        name: "409 concurrent",
+        response: new Response(JSON.stringify({ name: "concurrent_idempotent_requests" }), { status: 409 }),
+        expectedStatus: 409,
+        expectedCode: "IDEMPOTENCY_IN_PROGRESS",
+      },
+      {
+        name: "409 payload conflict",
+        response: new Response(JSON.stringify({ name: "invalid_idempotent_request", message: "leak@secret.test" }), { status: 409 }),
+        expectedStatus: 409,
+        expectedCode: "IDEMPOTENCY_CONFLICT",
+      },
+      {
+        name: "401 invalid key",
+        response: new Response(JSON.stringify({ name: "invalid_api_key", message: "re_secret_123" }), { status: 401 }),
+        expectedStatus: 502,
+        expectedCode: "PROVIDER_AUTH_ERROR",
+      },
+      {
+        name: "403 restricted sender",
+        response: new Response(JSON.stringify({ name: "restricted_api_key" }), { status: 403 }),
+        expectedStatus: 502,
+        expectedCode: "PROVIDER_AUTH_ERROR",
+      },
+      {
+        name: "422 validation error",
+        response: new Response(JSON.stringify({ name: "validation_error", message: "bad sender@domain.test" }), { status: 422 }),
+        expectedStatus: 502,
+        expectedCode: "PROVIDER_VALIDATION_ERROR",
+      },
+      {
+        name: "429 provider rate limit",
+        response: new Response(JSON.stringify({ name: "rate_limit_exceeded" }), { status: 429 }),
+        expectedStatus: 429,
+        expectedCode: "PROVIDER_RATE_LIMITED",
+      },
+      {
+        name: "503 temp error",
+        response: new Response(JSON.stringify({ name: "internal_server_error" }), { status: 503 }),
+        expectedStatus: 502,
+        expectedCode: "PROVIDER_TEMP_ERROR",
+      },
+      {
+        name: "200 empty body",
+        response: new Response("{}", { status: 200 }),
+        expectedStatus: 502,
+        expectedCode: "PROVIDER_INVALID_RESPONSE",
+      },
+      {
+        name: "200 malformed JSON",
+        response: new Response("not-json", { status: 200 }),
+        expectedStatus: 502,
+        expectedCode: "PROVIDER_INVALID_RESPONSE",
+      },
+    ];
+
+    for (let i = 0; i < cases.length; i++) {
+      const tc = cases[i];
+      let calls = 0;
+      const handlers = createFeedbackHandlers({
+        getConfig: () => ENABLED_CONFIG,
+        fetchImpl: (async () => {
+          calls++;
+          return tc.response.clone();
+        }) as typeof fetch,
+      });
+      const r = makeRes();
+      await handlers.submitHandler(
+        makeReq({
+          body: {
+            ...(makeReq().body as object),
+            title: "Sensitive secret title XYZ",
+            description: "Sensitive feedback body ABC123",
+            submissionId: `sub_err_case_000${i}`,
+          },
+        }),
+        r.res,
+        noopNext,
+      );
+      assert.equal(r.getStatus(), tc.expectedStatus, tc.name);
+      assert.equal(r.getBody().code, tc.expectedCode, tc.name);
+      // Never auto-retry conflicting payload with a new key
+      assert.equal(calls, 1, `${tc.name} should call provider exactly once`);
+      const serializedRes = JSON.stringify(r.getBody());
+      assert.equal(serializedRes.includes("re_secret_123"), false);
+      assert.equal(serializedRes.includes("leak@secret.test"), false);
+      assert.equal(serializedRes.includes("sender@domain.test"), false);
+    }
+
+    const joinedLogs = logged.join("\n");
+    assert.equal(joinedLogs.includes("Sensitive secret title XYZ"), false);
+    assert.equal(joinedLogs.includes("Sensitive feedback body ABC123"), false);
+    assert.equal(joinedLogs.includes("learner@example.test"), false);
+    assert.equal(joinedLogs.includes("re_test_fake_key_123456"), false);
+  } finally {
+    console.info = origInfo;
+    console.error = origError;
+  }
+});
+
+test("feedback retries of same submissionId do not exhaust distinct-submission quota, but cap per-ID retries", async () => {
+  let failNext = true;
+  let seq = 0;
+  const handlers = createFeedbackHandlers({
+    getConfig: () => ENABLED_CONFIG,
+    fetchImpl: (async () => {
+      if (failNext) return new Response(JSON.stringify({ name: "internal_server_error" }), { status: 500 });
+      return new Response(JSON.stringify({ id: `em_${++seq}` }), { status: 200 });
+    }) as typeof fetch,
+  });
+
+  // 4 failed/retry attempts of the SAME submissionId count as 1 logical quota slot
+  for (let i = 0; i < 4; i++) {
+    const r = makeRes();
+    await handlers.submitHandler(
+      makeReq({ body: { ...(makeReq().body as object), submissionId: "sub_retry_same_01" } }),
+      r.res,
+      noopNext,
+    );
+    assert.equal(r.getStatus(), 502);
+  }
+  // 5th attempt succeeds
+  failNext = false;
+  const okRetry = makeRes();
+  await handlers.submitHandler(
+    makeReq({ body: { ...(makeReq().body as object), submissionId: "sub_retry_same_01" } }),
+    okRetry.res,
+    noopNext,
+  );
+  assert.equal(okRetry.getStatus(), 200);
+
+  // 6th attempt of the same ID hits per-submission retry ceiling
+  const ceiling = makeRes();
+  await handlers.submitHandler(
+    makeReq({ body: { ...(makeReq().body as object), submissionId: "sub_retry_same_01" } }),
+    ceiling.res,
+    noopNext,
+  );
+  assert.equal(ceiling.getStatus(), 429);
+  assert.equal(ceiling.getBody().code, "RETRY_LIMIT_REACHED");
+
+  // User still has 4 remaining distinct submission slots out of 5 per 15m
+  for (let i = 0; i < 4; i++) {
+    const r = makeRes();
+    await handlers.submitHandler(
+      makeReq({ body: { ...(makeReq().body as object), submissionId: `sub_after_retry_0${i}` } }),
+      r.res,
+      noopNext,
+    );
+    assert.equal(r.getStatus(), 200);
+  }
+  const sixth = makeRes();
+  await handlers.submitHandler(
+    makeReq({ body: { ...(makeReq().body as object), submissionId: "sub_after_retry_09" } }),
+    sixth.res,
+    noopNext,
+  );
+  assert.equal(sixth.getStatus(), 429);
+  assert.equal(sixth.getBody().code, "RATE_LIMITED");
 });
 
 test("escapeHtml and sanitizeRouteServer neutralize markup and query tokens", () => {
   assert.equal(escapeHtml(`<a href="x">'&'</a>`), `&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;`);
   assert.equal(sanitizeRouteServer("/courses/abc?token=123#hash"), "/courses/abc");
   assert.equal(sanitizeRouteServer("bad\r\nroute"), "/");
+});
+
+test("runOverdueRecoveryBatch never falls back to zero usage on failed lookup and never double-counts on tx retry", async () => {
+  const { runOverdueRecoveryBatch } = await import("../src/lib/recovery");
+
+  const makeDeps = (opts: {
+    prefs?: { daily: number; days: number[]; timezone: string };
+    tasks: Record<string, Record<string, unknown>>;
+    dateUsage?: Record<string, number | Error>;
+    retriesByTask?: Record<string, number>;
+    failCommitIds?: Set<string>;
+  }) => {
+    const writes: Array<{ id: string; date: string | null }> = [];
+    const prefs = opts.prefs || { daily: 60, days: [1, 2, 3, 4, 5], timezone: "UTC" };
+    return {
+      writes,
+      deps: {
+        userId: "u1",
+        parseDate: (s: string) => {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) throw new Error("bad date");
+          return s;
+        },
+        studyToday: () => "2026-12-30",
+        loadDateUsage: async (d: string) => {
+          const val = opts.dateUsage?.[d];
+          if (val instanceof Error) throw val;
+          return val ?? 0;
+        },
+        runTx: async (
+          fn: Parameters<Parameters<typeof runOverdueRecoveryBatch>[2]["runTx"]>[0],
+        ) => {
+          let pendingWrite: { id: string; date: string | null } | null = null;
+          let attempts = 0;
+          let currentId = "";
+          while (true) {
+            attempts++;
+            pendingWrite = null;
+            const out = await fn({
+              getPrefs: async () => prefs,
+              getTask: async (id) => {
+                currentId = id;
+                const t = opts.tasks[id];
+                return t ? (t as never) : null;
+              },
+              updateTaskDate: (id, date) => {
+                pendingWrite = { id, date };
+              },
+            });
+            const neededRetries = opts.retriesByTask?.[currentId] || 0;
+            if (attempts <= neededRetries) continue;
+            if (opts.failCommitIds?.has(currentId)) {
+              throw new Error("Simulated Firestore write failure");
+            }
+            if (pendingWrite) {
+              const w = pendingWrite as { id: string; date: string | null };
+              writes.push(w);
+              if (opts.tasks[w.id]) opts.tasks[w.id].date = w.date;
+            }
+            return out;
+          }
+        },
+      },
+    };
+  };
+
+  // 1. Failed workload lookup MUST fail retryably and write nothing (never falls back to 0)
+  const failLookup = makeDeps({
+    dateUsage: { "2026-12-30": new Error("offline") },
+    tasks: {
+      t1: { ownerId: "u1", date: "2026-12-28", minutes: 30, kind: "Study", done: false, cancelled: false },
+    },
+  });
+  const rFailLookup = await runOverdueRecoveryBatch(
+    [{ id: "t1", date: "2026-12-30", expected_date: "2026-12-28", expected_minutes: 30 }],
+    "distribute",
+    failLookup.deps,
+  );
+  assert.equal(rFailLookup.recovered.length, 0);
+  assert.equal(rFailLookup.failed.length, 1);
+  assert.match(rFailLookup.failed[0].reason, /could not verify existing workload/i);
+  assert.equal(failLookup.writes.length, 0);
+
+  // 2. Existing workload (270/300) keeps 60 min task unscheduled
+  const fullDay = makeDeps({
+    prefs: { daily: 300, days: [0, 1, 2, 3, 4, 5, 6], timezone: "UTC" },
+    dateUsage: { "2026-12-30": 270 },
+    tasks: {
+      big: { ownerId: "u1", date: "2026-12-28", minutes: 60, kind: "Study", done: false, cancelled: false },
+    },
+  });
+  const rFull = await runOverdueRecoveryBatch(
+    [{ id: "big", date: "2026-12-30", expected_date: "2026-12-28", expected_minutes: 60 }],
+    "distribute",
+    fullDay.deps,
+  );
+  assert.equal(rFull.recovered.length, 0);
+  assert.equal(rFull.unscheduled.length, 1);
+  assert.equal(fullDay.writes.length, 0);
+
+  // 3. Transaction callback retried 3 times MUST NOT double-count reservedByDate
+  //    Daily cap 60, two 30 min tasks -> both fit even after t1 retries 3 times!
+  const retrySafe = makeDeps({
+    prefs: { daily: 60, days: [0, 1, 2, 3, 4, 5, 6], timezone: "UTC" },
+    dateUsage: { "2026-12-30": 0 },
+    retriesByTask: { t1: 3 },
+    tasks: {
+      t1: { ownerId: "u1", date: "2026-12-28", minutes: 30, kind: "Study", done: false, cancelled: false },
+      t2: { ownerId: "u1", date: "2026-12-28", minutes: 30, kind: "Study", done: false, cancelled: false },
+      t3: { ownerId: "u1", date: "2026-12-28", minutes: 30, kind: "Study", done: false, cancelled: false },
+    },
+  });
+  const rRetry = await runOverdueRecoveryBatch(
+    [
+      { id: "t1", date: "2026-12-30", expected_date: "2026-12-28", expected_minutes: 30 },
+      { id: "t2", date: "2026-12-30", expected_date: "2026-12-28", expected_minutes: 30 },
+      { id: "t3", date: "2026-12-30", expected_date: "2026-12-28", expected_minutes: 30 },
+    ],
+    "distribute",
+    retrySafe.deps,
+  );
+  assert.deepEqual(rRetry.recovered, ["t1", "t2"]);
+  assert.equal(rRetry.unscheduled.length, 1);
+  assert.equal(rRetry.unscheduled[0].id, "t3");
+
+  // 4. Failed commit MUST NOT consume capacity for next task
+  const failedWrite = makeDeps({
+    prefs: { daily: 30, days: [0, 1, 2, 3, 4, 5, 6], timezone: "UTC" },
+    dateUsage: { "2026-12-30": 0 },
+    failCommitIds: new Set(["t1"]),
+    tasks: {
+      t1: { ownerId: "u1", date: "2026-12-28", minutes: 30, kind: "Study", done: false, cancelled: false },
+      t2: { ownerId: "u1", date: "2026-12-28", minutes: 30, kind: "Study", done: false, cancelled: false },
+    },
+  });
+  const rFailedWrite = await runOverdueRecoveryBatch(
+    [
+      { id: "t1", date: "2026-12-30", expected_date: "2026-12-28", expected_minutes: 30 },
+      { id: "t2", date: "2026-12-30", expected_date: "2026-12-28", expected_minutes: 30 },
+    ],
+    "distribute",
+    failedWrite.deps,
+  );
+  assert.deepEqual(rFailedWrite.failed.map((f) => f.id), ["t1"]);
+  assert.deepEqual(rFailedWrite.recovered, ["t2"]);
+
+  // 5. Disabled weekday, oversized task, stale/changed/completed/deleted/timed/routine tasks
+  //    2026-12-30 is Wednesday (weekday 3) -> disable weekday 3
+  const mixed = makeDeps({
+    prefs: { daily: 60, days: [1, 2, 4, 5], timezone: "UTC" },
+    dateUsage: { "2026-12-30": 0, "2026-12-31": 0 },
+    tasks: {
+      offDay: { ownerId: "u1", date: "2026-12-28", minutes: 30, kind: "Study", done: false, cancelled: false },
+      oversized: { ownerId: "u1", date: "2026-12-28", minutes: 90, kind: "Study", done: false, cancelled: false },
+      doneTask: { ownerId: "u1", date: "2026-12-28", minutes: 20, kind: "Study", done: true, cancelled: false },
+      timedNow: { ownerId: "u1", date: "2026-12-28", minutes: 20, kind: "Study", done: false, startMinute: 540 },
+      durChanged: { ownerId: "u1", date: "2026-12-28", minutes: 45, kind: "Study", done: false },
+      allocChanged: { ownerId: "u1", date: "2026-12-28", minutes: 20, kind: "Study", done: false, allocations: [{ lesson_id: "a" }] },
+      tsChanged: { ownerId: "u1", date: "2026-12-28", minutes: 20, kind: "Study", done: false, updatedAt: "2026-12-30T08:00:00Z" },
+      okTask: { ownerId: "u1", date: "2026-12-28", minutes: 20, kind: "Study", done: false, updatedAt: "2026-12-29T08:00:00Z" },
+    },
+  });
+  const rMixed = await runOverdueRecoveryBatch(
+    [
+      { id: "offDay", date: "2026-12-30", expected_date: "2026-12-28", expected_minutes: 30 },
+      { id: "oversized", date: "2026-12-31", expected_date: "2026-12-28", expected_minutes: 90 },
+      { id: "doneTask", date: "2026-12-31", expected_date: "2026-12-28", expected_minutes: 20 },
+      { id: "deletedTask", date: "2026-12-31", expected_date: "2026-12-28", expected_minutes: 20 },
+      { id: "routine-abc-2026-12-28", date: "2026-12-31", expected_date: "2026-12-28", expected_minutes: 20 },
+      { id: "timedNow", date: "2026-12-31", expected_date: "2026-12-28", expected_minutes: 20 },
+      { id: "durChanged", date: "2026-12-31", expected_date: "2026-12-28", expected_minutes: 30 },
+      { id: "allocChanged", date: "2026-12-31", expected_date: "2026-12-28", expected_minutes: 20, expected_allocations_count: 0 },
+      { id: "tsChanged", date: "2026-12-31", expected_date: "2026-12-28", expected_minutes: 20, expected_updated_at: "2026-12-29T08:00:00Z" },
+      { id: "okTask", date: "2026-12-31", expected_date: "2026-12-28", expected_minutes: 20, expected_updated_at: "2026-12-29T08:00:00Z" },
+      { id: "okTask", date: "2026-12-31", expected_date: "2026-12-28", expected_minutes: 20 },
+    ],
+    "distribute",
+    mixed.deps,
+  );
+  assert.deepEqual(rMixed.recovered, ["okTask"]);
+  assert.deepEqual(rMixed.unscheduled.map((u) => u.id), ["offDay", "oversized"]);
+  assert.deepEqual(rMixed.skipped.map((s) => s.id), ["doneTask", "deletedTask", "routine-abc-2026-12-28", "okTask"]);
+  assert.deepEqual(rMixed.changed.map((c) => c.id), ["timedNow", "durChanged", "allocChanged", "tsChanged"]);
+  assert.equal(rMixed.failed.length, 0);
 });
 
 test("taskTimelineStatus covers all 6 states, boundaries, missing tz, and midnight span", () => {

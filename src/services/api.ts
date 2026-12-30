@@ -294,7 +294,7 @@ export async function api<T = unknown>(
     if (res.status === 401) {
       ({ res, data } = await callOnce(true));
     }
-    if (!res.ok || data === null) {
+    if (!res.ok || data === null || (clean === "feedback" && method === "POST" && data.ok !== true)) {
       const detail = String(data?.detail || "Could not send feedback. Please try again.");
       const ref = data?.ref ? ` (Ref: ${String(data.ref)})` : "";
       const err = new Error(detail + ref) as Error & { status?: number; code?: string };

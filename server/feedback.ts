@@ -51,6 +51,7 @@ const ALLOWED_KEYS = new Set([
   "includeDiagnostics",
   "diagnostics",
   "submissionId",
+  "submittedAt",
 ]);
 
 const ALLOWED_DIAG_KEYS = new Set([
@@ -65,6 +66,7 @@ const ALLOWED_DIAG_KEYS = new Set([
 const EMAIL_RE = /^[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[A-Za-z]{2,}$/;
 const HEADER_CONTROL_RE = /[\r\n\0]/;
 const SUBMISSION_ID_RE = /^[a-zA-Z0-9_-]{8,80}$/;
+const ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 
 const MAX_BODY_BYTES = 32_768;
 const WINDOW_15M_MS = 15 * 60_000;
@@ -72,7 +74,10 @@ const WINDOW_24H_MS = 24 * 60 * 60_000;
 const LIMIT_USER_15M = 5;
 const LIMIT_USER_24H = 20;
 const LIMIT_IP_15M = 30;
+const MAX_SUBMISSION_ATTEMPTS = 5;
 const MAX_RATE_BUCKETS = 5_000;
+const SUBMITTED_AT_MAX_PAST_MS = 7 * WINDOW_24H_MS;
+const SUBMITTED_AT_MAX_FUTURE_MS = 5 * 60_000;
 
 export type AuthedFeedbackRequest = Request & {
   firebaseUid?: string;
@@ -161,14 +166,27 @@ export type ValidatedFeedbackPayload = {
     osFamily: string;
     appVersion: string;
     route: string;
-    submittedAt: string;
+    submittedAt?: string;
   } | null;
   submissionId: string;
+  submittedAt?: string;
 };
+
+function parseValidatedSubmittedAt(raw: unknown, nowMs: number): string | null | "invalid" {
+  if (raw === undefined || raw === null || raw === "") return null;
+  if (typeof raw !== "string" || !ISO_UTC_RE.test(raw)) return "invalid";
+  const parsed = Date.parse(raw);
+  if (!Number.isFinite(parsed)) return "invalid";
+  if (nowMs - parsed > SUBMITTED_AT_MAX_PAST_MS || parsed - nowMs > SUBMITTED_AT_MAX_FUTURE_MS) {
+    return "invalid";
+  }
+  return new Date(parsed).toISOString();
+}
 
 export function validateFeedbackBody(
   body: unknown,
   defaultVersion = "2.2.0",
+  nowMs = Date.now(),
 ): { ok: true; data: ValidatedFeedbackPayload } | { ok: false; message: string } {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return { ok: false, message: "Invalid feedback payload." };
@@ -249,7 +267,13 @@ export function validateFeedbackBody(
     return { ok: false, message: "Invalid submission identifier." };
   }
 
+  const topSubmittedAt = parseValidatedSubmittedAt(raw.submittedAt, nowMs);
+  if (topSubmittedAt === "invalid") {
+    return { ok: false, message: "Invalid submission timestamp." };
+  }
+
   let diagnostics: ValidatedFeedbackPayload["diagnostics"] = null;
+  let diagSubmittedAt: string | null = null;
   if (includeDiagnostics) {
     if (!raw.diagnostics || typeof raw.diagnostics !== "object" || Array.isArray(raw.diagnostics)) {
       return { ok: false, message: "Invalid diagnostic metadata." };
@@ -260,6 +284,15 @@ export function validateFeedbackBody(
         return { ok: false, message: "Unexpected field in diagnostic metadata." };
       }
     }
+    const parsedDiagTime = parseValidatedSubmittedAt(d.submittedAt, nowMs);
+    if (parsedDiagTime === "invalid") {
+      return { ok: false, message: "Invalid diagnostic timestamp." };
+    }
+    diagSubmittedAt = parsedDiagTime;
+    if (topSubmittedAt && diagSubmittedAt && topSubmittedAt !== diagSubmittedAt) {
+      return { ok: false, message: "Diagnostic timestamp does not match submission timestamp." };
+    }
+    const resolvedDiagTime = topSubmittedAt ?? diagSubmittedAt ?? undefined;
     const cleanField = (val: unknown, max: number, fallback: string) => {
       if (typeof val !== "string" || HEADER_CONTROL_RE.test(val)) return fallback;
       const trimmed = val.trim();
@@ -271,9 +304,11 @@ export function validateFeedbackBody(
       osFamily: cleanField(d.osFamily, 40, "Unknown"),
       appVersion: cleanField(d.appVersion, 32, defaultVersion),
       route: sanitizeRouteServer(d.route ?? route),
-      submittedAt: new Date().toISOString(),
+      ...(resolvedDiagTime ? { submittedAt: resolvedDiagTime } : {}),
     };
   }
+
+  const stableSubmittedAt = topSubmittedAt ?? diagSubmittedAt ?? undefined;
 
   return {
     ok: true,
@@ -290,8 +325,18 @@ export function validateFeedbackBody(
       includeDiagnostics,
       diagnostics,
       submissionId: raw.submissionId,
+      ...(stableSubmittedAt ? { submittedAt: stableSubmittedAt } : {}),
     },
   };
+}
+
+export function deriveFeedbackRef(uid: string, submissionId: string): string {
+  return crypto
+    .createHash("sha256")
+    .update(`currio-ref:${uid}:${submissionId}`)
+    .digest("hex")
+    .slice(0, 8)
+    .toUpperCase();
 }
 
 export function buildFeedbackEmail(opts: {
@@ -301,7 +346,9 @@ export function buildFeedbackEmail(opts: {
   replyToEmail?: string | null;
 }) {
   const { payload, refId, appVersion, replyToEmail } = opts;
-  const submittedAt = payload.diagnostics?.submittedAt || new Date().toISOString();
+  // Never inject new Date().toISOString() here: retries of the same submission must
+  // produce byte-for-byte identical Resend payloads for idempotency safety.
+  const submittedAt = payload.submittedAt || payload.diagnostics?.submittedAt || "";
   const shortCategory = payload.category === "Bug report" ? "Bug" : payload.category;
   const subject = stripHeaderLine(
     `[Currio Beta] [${shortCategory}] ${payload.title}`,
@@ -313,10 +360,11 @@ export function buildFeedbackEmail(opts: {
     ["Priority", payload.priority],
     ["Affected feature", payload.featureArea],
     ["Route", payload.route],
-    ["Submitted", submittedAt],
-    ["App version", appVersion],
-    ["Reference ID", refId],
   ];
+  if (submittedAt) {
+    metaRows.push(["Submitted", submittedAt]);
+  }
+  metaRows.push(["App version", appVersion], ["Reference ID", refId]);
   if (replyToEmail) {
     metaRows.push(["Reply-To (consented)", replyToEmail]);
   }
@@ -449,17 +497,93 @@ class BoundedSlidingLimiter {
   }
 }
 
+class BoundedSubmissionTracker {
+  private entries = new Map<string, { firstSeen: number; attempts: number }>();
+
+  private prune(now: number) {
+    for (const [key, entry] of this.entries) {
+      if (now - entry.firstSeen >= WINDOW_15M_MS) {
+        this.entries.delete(key);
+      }
+    }
+  }
+
+  checkAndRecord(key: string, now = Date.now()): "first" | "retry" | "limit_exceeded" {
+    const existing = this.entries.get(key);
+    if (existing && now - existing.firstSeen < WINDOW_15M_MS) {
+      if (existing.attempts >= MAX_SUBMISSION_ATTEMPTS) {
+        return "limit_exceeded";
+      }
+      existing.attempts += 1;
+      return "retry";
+    }
+    if (existing) this.entries.delete(key);
+    if (this.entries.size >= MAX_RATE_BUCKETS) {
+      this.prune(now);
+      if (this.entries.size >= MAX_RATE_BUCKETS) {
+        const oldest = this.entries.keys().next().value;
+        if (oldest !== undefined) this.entries.delete(oldest);
+      }
+    }
+    this.entries.set(key, { firstSeen: now, attempts: 1 });
+    return "first";
+  }
+
+  hasActive(key: string, now = Date.now()): boolean {
+    const existing = this.entries.get(key);
+    return Boolean(existing && now - existing.firstSeen < WINDOW_15M_MS);
+  }
+
+  rollback(key: string) {
+    this.entries.delete(key);
+  }
+}
+
 export type FeedbackRouteDeps = {
   getConfig?: () => FeedbackConfig;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  now?: () => number;
 };
+
+async function readProviderJson(res: globalThis.Response): Promise<Record<string, unknown> | null> {
+  try {
+    const parsed = (await res.json()) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+const SAFE_PROVIDER_ERROR_NAMES = new Set([
+  "concurrent_idempotent_requests",
+  "invalid_idempotent_request",
+  "validation_error",
+  "missing_required_field",
+  "invalid_api_key",
+  "restricted_api_key",
+  "rate_limit_exceeded",
+  "daily_quota_exceeded",
+  "not_found",
+  "application_error",
+  "internal_server_error",
+]);
+
+function safeProviderErrorTag(data: Record<string, unknown> | null): string {
+  const candidate = String(data?.name || data?.code || "").trim().toLowerCase();
+  return SAFE_PROVIDER_ERROR_NAMES.has(candidate) ? candidate : "unknown";
+}
 
 export function createFeedbackHandlers(deps: FeedbackRouteDeps = {}) {
   const getConfig = deps.getConfig || readFeedbackConfig;
   const fetchImpl = deps.fetchImpl || fetch;
   const timeoutMs = deps.timeoutMs ?? 10_000;
+  const nowFn = deps.now || Date.now;
   const limiter = new BoundedSlidingLimiter();
+  const submissions = new BoundedSubmissionTracker();
 
   function statusHandler(_req: Request, res: Response) {
     const cfg = getConfig();
@@ -476,7 +600,8 @@ export function createFeedbackHandlers(deps: FeedbackRouteDeps = {}) {
     res: Response,
     _next: NextFunction,
   ) {
-    const refId = crypto.randomUUID().slice(0, 8).toUpperCase();
+    // Separate per-request ID strictly for server-side structured logs (never sent to Resend).
+    const logReqId = crypto.randomUUID().slice(0, 8).toUpperCase();
     res.setHeader("Cache-Control", "no-store");
 
     const cfg = getConfig();
@@ -484,63 +609,86 @@ export function createFeedbackHandlers(deps: FeedbackRouteDeps = {}) {
       res.status(503).json({
         detail: "Direct email feedback is currently unavailable in this environment.",
         code: "FEEDBACK_UNAVAILABLE",
-        ref: refId,
+        ref: logReqId,
       });
       return;
     }
 
     const uid = req.firebaseUid;
     if (!uid) {
-      res.status(401).json({ detail: "Sign in to send feedback.", ref: refId });
+      res.status(401).json({ detail: "Sign in to send feedback.", ref: logReqId });
       return;
     }
     if (!req.emailVerified) {
       res.status(403).json({
         detail: "Verify your email address before sending feedback.",
         code: "EMAIL_NOT_VERIFIED",
-        ref: refId,
+        ref: logReqId,
       });
       return;
     }
 
     const contentLength = Number(req.headers["content-length"] || 0);
     if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
-      res.status(413).json({ detail: "Feedback payload is too large.", ref: refId });
+      res.status(413).json({ detail: "Feedback payload is too large.", ref: logReqId });
       return;
     }
     const serializedSize = Buffer.byteLength(JSON.stringify(req.body || {}), "utf8");
     if (serializedSize > MAX_BODY_BYTES) {
-      res.status(413).json({ detail: "Feedback payload is too large.", ref: refId });
+      res.status(413).json({ detail: "Feedback payload is too large.", ref: logReqId });
       return;
     }
 
-    const validated = validateFeedbackBody(req.body, cfg.appVersion);
+    const nowMs = nowFn();
+    const validated = validateFeedbackBody(req.body, cfg.appVersion, nowMs);
     if (!validated.ok) {
-      res.status(422).json({ detail: validated.message, ref: refId });
+      res.status(422).json({ detail: validated.message, ref: logReqId });
       return;
     }
 
-    // Note: in-memory limiter protects a single server instance without storing feedback bodies.
+    const payload = validated.data;
+    const refId = deriveFeedbackRef(uid, payload.submissionId);
+    const submissionKey = `${uid}:${payload.submissionId}`;
+
+    // Note: in-memory limiter and retry tracker protect a single server instance without
+    // storing feedback bodies. Legitimate retries of the same (uid, submissionId) do not
+    // consume additional daily/15m slots, while a per-ID ceiling prevents unbounded retries.
     const ipKey = `fb:ip:${req.ip || "unknown"}`;
     const user15Key = `fb:u15:${uid}`;
     const user24Key = `fb:u24:${uid}`;
-    if (
-      limiter.count(user15Key, WINDOW_15M_MS) >= LIMIT_USER_15M ||
-      limiter.count(user24Key, WINDOW_24H_MS) >= LIMIT_USER_24H ||
-      limiter.count(ipKey, WINDOW_15M_MS) >= LIMIT_IP_15M
-    ) {
-      res.status(429).json({
-        detail: "You have sent several reports recently. Please wait before sending another.",
-        code: "RATE_LIMITED",
-        ref: refId,
-      });
-      return;
-    }
-    limiter.allow(user15Key, LIMIT_USER_15M, WINDOW_15M_MS);
-    limiter.allow(user24Key, LIMIT_USER_24H, WINDOW_24H_MS);
-    limiter.allow(ipKey, LIMIT_IP_15M, WINDOW_15M_MS);
 
-    const payload = validated.data;
+    const isExistingSubmission = submissions.hasActive(submissionKey, nowMs);
+    if (!isExistingSubmission) {
+      if (
+        limiter.count(user15Key, WINDOW_15M_MS, nowMs) >= LIMIT_USER_15M ||
+        limiter.count(user24Key, WINDOW_24H_MS, nowMs) >= LIMIT_USER_24H ||
+        limiter.count(ipKey, WINDOW_15M_MS, nowMs) >= LIMIT_IP_15M
+      ) {
+        res.status(429).json({
+          detail: "You have sent several reports recently. Please wait before sending another.",
+          code: "RATE_LIMITED",
+          ref: refId,
+        });
+        return;
+      }
+      const tracked = submissions.checkAndRecord(submissionKey, nowMs);
+      if (tracked === "first") {
+        limiter.allow(user15Key, LIMIT_USER_15M, WINDOW_15M_MS, nowMs);
+        limiter.allow(user24Key, LIMIT_USER_24H, WINDOW_24H_MS, nowMs);
+        limiter.allow(ipKey, LIMIT_IP_15M, WINDOW_15M_MS, nowMs);
+      }
+    } else {
+      const retryState = submissions.checkAndRecord(submissionKey, nowMs);
+      if (retryState === "limit_exceeded") {
+        res.status(429).json({
+          detail: "Too many retry attempts for this feedback report. Please wait a few minutes.",
+          code: "RETRY_LIMIT_REACHED",
+          ref: refId,
+        });
+        return;
+      }
+    }
+
     const verifiedReplyTo =
       payload.allowContact &&
       req.firebaseEmail &&
@@ -584,19 +732,123 @@ export function createFeedbackHandlers(deps: FeedbackRouteDeps = {}) {
         signal: AbortSignal.timeout(timeoutMs),
       });
 
+      const providerData = await readProviderJson(providerRes);
+
       if (!providerRes.ok) {
+        const providerTag = safeProviderErrorTag(providerData);
+
+        if (providerRes.status === 409) {
+          const isConcurrent = providerTag === "concurrent_idempotent_requests";
+          console.error(
+            JSON.stringify({
+              event: isConcurrent ? "feedback_provider_idempotency_in_progress" : "feedback_provider_idempotency_conflict",
+              reqId: logReqId,
+              ref: refId,
+              category: payload.category,
+              status: 409,
+              providerCode: providerTag,
+            }),
+          );
+          res.status(409).json({
+            detail: isConcurrent
+              ? "This feedback report is already being processed. Please wait a moment before retrying."
+              : "This submission conflicts with a previous attempt. Edit your feedback or wait before sending a new report.",
+            code: isConcurrent ? "IDEMPOTENCY_IN_PROGRESS" : "IDEMPOTENCY_CONFLICT",
+            ref: refId,
+          });
+          return;
+        }
+
+        if (providerRes.status === 401 || providerRes.status === 403) {
+          console.error(
+            JSON.stringify({
+              event: "feedback_provider_auth_error",
+              reqId: logReqId,
+              ref: refId,
+              category: payload.category,
+              status: providerRes.status,
+              providerCode: providerTag,
+            }),
+          );
+          res.status(502).json({
+            detail: "Feedback delivery is temporarily unavailable due to a service configuration issue. Please try again later.",
+            code: "PROVIDER_AUTH_ERROR",
+            ref: refId,
+          });
+          return;
+        }
+
+        if (providerRes.status === 400 || providerRes.status === 422) {
+          console.error(
+            JSON.stringify({
+              event: "feedback_provider_validation_error",
+              reqId: logReqId,
+              ref: refId,
+              category: payload.category,
+              status: providerRes.status,
+              providerCode: providerTag,
+            }),
+          );
+          res.status(502).json({
+            detail: "We could not send your feedback right now. Please try again shortly.",
+            code: "PROVIDER_VALIDATION_ERROR",
+            ref: refId,
+          });
+          return;
+        }
+
+        if (providerRes.status === 429) {
+          console.error(
+            JSON.stringify({
+              event: "feedback_provider_rate_limited",
+              reqId: logReqId,
+              ref: refId,
+              category: payload.category,
+              status: 429,
+              providerCode: providerTag,
+            }),
+          );
+          res.status(429).json({
+            detail: "The feedback service is temporarily busy. Please try again in a moment.",
+            code: "PROVIDER_RATE_LIMITED",
+            ref: refId,
+          });
+          return;
+        }
+
         console.error(
           JSON.stringify({
-            event: "feedback_provider_rejected",
+            event: "feedback_provider_temp_error",
+            reqId: logReqId,
+            ref: refId,
+            category: payload.category,
+            status: providerRes.status,
+            providerCode: providerTag,
+          }),
+        );
+        res.status(502).json({
+          detail: "We could not send your feedback right now. Please try again shortly.",
+          code: "PROVIDER_TEMP_ERROR",
+          ref: refId,
+        });
+        return;
+      }
+
+      const providerMessageId =
+        typeof providerData?.id === "string" ? providerData.id.trim() : "";
+      if (!providerMessageId) {
+        console.error(
+          JSON.stringify({
+            event: "feedback_provider_invalid_response",
+            reqId: logReqId,
             ref: refId,
             category: payload.category,
             status: providerRes.status,
           }),
         );
-        const status = providerRes.status === 429 ? 429 : 502;
-        res.status(status).json({
-          detail: "We could not send your feedback right now. Please try again shortly.",
-          code: "PROVIDER_ERROR",
+        res.status(502).json({
+          detail: "We received an unexpected response while sending feedback. You can safely retry.",
+          code: "PROVIDER_INVALID_RESPONSE",
           ref: refId,
         });
         return;
@@ -605,6 +857,7 @@ export function createFeedbackHandlers(deps: FeedbackRouteDeps = {}) {
       console.info(
         JSON.stringify({
           event: "feedback_accepted",
+          reqId: logReqId,
           ref: refId,
           category: payload.category,
           hasReplyTo: Boolean(verifiedReplyTo),
@@ -621,6 +874,7 @@ export function createFeedbackHandlers(deps: FeedbackRouteDeps = {}) {
       console.error(
         JSON.stringify({
           event: timedOut ? "feedback_provider_timeout" : "feedback_provider_network_error",
+          reqId: logReqId,
           ref: refId,
           category: payload.category,
         }),

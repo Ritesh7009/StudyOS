@@ -87,7 +87,6 @@ function minimalDiagnostics(route: string) {
     osFamily,
     appVersion: APP_VERSION,
     route: sanitizeRoutePath(route),
-    submittedAt: new Date().toISOString(),
   };
 }
 
@@ -122,7 +121,8 @@ export default function BetaFeedback() {
   const [successRef, setSuccessRef] = useState("");
   const [validationMsg, setValidationMsg] = useState("");
 
-  const submissionRef = useRef<{ fingerprint: string; id: string } | null>(null);
+  const submissionRef = useRef<{ fingerprint: string; id: string; submittedAt: string } | null>(null);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -201,7 +201,7 @@ export default function BetaFeedback() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (busy) return;
+    if (submittingRef.current || busy) return;
     setErrorMsg("");
     setValidationMsg("");
     setSuccessRef("");
@@ -218,7 +218,7 @@ export default function BetaFeedback() {
     }
 
     const safeRoute = sanitizeRoutePath(route);
-    const contentPayload = {
+    const basePayload = {
       category,
       title: cleanTitle,
       description: cleanDescription,
@@ -232,18 +232,30 @@ export default function BetaFeedback() {
       ...(includeDiagnostics ? { diagnostics: diagnosticsPreview } : {}),
     };
 
-    const fingerprint = JSON.stringify(contentPayload);
+    const fingerprint = JSON.stringify(basePayload);
     if (!submissionRef.current || submissionRef.current.fingerprint !== fingerprint) {
-      submissionRef.current = { fingerprint, id: createSubmissionId() };
+      submissionRef.current = {
+        fingerprint,
+        id: createSubmissionId(),
+        submittedAt: new Date().toISOString(),
+      };
     }
 
+    const { id: submissionId, submittedAt } = submissionRef.current;
+    const outboundPayload = {
+      ...basePayload,
+      ...(includeDiagnostics
+        ? { diagnostics: { ...diagnosticsPreview, submittedAt } }
+        : {}),
+      submissionId,
+      submittedAt,
+    };
+
+    submittingRef.current = true;
     setBusy(true);
     try {
-      const res = await api<{ ok: boolean; ref?: string }>("feedback", "POST", {
-        ...contentPayload,
-        submissionId: submissionRef.current.id,
-      });
-      if (res?.ok) {
+      const res = await api<{ ok: boolean; ref?: string }>("feedback", "POST", outboundPayload);
+      if (res?.ok === true) {
         setSuccessRef(String(res.ref || ""));
         clearForm();
         toast.success("Feedback sent");
@@ -257,6 +269,7 @@ export default function BetaFeedback() {
           : "We could not send your feedback right now. Your text is safe — please retry.";
       setErrorMsg(message);
     } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   }
@@ -280,7 +293,7 @@ export default function BetaFeedback() {
           <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5 text-[var(--accent)]" aria-hidden="true" />
           <div className="stack !gap-1 grow min-w-0">
             <strong className="text-sm">
-              Thanks! Your feedback has been sent to the Currio developer.
+              Thanks! Your feedback has been submitted successfully.
             </strong>
             <small className="muted tabular">
               Reference ID: {successRef}. This message is not saved to your Currio account.

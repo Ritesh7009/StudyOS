@@ -959,7 +959,7 @@ test("Mistake Notebook persists CRUD, resolve/reopen, and flashcard creation", a
 test("Send feedback sends directly via API, sanitizes route, keeps consent unchecked, and writes no Firestore docs", async ({ page }) => {
   const { uid } = await login(page);
   const col = store.collection("users/" + uid + "/feedback");
-  let capturedBody: Record<string, unknown> | null = null;
+  const capturedBodies: Array<Record<string, unknown>> = [];
   let attempt = 0;
 
   await page.route("**/api/v1/feedback/status", async (route) => {
@@ -971,8 +971,8 @@ test("Send feedback sends directly via API, sanitizes route, keeps consent unche
   });
   await page.route("**/api/v1/feedback", async (route) => {
     attempt++;
-    capturedBody = route.request().postDataJSON() as Record<string, unknown>;
-    if (attempt === 1) {
+    capturedBodies.push(route.request().postDataJSON() as Record<string, unknown>);
+    if (attempt <= 2) {
       await route.fulfill({
         status: 502,
         contentType: "application/json",
@@ -990,27 +990,54 @@ test("Send feedback sends directly via API, sanitizes route, keeps consent unche
   await page.goto("/feedback");
   await expect(page.getByRole("heading", { name: "Help improve Currio" })).toBeVisible();
   await expect(page.getByText("Record issue")).toHaveCount(0);
-  await expect(page.locator("input[name=allowContact]")).not.toBeChecked();
-  await expect(page.locator("input[name=includeDiagnostics]")).not.toBeChecked();
+  await expect(page.getByText("My reports")).toHaveCount(0);
 
-  await page.locator("[name=title]").fill("Timer alignment check");
-  await page.locator("[name=route]").fill("/practice?token=secret#section");
-  await page.locator("[name=description]").fill("Check spacing at 320px width carefully.");
-  await button(page, "Send feedback").click();
+  const form = page.locator("form.fb-form");
+  const allowContact = form.getByRole("checkbox", { name: /You can contact me/i });
+  const includeDiag = form.getByRole("checkbox", { name: /Include minimal diagnostic info/i });
+  const titleInput = form.getByRole("textbox", { name: /^Short title/i });
+  const routeInput = form.getByRole("textbox", { name: /^Affected route/i });
+  const descInput = form.getByRole("textbox", { name: /^Description/i });
+
+  await expect(allowContact).not.toBeChecked();
+  await expect(includeDiag).not.toBeChecked();
+
+  // Client-side validation rejects too-short input before hitting the network
+  await titleInput.fill("Hi");
+  await descInput.fill("Short");
+  await form.getByRole("button", { name: "Send feedback", exact: true }).click();
+  await expect(form.getByRole("alert")).toContainText("short title between 3 and 120 characters");
+  expect(attempt).toBe(0);
+
+  await titleInput.fill("Timer alignment check");
+  await routeInput.fill("/practice?token=secret#section");
+  await descInput.fill("Check spacing at 320px width carefully.");
+  await form.getByRole("button", { name: "Send feedback", exact: true }).click();
 
   // Failure retains entered text for retry
-  await expect(page.getByRole("alert")).toContainText("Temporary provider failure");
-  await expect(page.locator("[name=title]")).toHaveValue("Timer alignment check");
+  await expect(form.getByRole("alert")).toContainText("Temporary provider failure");
+  await expect(titleInput).toHaveValue("Timer alignment check");
 
-  // Retry succeeds and resets form
-  await button(page, "Send feedback").click();
-  await expect(page.getByText("Thanks! Your feedback has been sent to the Currio developer.")).toBeVisible();
+  // Retry of unchanged content keeps the exact same submissionId and submittedAt
+  await form.getByRole("button", { name: "Send feedback", exact: true }).click();
+  await expect.poll(() => capturedBodies.length).toBe(2);
+  expect(capturedBodies[1].submissionId).toBe(capturedBodies[0].submissionId);
+  expect(capturedBodies[1].submittedAt).toBe(capturedBodies[0].submittedAt);
+
+  // Editing text creates a new submissionId and then succeeds
+  await titleInput.fill("Timer alignment check updated");
+  await form.getByRole("button", { name: "Send feedback", exact: true }).click();
+  await expect(page.getByText("Thanks! Your feedback has been submitted successfully.")).toBeVisible();
   await expect(page.getByText(/ABCD1234/)).toBeVisible();
-  await expect(page.locator("[name=title]")).toHaveValue("");
-  expect(capturedBody?.route).toBe("/practice");
-  expect(capturedBody?.allowContact).toBe(false);
-  expect(capturedBody?.includeDiagnostics).toBe(false);
-  expect(String(capturedBody?.route)).not.toContain("secret");
+  await expect(titleInput).toHaveValue("");
+  await expect(descInput).toHaveValue("");
+
+  const finalBody = capturedBodies[2];
+  expect(finalBody.submissionId).not.toBe(capturedBodies[0].submissionId);
+  expect(finalBody.route).toBe("/practice");
+  expect(finalBody.allowContact).toBe(false);
+  expect(finalBody.includeDiagnostics).toBe(false);
+  expect(String(finalBody.route)).not.toContain("secret");
   expect((await col.get()).size).toBe(0);
 });
 
@@ -1276,6 +1303,9 @@ test("failed setup retains input until a successful retry", async ({page})=>{
   expect((await store.doc("users/"+uid).get()).get("preferred_subject")).toBe("Science");
 });
 
+// CI intentionally skips this Google provider popup test because tests/workspace.spec.ts blocks
+// apis.google.com unless TEST_GAPI=1, and Firebase's signInWithPopup loads that client script
+// even against the Auth emulator. Email account onboarding coverage above verifies the flow.
 test("new Google account gets setup once via Firebase Auth emulator", async ({page})=>{
   test.skip(process.env.TEST_GAPI !== "1", "The Firebase provider popup needs the Google client script.");
   await page.emulateMedia({reducedMotion:"reduce"});

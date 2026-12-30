@@ -1,6 +1,6 @@
 import { capacityError, classifyOverdueTasks, distributeMissedTasks, type Allocation, type OverdueUnscheduledReason } from "../../lib/plan";
 import { countsTowardStudy, taskKinds } from "../../lib/workload";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import Routines from "./Routines";
 import { Link } from "react-router-dom";
@@ -674,6 +674,7 @@ function RecoverOverdueModal({
   const [targetDate, setTargetDate] = useState(today);
   const [selected, setSelected] = useState<string[]>(() => overdue.map((t) => t.id));
   const [busy, setBusy] = useState(false);
+  const submittingRef = useRef(false);
   const [lastSummary, setLastSummary] = useState<string>("");
 
   const hasLoadedPrefs = Boolean(
@@ -823,35 +824,36 @@ function RecoverOverdueModal({
             type="button"
             disabled={busy || !canApply}
             onClick={async () => {
-              if (busy || !canApply) return;
+              if (submittingRef.current || busy || !canApply) return;
+              submittingRef.current = true;
               setBusy(true);
-              const payload = {
-                action,
-                items: distribution.allocated.map((row) => ({
-                  id: row.task.id,
-                  date: action === "backlog" ? null : row.date,
-                  expected_date: row.task.date ?? null,
-                  expected_minutes: Number(row.task.minutes || 0),
-                  expected_updated_at: row.task.updated_at || undefined,
-                  expected_allocations_count: Array.isArray(row.task.allocations)
-                    ? row.task.allocations.length
-                    : 0,
-                })),
-              };
-              const res = await save<{
-                recovered: string[];
-                changed: Array<{ id: string; reason: string }>;
-                skipped: Array<{ id: string; reason: string }>;
-                failed: Array<{ id: string; reason: string }>;
-                unscheduled: Array<{ id: string; reason: string }>;
-              }>("planner/recover-batch", payload, "POST", false);
-              setBusy(false);
+              try {
+                const payload = {
+                  action,
+                  items: distribution.allocated.map((row) => ({
+                    id: row.task.id,
+                    date: action === "backlog" ? null : row.date,
+                    expected_date: row.task.date ?? null,
+                    expected_minutes: Number(row.task.minutes || 0),
+                    expected_updated_at: row.task.updated_at || undefined,
+                    expected_allocations_count: Array.isArray(row.task.allocations)
+                      ? row.task.allocations.length
+                      : 0,
+                  })),
+                };
+                const res = await save<{
+                  recovered: string[];
+                  changed: Array<{ id: string; reason: string }>;
+                  skipped: Array<{ id: string; reason: string }>;
+                  failed: Array<{ id: string; reason: string }>;
+                  unscheduled: Array<{ id: string; reason: string }>;
+                }>("planner/recover-batch", payload, "POST", false);
 
-              if (!res) {
-                setLastSummary("Could not recover tasks right now. Your selection is kept so you can retry.");
-                toast.error("Could not recover tasks. Please retry.");
-                return;
-              }
+                if (!res) {
+                  setLastSummary("Could not recover tasks right now. Your selection is kept so you can retry.");
+                  toast.error("Could not recover tasks. Please retry.");
+                  return;
+                }
 
               const recoveredCount = res.recovered.length;
               const changedCount = res.changed.length;
@@ -893,6 +895,10 @@ function RecoverOverdueModal({
               ]);
               if (failedCount > 0 || changedCount > 0) toast.warning(summary);
               else toast.success(summary);
+              } finally {
+                submittingRef.current = false;
+                setBusy(false);
+              }
             }}
           >
             {busy
