@@ -16,7 +16,7 @@ import { useData, save, remove, download } from "../../services/api";
 import { Button } from "../../components/ui/button";
 import { classifyAppError } from "../../lib/format";
 import { Modal, values } from "../../components/ui/common";
-import { SpotlightCard } from "../../components/ui/effects";
+import { ScheduleActionButton, SplitCardAccordion } from "../../components/ui/flagship";
 import { ListPageSkeleton } from "../../components/ui/Skeletons";
 import PracticeSectionNav from "../../components/layout/PracticeSectionNav";
 import {
@@ -271,6 +271,7 @@ export default function MistakeNotebook() {
   const [rowError, setRowError] = useState<Record<string, string>>({});
   const [focusedItemId, setFocusedItemId] = useState<string | null>(null);
   const [missingItemNotice, setMissingItemNotice] = useState<string | null>(null);
+  const [openIds, setOpenIds] = useState<Record<string, boolean>>({});
   const itemRefs = useRef<Record<string, HTMLElement | null>>({});
 
   const requestedItem = searchParams.get("item") || "";
@@ -425,15 +426,15 @@ export default function MistakeNotebook() {
           </small>
         </div>
         {data.length > 0 && (
-          <Button
+          <ScheduleActionButton
             variant="secondary"
-            onClick={() =>
-              download("currio-mistakes.md", formatMistakesMarkdown(data))
-            }
-          >
-            <Download />
-            Export Markdown
-          </Button>
+            idleLabel="Export Markdown"
+            doneLabel="Exported"
+            icon={<Download className="w-4 h-4" aria-hidden="true" />}
+            onAction={() => {
+              download("currio-mistakes.md", formatMistakesMarkdown(data));
+            }}
+          />
         )}
         <Button onClick={() => setEditing("new")}>
           <Plus />
@@ -518,14 +519,15 @@ export default function MistakeNotebook() {
           )}
         </div>
       ) : (
-        <div className="stack">
-          {filtered.map((m) => {
+        <div className="stack !gap-2">
+          {filtered.map((m, idx) => {
             const course = courses.data?.find((c) => c.id === m.course_id);
             const catLabel =
               m.category === "Other" && m.custom_category
                 ? m.custom_category
                 : m.category;
             const isFocused = focusedItemId === m.id;
+            const isOpen = openIds[m.id] ?? (idx === 0 || isFocused);
             return (
               <div
                 key={m.id}
@@ -534,35 +536,37 @@ export default function MistakeNotebook() {
                 }}
                 tabIndex={-1}
                 data-focused-item={isFocused ? "true" : undefined}
-                className={
-                  "rounded-[var(--radius-card)] outline-none" +
-                  (isFocused
-                    ? " ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--bg)]"
-                    : "")
-                }
+                className="outline-none min-w-0"
               >
-              <SpotlightCard as="article" className="card stack">
-                <div className="row wrap !gap-2 items-start">
-                  <div className="grow min-w-0 stack !gap-1">
-                    <div className="row wrap !gap-2">
-                      <h3 className="text-base">{m.title}</h3>
+                <SplitCardAccordion
+                  open={isOpen}
+                  highlighted={isFocused}
+                  onToggle={() =>
+                    setOpenIds((prev) => ({ ...prev, [m.id]: !isOpen }))
+                  }
+                  header={
+                    <div className="stack !gap-1 min-w-0">
+                      <div className="row wrap !gap-2">
+                        <h3 className="text-base m-0">{m.title}</h3>
+                        <small className="muted">
+                          {m.resolved ? "Resolved" : "Unresolved"}
+                        </small>
+                      </div>
                       <small className="muted">
-                        {m.resolved ? "Resolved" : "Unresolved"}
+                        {[
+                          catLabel,
+                          m.topic,
+                          m.difficulty,
+                          `Confidence: ${m.confidence}`,
+                          m.next_review ? `Review: ${m.next_review}` : "",
+                          course ? course.title : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </small>
                     </div>
-                    <small className="muted">
-                      {[
-                        catLabel,
-                        m.topic,
-                        m.difficulty,
-                        `Confidence: ${m.confidence}`,
-                        m.next_review ? `Review: ${m.next_review}` : "",
-                        course ? course.title : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </small>
-                  </div>
+                  }
+                >
                   <div className="row wrap !gap-1.5">
                     <Button
                       variant="ghost"
@@ -609,66 +613,65 @@ export default function MistakeNotebook() {
                       <Trash2 />
                     </Button>
                   </div>
-                </div>
-                {rowError[m.id] && (
-                  <small role="alert" className="text-[var(--danger)]">
-                    {rowError[m.id]}
-                  </small>
-                )}
+                  {rowError[m.id] && (
+                    <small role="alert" className="text-[var(--danger)]">
+                      {rowError[m.id]}
+                    </small>
+                  )}
 
-                {m.question && (
-                  <p className="text-sm">
-                    <strong>Question:</strong> {m.question}
-                  </p>
-                )}
-                {(m.attempted_answer || m.correct_answer) && (
-                  <div className="pair text-sm">
-                    {m.attempted_answer && (
-                      <div className="card !p-3 stack !gap-1">
-                        <small className="uppercase tracking-wider muted">
-                          My attempt
-                        </small>
-                        <pre className="whitespace-pre-wrap font-mono text-xs m-0">
-                          {m.attempted_answer}
-                        </pre>
-                      </div>
+                  {m.question && (
+                    <p className="text-sm m-0">
+                      <strong>Question:</strong> {m.question}
+                    </p>
+                  )}
+                  {(m.attempted_answer || m.correct_answer) && (
+                    <div className="pair text-sm">
+                      {m.attempted_answer && (
+                        <div className="card !p-3 stack !gap-1">
+                          <small className="uppercase tracking-wider muted">
+                            My attempt
+                          </small>
+                          <pre className="whitespace-pre-wrap font-mono text-xs m-0">
+                            {m.attempted_answer}
+                          </pre>
+                        </div>
+                      )}
+                      {m.correct_answer && (
+                        <div className="card !p-3 stack !gap-1">
+                          <small className="uppercase tracking-wider muted">
+                            Reference answer
+                          </small>
+                          <pre className="whitespace-pre-wrap font-mono text-xs m-0">
+                            {m.correct_answer}
+                          </pre>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {m.explanation && (
+                    <p className="text-sm muted m-0">
+                      <strong>Takeaway:</strong> {m.explanation}
+                    </p>
+                  )}
+                  <div className="row wrap !gap-3 text-xs">
+                    {m.course_id && m.lesson_id && (
+                      <Link
+                        className="link"
+                        to={`/courses/${m.course_id}/learn/${m.lesson_id}`}
+                      >
+                        Open related lesson
+                      </Link>
                     )}
-                    {m.correct_answer && (
-                      <div className="card !p-3 stack !gap-1">
-                        <small className="uppercase tracking-wider muted">
-                          Reference answer
-                        </small>
-                        <pre className="whitespace-pre-wrap font-mono text-xs m-0">
-                          {m.correct_answer}
-                        </pre>
-                      </div>
+                    {m.practice_id && (
+                      <Link
+                        className="link"
+                        to={"/practice?item=" + encodeURIComponent(m.practice_id)}
+                      >
+                        Retry in Practice
+                      </Link>
                     )}
                   </div>
-                )}
-                {m.explanation && (
-                  <p className="text-sm muted">
-                    <strong>Takeaway:</strong> {m.explanation}
-                  </p>
-                )}
-                <div className="row wrap !gap-3 text-xs">
-                  {m.course_id && m.lesson_id && (
-                    <Link
-                      className="link"
-                      to={`/courses/${m.course_id}/learn/${m.lesson_id}`}
-                    >
-                      Open related lesson
-                    </Link>
-                  )}
-                  {m.practice_id && (
-                    <Link
-                      className="link"
-                      to={"/practice?item=" + encodeURIComponent(m.practice_id)}
-                    >
-                      Retry in Practice
-                    </Link>
-                  )}
-                </div>
-              </SpotlightCard>
+                </SplitCardAccordion>
               </div>
             );
           })}

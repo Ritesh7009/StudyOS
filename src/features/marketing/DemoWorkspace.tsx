@@ -21,13 +21,8 @@ import {
 import { Logo, Theme } from "../../components/ui/common";
 import { Button } from "../../components/ui/button";
 import { FlipCard, ProgressRing, SPRING_SNAPPY } from "../../components/ui/Motion";
-import {
-  Checkbox,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "../../components/ui/primitives";
+import { ExpandableTabs } from "../../components/ui/skiper";
+import { Checkbox } from "../../components/ui/primitives";
 import { useAuth } from "../../services/api";
 import {
   courses,
@@ -422,7 +417,7 @@ export default function DemoWorkspace() {
           )}
 
           {/* Desktop sidebar / Mobile slide-over drawer */}
-          <aside className="dm-outline" aria-label="Course curriculum">
+          <aside className="dm-outline fx-edge-scroll" aria-label="Course curriculum">
             {outlineContent}
           </aside>
 
@@ -527,28 +522,22 @@ export default function DemoWorkspace() {
             </div>
           </section>
 
-          {/* Right Companion Panel with Radix Tabs */}
-          <aside className="dm-companion" aria-label="Lesson companion tools">
-            <Tabs
+          {/* Right Companion Panel with Expandable Tabs */}
+          <aside className="dm-companion fx-edge-scroll" aria-label="Lesson companion tools">
+            <ExpandableTabs
+              layoutId="demo-companion-tab-bg"
+              ariaLabel="Lesson companion tools"
               value={companionTab}
-              onValueChange={(v) => setCompanionTab(v as "note" | "card" | "practice")}
-            >
-              <TabsList variant="underline" className="w-full">
-                <TabsTrigger value="note">
-                  <NotebookPen className="w-3.5 h-3.5 inline mr-1.5" />
-                  Note
-                </TabsTrigger>
-                <TabsTrigger value="card">
-                  <Layers className="w-3.5 h-3.5 inline mr-1.5" />
-                  Flashcard
-                </TabsTrigger>
-                <TabsTrigger value="practice">
-                  <Code2 className="w-3.5 h-3.5 inline mr-1.5" />
-                  Prompt
-                </TabsTrigger>
-              </TabsList>
+              onChange={setCompanionTab}
+              items={[
+                { id: "note", label: "Note", icon: NotebookPen },
+                { id: "card", label: "Flashcard", icon: Layers },
+                { id: "practice", label: "Prompt", icon: Code2 },
+              ]}
+            />
 
-              <TabsContent value="note" className="mt-4 stack !gap-3">
+            {companionTab === "note" && (
+              <div role="tabpanel" className="mt-4 stack !gap-3">
                 <div className="flex items-center justify-between">
                   <strong className="text-xs font-semibold">Timestamped note</strong>
                   <span className="font-mono text-xs text-[var(--accent)]">
@@ -567,9 +556,11 @@ export default function DemoWorkspace() {
                   }
                 />
                 <small>Edits stay in this demo tab until you refresh or leave.</small>
-              </TabsContent>
+              </div>
+            )}
 
-              <TabsContent value="card" className="mt-4 stack !gap-3">
+            {companionTab === "card" && (
+              <div role="tabpanel" className="mt-4 stack !gap-3">
                 <div className="flex items-center justify-between">
                   <strong className="text-xs font-semibold">Active recall</strong>
                   <small className="font-mono tabular">
@@ -621,9 +612,11 @@ export default function DemoWorkspace() {
                     <ArrowRight />
                   </Button>
                 </div>
-              </TabsContent>
+              </div>
+            )}
 
-              <TabsContent value="practice" className="mt-4 stack !gap-3">
+            {companionTab === "practice" && (
+              <div role="tabpanel" className="mt-4 stack !gap-3">
                 <strong className="text-xs font-semibold">Lesson exercise</strong>
                 <p className="text-sm text-[var(--muted)] leading-relaxed">
                   {active.practice ||
@@ -635,8 +628,8 @@ export default function DemoWorkspace() {
                 >
                   Draft answer in Notes
                 </Button>
-              </TabsContent>
-            </Tabs>
+              </div>
+            )}
           </aside>
         </main>
       )}

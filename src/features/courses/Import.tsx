@@ -11,9 +11,12 @@ import {
   Search,
   ArrowUp,
   ArrowDown,
+  Link2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Modal, time, mins, values } from "../../components/ui/common";
+import { AutoScaleInput } from "../../components/ui/skiper";
+import { LabeledProgressBar } from "../../components/ui/flagship";
 import { pluralize } from "../../lib/format";
 import { Button } from "../../components/ui/button";
 import { api, qc, save, useAuth, useData } from "../../services/api";
@@ -1452,8 +1455,9 @@ export default function Import({ scratch = false }: { scratch?: boolean }) {
                     </p>
                     <label>
                       YouTube playlist URL
-                      <input
+                      <AutoScaleInput
                         type="url"
+                        leadingIcon={<Link2 className="w-4 h-4" />}
                         aria-describedby={canPreviewPlaylist ? "playlist-enter-hint" : undefined}
                         onKeyDown={(event) => {
                           if (
@@ -1465,8 +1469,8 @@ export default function Import({ scratch = false }: { scratch?: boolean }) {
                           if (!event.repeat) void runPreview();
                         }}
                         value={playlistUrl}
-                        onChange={(e) => {
-                          setPlaylistUrl(e.target.value);
+                        onChange={(nextVal) => {
+                          setPlaylistUrl(nextVal);
                           if (previewError) setPreviewError("");
                         }}
                         placeholder="https://www.youtube.com/playlist?list=..."
@@ -2313,20 +2317,11 @@ export default function Import({ scratch = false }: { scratch?: boolean }) {
                 role="status"
                 aria-live="polite"
               >
-                <div className="row">
-                  <span className="text-sm font-medium grow">
-                    {progress.message}
-                  </span>
-                  <small className="tabular">
-                    {progress.total > 0
-                      ? `${Math.round((progress.completed / progress.total) * 100)}%`
-                      : "0%"}
-                  </small>
-                </div>
-                <progress
+                <LabeledProgressBar
                   value={progress.completed}
                   max={Math.max(1, progress.total)}
-                  aria-label="Import progress"
+                  label={progress.message}
+                  ariaLabel="Import progress"
                 />
                 <div className="row justify-end">
                   <Button

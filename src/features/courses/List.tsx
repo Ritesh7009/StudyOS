@@ -25,6 +25,8 @@ import { mins } from "../../components/ui/common";
 import ActionMenu from "../../components/ui/ActionMenu";
 import { SpotlightCard } from "../../components/ui/effects";
 import { SPRING_SNAPPY } from "../../components/ui/Motion";
+import { ScrollRevealItem } from "../../components/ui/skiper";
+import { ContinuousPagination, LabeledProgressBar } from "../../components/ui/flagship";
 import { api, download, save, useAuth, useData } from "../../services/api";
 import { confirmDeleteCourse } from "../../services/actions";
 import { open } from "../../stores/dialog";
@@ -37,10 +39,13 @@ export function Meter({ done, total }: { done: number; total: number }) {
   const n = clampProgressPercent(done, total);
   const label = formatProgressPercent(done, total);
   return (
-    <div className="row">
-      <progress aria-label="Course completion" value={n} max="100" />
-      <small className="tabular">{label}</small>
-    </div>
+    <LabeledProgressBar
+      value={n}
+      max={100}
+      displayValue={label}
+      ariaLabel="Course completion"
+      compact
+    />
   );
 }
 
@@ -204,8 +209,9 @@ export function Courses({
   if (view === "grid") {
     return (
       <div className="course-grid">
-        {items.map((c) => (
-          <SpotlightCard key={c.id} as="article" className="course-card">
+        {items.map((c, idx) => (
+          <ScrollRevealItem key={c.id} index={idx} className="min-w-0">
+          <SpotlightCard as="article" className="course-card h-full">
             <Link
               to={"/courses/" + c.id}
               aria-label={"View " + c.title}
@@ -248,6 +254,7 @@ export function Courses({
               />
             </div>
           </SpotlightCard>
+          </ScrollRevealItem>
         ))}
       </div>
     );
@@ -573,18 +580,11 @@ export default function List() {
           </div>
         </div>
       )}
-      <div className="row">
-        {page > 0 && (
-          <Button variant="secondary" onClick={() => go(page - 1)}>
-            Previous
-          </Button>
-        )}
-        {data && data.length > 25 && (
-          <Button variant="secondary" onClick={() => go(page + 1)}>
-            Next
-          </Button>
-        )}
-      </div>
+      <ContinuousPagination
+        page={page}
+        hasNext={Boolean(data && data.length > 25)}
+        onPageChange={(next) => go(next)}
+      />
     </>
   );
 }

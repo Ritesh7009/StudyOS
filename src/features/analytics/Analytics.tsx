@@ -15,7 +15,7 @@ import { useData, save, remove } from "../../services/api";
 import { mins, values, Icon } from "../../components/ui/common";
 import { AnalyticsSkeleton } from "../../components/ui/Skeletons";
 import { Button } from "../../components/ui/button";
-import { Tabs, TabsList, TabsTrigger } from "../../components/ui/primitives";
+import { FluidTabs, NumberFlow } from "../../components/ui/flagship";
 import ConsistencyHeatmap from "../../components/ui/ConsistencyHeatmap";
 import { day, dates } from "../planner/Planner";
 import { formatDays, formatDurationMinutes, pluralize } from "../../lib/format";
@@ -47,12 +47,16 @@ export function Activity({ compact = false }: { compact?: boolean }) {
           <small>How much did I study?</small>
           <h2>Learning activity</h2>
         </div>
-        <Tabs value={String(n)} onValueChange={(v) => setN(Number(v))}>
-          <TabsList variant="segmented" aria-label="Activity range">
-            <TabsTrigger value="7">7 days</TabsTrigger>
-            <TabsTrigger value="30">30 days</TabsTrigger>
-          </TabsList>
-        </Tabs>
+        <FluidTabs
+          ariaLabel="Activity range"
+          layoutId="analytics-range-pill"
+          value={String(n) as "7" | "30"}
+          onChange={(v) => setN(Number(v))}
+          options={[
+            { value: "7", label: "7 days" },
+            { value: "30", label: "30 days" },
+          ]}
+        />
       </div>
       <p className="text-sm tabular">
         {pluralize(data.sessions, "session")} · {pluralize(data.lessons, "completed lesson")} ·{" "}
@@ -177,13 +181,19 @@ export function Activity({ compact = false }: { compact?: boolean }) {
                   <div className="line row">
                     <span className="grow text-xs">Current streak</span>
                     <strong className="text-xs tabular">
-                      {formatDays(data.streak_days)}
+                      <NumberFlow
+                        value={data.streak_days}
+                        suffix={data.streak_days === 1 ? " day" : " days"}
+                      />
                     </strong>
                   </div>
                   <div className="line row">
                     <span className="grow text-xs">Longest streak</span>
                     <strong className="text-xs tabular">
-                      {formatDays(data.longest_streak)}
+                      <NumberFlow
+                        value={data.longest_streak}
+                        suffix={data.longest_streak === 1 ? " day" : " days"}
+                      />
                     </strong>
                   </div>
                   <div className="line row">

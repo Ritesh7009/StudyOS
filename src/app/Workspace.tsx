@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import Shell, { nav } from "../components/layout/Shell";
-import { EASE_CURRIO } from "../components/ui/Motion";
+import { EASE_CURRIO, SPRING_SNAPPY } from "../components/ui/Motion";
 import {
   Modal,
   Loading,
@@ -258,7 +258,7 @@ function Palette({ create }: { create: boolean }) {
         </span>
       )}
       <div
-        className="cmd-list stack !gap-1 max-h-[56vh] overflow-y-auto"
+        className="cmd-list fx-edge-scroll stack !gap-1 max-h-[56vh] overflow-y-auto"
         role="listbox"
         aria-label={create ? "Create options" : "Search results and commands"}
         onKeyDown={(e) => {
@@ -313,7 +313,7 @@ function Palette({ create }: { create: boolean }) {
                     <motion.span
                       layoutId="cmd-active-pill"
                       className="cmd-active-pill"
-                      transition={{ duration: 0.14, ease: EASE_CURRIO }}
+                      transition={SPRING_SNAPPY}
                       aria-hidden="true"
                     />
                   )}
@@ -349,7 +349,7 @@ function Palette({ create }: { create: boolean }) {
                     <motion.span
                       layoutId="cmd-active-pill"
                       className="cmd-active-pill"
-                      transition={{ duration: 0.14, ease: EASE_CURRIO }}
+                      transition={SPRING_SNAPPY}
                       aria-hidden="true"
                     />
                   )}

@@ -14,6 +14,7 @@
     "test:emulators": "node --input-type=module -e \"import fs from 'node:fs'; fs.rmSync('dist-test',{recursive:true,force:true})\" && vite build --mode emulator --outDir dist-test && npx --yes firebase-tools@16 emulators:exec --only auth,firestore --project demo-currio \"sh tests/emulated.sh\""
   },
   "dependencies": {
+    "@radix-ui/react-tooltip": "^1.5.3",
     "express": "^5.1.0",
     "firebase-admin": "^14.7.0"
   },

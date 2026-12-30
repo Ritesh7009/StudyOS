@@ -16,7 +16,10 @@ import { toast } from "sonner";
 import { download, useAuth, useData, save } from "../../services/api";
 import { Button } from "../../components/ui/button";
 import { mins } from "../../components/ui/common";
+import { motion } from "motion/react";
 import { SpotlightCard } from "../../components/ui/effects";
+import { SPRING_SNAPPY } from "../../components/ui/Motion";
+import { AdaptiveSlider, NumberFlow } from "../../components/ui/flagship";
 import { ListPageSkeleton } from "../../components/ui/Skeletons";
 import { buildQuickStudyPlan, clampStudyMinutes } from "../../lib/quickStudy";
 import { formatDurationMinutes } from "../../lib/format";
@@ -389,7 +392,7 @@ export default function QuickStudy() {
             <div className="kpi-cell">
               <small>Activities completed</small>
               <strong className="tabular">
-                {summary.completedCount} / {summary.totalCount}
+                <NumberFlow value={summary.completedCount} /> / {summary.totalCount}
               </strong>
             </div>
             <div className="kpi-cell">
@@ -531,21 +534,31 @@ export default function QuickStudy() {
         <section className="card stack">
           <div className="row wrap !gap-2 items-center">
             <strong className="text-sm grow">How much time do you have?</strong>
-            <div className="row wrap !gap-1.5" role="group" aria-label="Session duration">
-              {[15, 30, 60].map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  className={"btn " + (targetMinutes === m ? "default" : "secondary")}
-                  aria-pressed={targetMinutes === m}
-                  onClick={() => {
-                    setTargetMinutes(m);
-                    setDraftSteps(null);
-                  }}
-                >
-                  {m} min
-                </button>
-              ))}
+            <div className="row wrap !gap-1.5">
+              <div className="currio-seg" role="group" aria-label="Session duration">
+                {[15, 30, 60].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className="currio-seg-btn tabular"
+                    aria-pressed={targetMinutes === m}
+                    onClick={() => {
+                      setTargetMinutes(m);
+                      setDraftSteps(null);
+                    }}
+                  >
+                    {targetMinutes === m && (
+                      <motion.span
+                        layoutId="quick-study-dur-pill"
+                        className="currio-seg-thumb"
+                        transition={SPRING_SNAPPY}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="currio-seg-label">{m} min</span>
+                  </button>
+                ))}
+              </div>
               <label className="row !gap-1 text-xs">
                 <span className="muted">Custom</span>
                 <input
@@ -563,6 +576,19 @@ export default function QuickStudy() {
               </label>
             </div>
           </div>
+
+          <AdaptiveSlider
+            label="Session length"
+            min={5}
+            max={180}
+            step={5}
+            value={Math.min(180, targetMinutes)}
+            formatValue={(v) => formatDurationMinutes(v)}
+            onChange={(next) => {
+              setTargetMinutes(clampStudyMinutes(next));
+              setDraftSteps(null);
+            }}
+          />
 
           <div className="stack !gap-2">
             {plan.map((step, idx) => (

@@ -3,12 +3,14 @@ import { X, Sun, Moon, RefreshCw } from "lucide-react";
 import {
   useCallback,
   useRef,
-  useState,
   useEffect,
   useSyncExternalStore,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 import { Button } from "./button";
+import { CurrioTooltip } from "./tooltip";
+import { runThemeViewTransition } from "./skiper";
 import { formatDurationSeconds } from "../../lib/format";
 export function Logo() {
   return (
@@ -31,29 +33,18 @@ export function Icon({
   disabled = false,
   tooltip = false,
   shortcuts,
+  tooltipSide = "top",
 }: {
   pressed?: boolean;
   title: string;
-  onClick: () => void;
+  onClick: (event?: MouseEvent<HTMLButtonElement>) => void;
   children: ReactNode;
   disabled?: boolean;
   tooltip?: boolean;
   shortcuts?: string[];
+  tooltipSide?: "top" | "right" | "bottom" | "left";
 }) {
-  const [hintHovered, setHintHovered] = useState(false);
-  const [hintFocused, setHintFocused] = useState(false);
-  const [hintDismissed, setHintDismissed] = useState(false);
-
-  useEffect(() => {
-    if (!tooltip || hintDismissed || (!hintHovered && !hintFocused)) return;
-    function dismiss(event: KeyboardEvent) {
-      if (event.key === "Escape") setHintDismissed(true);
-    }
-    window.addEventListener("keydown", dismiss);
-    return () => window.removeEventListener("keydown", dismiss);
-  }, [tooltip, hintHovered, hintFocused, hintDismissed]);
-
-  return (
+  const button = (
     <Button
       type="button"
       variant="ghost"
@@ -62,31 +53,18 @@ export function Icon({
       aria-label={title}
       aria-pressed={pressed}
       aria-keyshortcuts={shortcuts?.join(" ")}
-      data-hint-dismissed={tooltip && hintDismissed ? "" : undefined}
-      onPointerEnter={tooltip ? (event) => {
-        if (event.pointerType === "touch") return;
-        setHintHovered(true);
-        setHintDismissed(false);
-      } : undefined}
-      onPointerLeave={tooltip ? () => setHintHovered(false) : undefined}
-      onFocus={tooltip ? () => {
-        setHintFocused(true);
-        setHintDismissed(false);
-      } : undefined}
-      onBlur={tooltip ? () => setHintFocused(false) : undefined}
       disabled={disabled}
-      onClick={onClick}
+      onClick={(e) => onClick(e)}
     >
       {children}
-      {tooltip && (
-        <span className="icon-hint" aria-hidden="true">
-          {title}
-          {shortcuts?.map((key) => (
-            <kbd key={key}>{key === "Escape" ? "Esc" : key}</kbd>
-          ))}
-        </span>
-      )}
     </Button>
+  );
+
+  if (!tooltip || disabled) return button;
+  return (
+    <CurrioTooltip label={title} shortcuts={shortcuts} side={tooltipSide}>
+      {button}
+    </CurrioTooltip>
   );
 }
 function subscribe(fn: () => void) {
@@ -104,7 +82,7 @@ export function resolveLightTheme(mode: string | null | undefined): boolean {
   }
   return false;
 }
-export function applyThemeMode(mode: ThemeMode) {
+function applyThemeImmediate(mode: ThemeMode) {
   try {
     localStorage.theme = mode;
   } catch {
@@ -118,11 +96,25 @@ export function applyThemeMode(mode: ThemeMode) {
     .forEach((m) => m.setAttribute("content", color));
   window.dispatchEvent(new Event("studyos:theme"));
 }
-export function toggleTheme() {
+export function applyThemeMode(
+  mode: ThemeMode,
+  origin?: { clientX: number; clientY: number } | null,
+) {
+  const currentLight = document.documentElement.classList.contains("light");
+  const nextLight = resolveLightTheme(mode);
+  if (origin && currentLight !== nextLight) {
+    runThemeViewTransition(() => applyThemeImmediate(mode), origin);
+    return;
+  }
+  applyThemeImmediate(mode);
+}
+export function toggleTheme(
+  origin?: { clientX: number; clientY: number } | null,
+) {
   const next: ThemeMode = document.documentElement.classList.contains("light")
     ? "dark"
     : "light";
-  applyThemeMode(next);
+  runThemeViewTransition(() => applyThemeImmediate(next), origin);
 }
 export function useThemeMode(): ThemeMode {
   return useSyncExternalStore(subscribe, () => {
@@ -145,7 +137,17 @@ export function useLightTheme() {
 export function Theme() {
   const light = useLightTheme();
   return (
-    <Icon title="Toggle theme" onClick={toggleTheme}>
+    <Icon
+      title="Toggle theme"
+      tooltip
+      onClick={(e) => {
+        const origin =
+          e && (e.clientX > 0 || e.clientY > 0)
+            ? { clientX: e.clientX, clientY: e.clientY }
+            : null;
+        toggleTheme(origin);
+      }}
+    >
       <span className="theme-glyph" data-light={light} aria-hidden="true">
         <Sun />
         <Moon />
@@ -199,6 +201,12 @@ function snapshot(node: HTMLElement) {
   );
 }
 
+const openModalStack = new Set<string>();
+const modalStackListeners = new Set<() => void>();
+function notifyModalStack() {
+  modalStackListeners.forEach((fn) => fn());
+}
+
 export function Modal({
   title,
   close,
@@ -220,6 +228,32 @@ export function Modal({
   const host = useRef<HTMLDivElement | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const baseline = useRef("");
+  const stackIdRef = useRef<string>("");
+  if (!stackIdRef.current) {
+    stackIdRef.current = Math.random().toString(36).slice(2);
+  }
+  const behind = useSyncExternalStore(
+    (listener) => {
+      modalStackListeners.add(listener);
+      return () => {
+        modalStackListeners.delete(listener);
+      };
+    },
+    () => {
+      const list = Array.from(openModalStack);
+      const idx = list.indexOf(stackIdRef.current);
+      return idx !== -1 && idx < list.length - 1;
+    },
+  );
+  useEffect(() => {
+    const id = stackIdRef.current;
+    openModalStack.add(id);
+    notifyModalStack();
+    return () => {
+      openModalStack.delete(id);
+      notifyModalStack();
+    };
+  }, []);
   const bind = useCallback((node: HTMLDivElement | null) => {
     host.current = node;
     if (node) baseline.current = snapshot(node);
@@ -264,6 +298,7 @@ export function Modal({
         <Dialog.Overlay className="overlay" />
         <Dialog.Content
           ref={bind}
+          data-stack-behind={behind ? "true" : undefined}
           onOpenAutoFocus={() => {
             const active = document.activeElement;
             opener.current = active instanceof HTMLElement ? active : null;

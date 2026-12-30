@@ -11,7 +11,6 @@ import {
   Library,
   ChartNoAxesColumn,
   Settings,
-  PanelLeft,
   Search,
   Plus,
   LogOut,
@@ -30,6 +29,7 @@ import { Icon, Logo, Theme } from "../ui/common";
 import { Button } from "../ui/button";
 import { EASE_CURRIO, SPRING_SNAPPY } from "../ui/Motion";
 import { DynamicIsland } from "../ui/effects";
+import { AnimatedSidebarGlyph } from "../ui/skiper";
 import { accept, save, useAuth, useData } from "../../services/api";
 import { formatShortcutHint } from "../../lib/validation";
 import type { Summary } from "../../types";
@@ -354,9 +354,11 @@ export default function Shell({
         <header className="bar row">
           <Icon
             title={compact ? "Expand sidebar" : "Toggle sidebar"}
+            tooltip
+            tooltipSide="bottom"
             onClick={toggleSidebar}
           >
-            <PanelLeft />
+            <AnimatedSidebarGlyph compact={compact} />
           </Icon>
 
           <div className="breadcrumb grow" aria-label="Breadcrumb">

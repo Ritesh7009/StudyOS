@@ -427,12 +427,13 @@ test("removed dead code and unused dependencies remain absent", () => {
     "@fontsource-variable/geist-mono",
     "@radix-ui/react-select",
     "@radix-ui/react-popover",
-    "@radix-ui/react-tooltip",
     "@radix-ui/react-dropdown-menu",
   ]) {
     assert.ok(!(dep in (pkg.dependencies || {})), `Unexpected unused dep: ${dep}`);
     assert.ok(!(dep in (pkg.devDependencies || {})), `Unexpected unused devDep: ${dep}`);
   }
+  const tooltip = read("src/components/ui/tooltip.tsx");
+  assert.match(tooltip, /@radix-ui\/react-tooltip/);
 });
 
 // 29. Feedback safeRoute prepends "/" before clamping to 160 chars so rules never reject a 161-char route

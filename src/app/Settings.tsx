@@ -28,6 +28,8 @@ import {
   useThemeMode,
 } from "../components/ui/common";
 import { SPRING_SNAPPY } from "../components/ui/Motion";
+import { SpringAccordion } from "../components/ui/skiper";
+import { ScheduleActionButton } from "../components/ui/flagship";
 import {
   Switch,
   Tabs,
@@ -203,7 +205,13 @@ export default function Settings() {
                     type="button"
                     className="settings-theme-opt"
                     aria-pressed={themeMode === val}
-                    onClick={() => applyThemeMode(val)}
+                    onClick={(e) => {
+                      const origin =
+                        e.clientX > 0 || e.clientY > 0
+                          ? { clientX: e.clientX, clientY: e.clientY }
+                          : null;
+                      applyThemeMode(val, origin);
+                    }}
                   >
                     {themeMode === val && (
                       <motion.span
@@ -441,9 +449,11 @@ export default function Settings() {
               and cleared on sign-out.
             </small>
             <div className="row wrap">
-              <Button
+              <ScheduleActionButton
                 variant="secondary"
-                onClick={async () => {
+                idleLabel="Export personal data (JSON)"
+                doneLabel="Exported"
+                onAction={async () => {
                   try {
                     const exportData = await api<{
                       routineExportWarning?: string;
@@ -463,14 +473,16 @@ export default function Settings() {
                         : "Incomplete export: ";
                       toast.warning(prefix + warnings.join(" "), { duration: Infinity });
                       download("currio-personal-incomplete.json", exportData);
-                    } else download("currio-personal.json", exportData);
+                      return false;
+                    }
+                    download("currio-personal.json", exportData);
+                    return true;
                   } catch (e) {
                     toast.error(String(e));
+                    return false;
                   }
                 }}
-              >
-                Export personal data (JSON)
-              </Button>
+              />
             </div>
           </section>
 
@@ -563,16 +575,14 @@ export function Help() {
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.4fr)_minmax(260px,1fr)] gap-6 items-start">
         <section className="stack !gap-2" aria-label="Guides">
-          {guides.map((g, idx) => (
-            <details
-              key={g.title}
-              className="help-accordion"
-              open={idx === 0}
-            >
-              <summary>{g.title}</summary>
-              <p>{g.body}</p>
-            </details>
-          ))}
+          <SpringAccordion
+            variant="workspace"
+            defaultOpenIndex={0}
+            items={guides.map((g) => ({
+              title: g.title,
+              content: <p className="m-0">{g.body}</p>,
+            }))}
+          />
         </section>
         <section className="card stack !gap-3" aria-label="Keyboard shortcuts">
           <h2>Keyboard shortcuts</h2>

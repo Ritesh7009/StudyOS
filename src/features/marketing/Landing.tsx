@@ -11,7 +11,6 @@ import {
   Maximize,
   Check,
   CheckCircle2,
-  ChevronDown,
   Circle,
   Menu,
   Pause,
@@ -26,6 +25,13 @@ import { FlipCard } from "../../components/ui/Motion";
 import KnowledgeMotion from "./KnowledgeMotion";
 import LegalModal, { type LegalTopic } from "./LegalModal";
 import { ScrollProgress } from "../../components/ui/effects";
+import { ExpandOnHoverRail, SpringAccordion } from "../../components/ui/skiper";
+import {
+  ShowcaseTabProgress,
+  StickyCardStack,
+  SvgScrollSpine,
+  WordRevealText,
+} from "../../components/ui/flagship";
 import { courses, courseNames, subjects, type Subject } from "./sample";
 import editingCover from "../../assets/images/course_cover_editing_1798464870876.webp";
 import photoFallback from "../../assets/images/course_cover_photo_1798464870222.webp";
@@ -149,6 +155,7 @@ export default function Landing() {
   const [cardFlipped, setCardFlipped] = useState(false);
   const [timerSec, setTimerSec] = useState(25 * 60);
   const [timerOn, setTimerOn] = useState(false);
+  const [showcasePaused, setShowcasePaused] = useState(false);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
@@ -164,6 +171,17 @@ export default function Landing() {
     }, 1000);
     return () => window.clearInterval(id);
   }, [timerOn]);
+
+  useEffect(() => {
+    if (reduced || showcasePaused || timerOn) return;
+    const id = window.setInterval(() => {
+      setActiveTab((prev) => {
+        const idx = SHOWCASE_TABS.findIndex((t) => t.id === prev);
+        return SHOWCASE_TABS[(idx + 1) % SHOWCASE_TABS.length].id;
+      });
+    }, 5200);
+    return () => window.clearInterval(id);
+  }, [reduced, showcasePaused, timerOn, activeTab]);
 
   const toggleRemoved = (id: string) =>
     setRemovedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -670,7 +688,14 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* 6. Interactive 6-Tab Product Showcase */}
+        {/* Editorial Word-by-Word Scroll Reveal Statement (skiper70) */}
+        <section className="lp-section lp-rule-top">
+          <div className="lp-wrap">
+            <WordRevealText text="Built for learners who want fewer open tabs, clearer study plans, and ideas that actually stick." />
+          </div>
+        </section>
+
+        {/* 6. Interactive 6-Tab Product Showcase (skiper78 progress carousel) */}
         <section className="lp-section lp-rule-top">
           <div className="lp-wrap">
             <div className="lp-section-head is-center">
@@ -685,12 +710,20 @@ export default function Landing() {
               value={activeTab}
               onValueChange={(v) => setActiveTab(v as (typeof SHOWCASE_TABS)[number]["id"])}
               className="lp-showcase-root"
+              onMouseEnter={() => setShowcasePaused(true)}
+              onMouseLeave={() => setShowcasePaused(false)}
+              onFocus={() => setShowcasePaused(true)}
+              onBlur={() => setShowcasePaused(false)}
             >
               <TabsPrimitive.List className="lp-showcase-tabs" aria-label="Product showcase">
                 {SHOWCASE_TABS.map((t) => {
                   const isActive = activeTab === t.id;
                   return (
-                    <TabsPrimitive.Trigger key={t.id} value={t.id} className="lp-showcase-trigger">
+                    <TabsPrimitive.Trigger
+                      key={t.id}
+                      value={t.id}
+                      className="lp-showcase-trigger relative overflow-hidden"
+                    >
                       {isActive && (
                         <motion.span
                           layoutId="lp-showcase-active-pill"
@@ -707,6 +740,13 @@ export default function Landing() {
                         <t.icon aria-hidden="true" />
                         {t.label}
                       </span>
+                      {isActive && (
+                        <ShowcaseTabProgress
+                          activeKey={activeTab}
+                          durationMs={5200}
+                          paused={showcasePaused || timerOn}
+                        />
+                      )}
                     </TabsPrimitive.Trigger>
                   );
                 })}
@@ -943,22 +983,16 @@ export default function Landing() {
               </p>
             </div>
 
-            <div className="lp-cycle">
-              {CYCLE_STEPS.map((step, index) => (
-                <motion.div
-                  className="lp-cycle-step"
-                  key={step.num}
-                  initial={reduced ? false : { opacity: 0.78, y: 14 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, amount: 0.3 }}
-                  transition={reduced ? { duration: 0 } : { duration: 0.26, delay: index * 0.04 }}
-                >
-                  <span className="lp-cycle-num">{step.num}</span>
-                  <h3>{step.title}</h3>
-                  <p>{step.copy}</p>
-                </motion.div>
-              ))}
-            </div>
+            <StickyCardStack
+              items={CYCLE_STEPS.map((step, index) => ({
+                id: step.num,
+                step: `Step ${step.num}`,
+                title: step.title,
+                copy: step.copy,
+                meta: `${index + 1} / ${CYCLE_STEPS.length}`,
+                accent: ["#5146c7", "#c58345", "#527bb5", "#398c83", "#5146c7"][index],
+              }))}
+            />
           </div>
         </section>
 
@@ -985,18 +1019,20 @@ export default function Landing() {
                 </small>
               </div>
 
-              <div className="lp-roadmap-list">
-                {ROADMAP_PHASES.map((phase) => (
-                  <div className="lp-roadmap-item" key={phase.step}>
-                    <span className="font-mono text-xs text-[#5146c7]">{phase.step}</span>
-                    <div className="min-w-0">
-                      <strong>{phase.title}</strong>
-                      <small>{phase.detail}</small>
+              <SvgScrollSpine>
+                <div className="lp-roadmap-list">
+                  {ROADMAP_PHASES.map((phase) => (
+                    <div className="lp-roadmap-item" key={phase.step}>
+                      <span className="font-mono text-xs text-[#5146c7]">{phase.step}</span>
+                      <div className="min-w-0">
+                        <strong>{phase.title}</strong>
+                        <small>{phase.detail}</small>
+                      </div>
+                      <small className="font-mono shrink-0">{phase.weeks}</small>
                     </div>
-                    <small className="font-mono shrink-0">{phase.weeks}</small>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              </SvgScrollSpine>
             </div>
           </div>
         </section>
@@ -1013,35 +1049,34 @@ export default function Landing() {
               </p>
             </div>
 
-            <div className="lp-scenarios">
-              <div className="lp-scenario-card">
-                <span className="lp-track-line" style={{ background: "#c58345" }} />
-                <h3>DSA</h3>
-                <p>
-                  Work through structured problem sheets, save solution drafts, and log
-                  edge-case mistakes for later review.
-                </p>
-                <small className="font-mono mt-auto">Practice drafts · Mistake log</small>
-              </div>
-              <div className="lp-scenario-card">
-                <span className="lp-track-line" style={{ background: "#527bb5" }} />
-                <h3>Python</h3>
-                <p>
-                  Follow curated video tutorials with timestamped Markdown notes tied directly
-                  to the lesson moment.
-                </p>
-                <small className="font-mono mt-auto">Playlist import · Timestamped notes</small>
-              </div>
-              <div className="lp-scenario-card">
-                <span className="lp-track-line" style={{ background: "#398c83" }} />
-                <h3>FastAPI</h3>
-                <p>
-                  Pair official documentation with project milestones and keep everything
-                  scheduled alongside your daily study goal.
-                </p>
-                <small className="font-mono mt-auto">Docs links · Unified planner</small>
-              </div>
-            </div>
+            <ExpandOnHoverRail
+              items={[
+                {
+                  id: "dsa",
+                  kicker: "Algorithms",
+                  title: "DSA",
+                  copy: "Work through structured problem sheets, save solution drafts, and log edge-case mistakes for later review.",
+                  meta: "Practice drafts · Mistake log",
+                  accent: "#c58345",
+                },
+                {
+                  id: "python",
+                  kicker: "Language",
+                  title: "Python",
+                  copy: "Follow curated video tutorials with timestamped Markdown notes tied directly to the lesson moment.",
+                  meta: "Playlist import · Timestamped notes",
+                  accent: "#527bb5",
+                },
+                {
+                  id: "fastapi",
+                  kicker: "Backend",
+                  title: "FastAPI",
+                  copy: "Pair official documentation with project milestones and keep everything scheduled alongside your daily study goal.",
+                  meta: "Docs links · Unified planner",
+                  accent: "#398c83",
+                },
+              ]}
+            />
           </div>
         </section>
 
@@ -1052,17 +1087,13 @@ export default function Landing() {
               <span className="lp-eyebrow">Questions</span>
               <h2 className="lp-section-title">Everything you should know.</h2>
             </div>
-            <div className="lp-faq-list">
-              {FAQ_ITEMS.map((item) => (
-                <details key={item.q} className="lp-faq-item">
-                  <summary>
-                    <span>{item.q}</span>
-                    <ChevronDown aria-hidden="true" />
-                  </summary>
-                  <p>{item.a}</p>
-                </details>
-              ))}
-            </div>
+            <SpringAccordion
+              variant="editorial"
+              items={FAQ_ITEMS.map((item) => ({
+                title: item.q,
+                content: <p className="m-0">{item.a}</p>,
+              }))}
+            />
           </div>
         </section>
 

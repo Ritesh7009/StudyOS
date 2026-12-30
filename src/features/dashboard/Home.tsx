@@ -20,6 +20,7 @@ import { EASE_CURRIO } from "../../components/ui/Motion";
 import { formatDays, formatDurationMinutes } from "../../lib/format";
 import { calendarDates, formatDisplayDate, studyToday } from "../../lib/date";
 import { SlidingNumber, SpotlightCard } from "../../components/ui/effects";
+import { ListStack } from "../../components/ui/flagship";
 import { DashboardSkeleton } from "../../components/ui/Skeletons";
 import {
   latest,
@@ -408,15 +409,21 @@ export default function Home() {
                 <FileText aria-hidden="true" />
                 <span>{current ? "Recent notes" : "Write notes"}</span>
               </Link>
-              {a.recent_notes.map((n) => (
-                <Link
-                  className="desk-tool-item block truncate"
-                  key={n.id}
-                  to={"/notes?note=" + n.id}
-                >
-                  {n.title}
-                </Link>
-              ))}
+              <ListStack
+                items={a.recent_notes}
+                collapsedCount={2}
+                getKey={(n) => n.id}
+                expandLabel={(count) => `Show ${count} more note${count === 1 ? "" : "s"}`}
+                collapseLabel="Hide extra notes"
+                renderItem={(n) => (
+                  <Link
+                    className="desk-tool-item block truncate"
+                    to={"/notes?note=" + n.id}
+                  >
+                    {n.title}
+                  </Link>
+                )}
+              />
             </div>
             {!!a.recent_bookmarks.length && (
               <div className="desk-tool-group">
@@ -424,15 +431,21 @@ export default function Home() {
                   <Bookmark aria-hidden="true" />
                   <span>Bookmarks</span>
                 </Link>
-                {a.recent_bookmarks.map((b) => (
-                  <Link
-                    key={b.id}
-                    className="desk-tool-item block truncate"
-                    to={"/courses/" + b.course_id + "/learn/" + b.lesson_id}
-                  >
-                    {b.title}
-                  </Link>
-                ))}
+                <ListStack
+                  items={a.recent_bookmarks}
+                  collapsedCount={2}
+                  getKey={(b) => b.id}
+                  expandLabel={(count) => `Show ${count} more bookmark${count === 1 ? "" : "s"}`}
+                  collapseLabel="Hide extra bookmarks"
+                  renderItem={(b) => (
+                    <Link
+                      className="desk-tool-item block truncate"
+                      to={"/courses/" + b.course_id + "/learn/" + b.lesson_id}
+                    >
+                      {b.title}
+                    </Link>
+                  )}
+                />
               </div>
             )}
           </section>

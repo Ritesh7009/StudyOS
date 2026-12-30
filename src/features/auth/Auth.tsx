@@ -9,7 +9,6 @@ import {
   Eye,
   EyeOff,
   Mail,
-  LockKeyhole,
   UserRound,
   BookOpen,
   Layers,
@@ -31,6 +30,8 @@ import { auth, googleProvider } from "../../lib/firebase";
 import { Logo, Theme } from "../../components/ui/common";
 import { Button } from "../../components/ui/button";
 import { ProgressRing, TiltStage } from "../../components/ui/Motion";
+import { AnimatedLockGlyph } from "../../components/ui/skiper";
+import { FloatingInput } from "../../components/ui/flagship";
 import LegalModal, { type LegalTopic } from "../marketing/LegalModal";
 
 type AuthMode = "signin" | "signup" | "reset";
@@ -315,18 +316,13 @@ export default function Auth({
 
             {isReset ? (
               <form className="stack" onSubmit={onResetSubmit} noValidate>
-                <label>
-                  Email address
-                  <span className="input">
-                    <Mail />
-                    <input
-                      type="email"
-                      autoComplete="email"
-                      placeholder="you@example.com"
-                      {...register("email")}
-                    />
-                  </span>
-                </label>
+                <FloatingInput
+                  label="Email address"
+                  type="email"
+                  autoComplete="email"
+                  leadingIcon={<Mail />}
+                  {...register("email")}
+                />
                 {error && (
                   <div className="auth-alert" role="alert">
                     {error}
@@ -358,35 +354,24 @@ export default function Auth({
                 noValidate
               >
                 {isSignup && (
-                  <label>
-                    Name
-                    <span className="input">
-                      <UserRound />
-                      <input
-                        required
-                        autoComplete="name"
-                        placeholder="Your name"
-                        {...register("name")}
-                      />
-                    </span>
-                  </label>
+                  <FloatingInput
+                    label="Name"
+                    required
+                    autoComplete="name"
+                    leadingIcon={<UserRound />}
+                    {...register("name")}
+                  />
                 )}
-                <label>
-                  Email address
-                  <span className="input">
-                    <Mail />
-                    <input
-                      type="email"
-                      autoComplete="email"
-                      placeholder="you@example.com"
-                      {...register("email")}
-                    />
-                  </span>
-                </label>
-                <label>
-                  <span className="row">
-                    <span className="grow">Password</span>
-                    {!isSignup && (
+                <FloatingInput
+                  label="Email address"
+                  type="email"
+                  autoComplete="email"
+                  leadingIcon={<Mail />}
+                  {...register("email")}
+                />
+                <div className="stack !gap-1.5">
+                  {!isSignup && (
+                    <div className="row justify-end">
                       <button
                         type="button"
                         className="link text-xs"
@@ -395,33 +380,29 @@ export default function Auth({
                       >
                         Forgot password?
                       </button>
-                    )}
-                  </span>
-                  <span className="input">
-                    <LockKeyhole />
-                    <input
-                      type={visible ? "text" : "password"}
-                      autoComplete={isSignup ? "new-password" : "current-password"}
-                      placeholder={
-                        isSignup
-                          ? "At least 8 characters"
-                          : "Enter your password"
-                      }
-                      {...register("password")}
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="icon"
-                      title={visible ? "Hide password" : "Show password"}
-                      aria-label={visible ? "Hide password" : "Show password"}
-                      aria-pressed={visible}
-                      onClick={() => setVisible(!visible)}
-                    >
-                      {visible ? <EyeOff /> : <Eye />}
-                    </Button>
-                  </span>
-                </label>
+                    </div>
+                  )}
+                  <FloatingInput
+                    label={isSignup ? "Password (8+ characters)" : "Password"}
+                    type={visible ? "text" : "password"}
+                    autoComplete={isSignup ? "new-password" : "current-password"}
+                    leadingIcon={<AnimatedLockGlyph unlocked={visible} />}
+                    trailing={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="icon"
+                        title={visible ? "Hide password" : "Show password"}
+                        aria-label={visible ? "Hide password" : "Show password"}
+                        aria-pressed={visible}
+                        onClick={() => setVisible(!visible)}
+                      >
+                        {visible ? <EyeOff /> : <Eye />}
+                      </Button>
+                    }
+                    {...register("password")}
+                  />
+                </div>
                 {(errors.email || errors.password || error) && (
                   <div className="auth-alert" role="alert">
                     {errors.email?.message || errors.password?.message || error}

@@ -9,6 +9,7 @@ import { qc, refresh, useAuth } from "./services/api";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { MotionConfig, useReducedMotion } from "motion/react";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
+import { TooltipProvider } from "./components/ui/tooltip";
 import "./styles/main.css";
 import "./styles/work.css";
 import "./styles/study.css";
@@ -196,12 +197,14 @@ function ResponsiveToaster() {
 createRoot(document.getElementById("root")!).render(
   <ErrorBoundary>
     <MotionConfig reducedMotion="user">
-      <QueryClientProvider client={qc}>
-        <BrowserRouter>
-          <Startup />
-          <ResponsiveToaster />
-        </BrowserRouter>
-      </QueryClientProvider>
+      <TooltipProvider delayDuration={180}>
+        <QueryClientProvider client={qc}>
+          <BrowserRouter>
+            <Startup />
+            <ResponsiveToaster />
+          </BrowserRouter>
+        </QueryClientProvider>
+      </TooltipProvider>
     </MotionConfig>
   </ErrorBoundary>,
 );

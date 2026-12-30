@@ -21,7 +21,6 @@ import {
   PanelRight,
   Maximize2,
   Minimize2,
-  Bookmark,
   Settings,
   Circle,
   CheckCircle2,
@@ -30,6 +29,7 @@ import {
 import { save, useAuth, useData, qc } from "../../services/api";
 import { open } from "../../stores/dialog";
 import { Icon, time } from "../ui/common";
+import { AnimatedBookmarkGlyph } from "../ui/skiper";
 import { Button } from "../ui/button";
 import {
   latest,
@@ -658,7 +658,7 @@ function Room({ c, l }: { c: Full; l: Lesson }) {
                       : save("bookmarks", { lesson_id: l.id, title: l.title })
                   }
                 >
-                  <Bookmark fill={bookmark ? "currentColor" : "none"} />
+                  <AnimatedBookmarkGlyph saved={Boolean(bookmark)} />
                 </Icon>
               </div>
             </header>

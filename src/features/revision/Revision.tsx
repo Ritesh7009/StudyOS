@@ -19,10 +19,12 @@ import { Button } from "../../components/ui/button";
 import { Icon, Modal, values } from "../../components/ui/common";
 import ActionMenu from "../../components/ui/ActionMenu";
 import PracticeSectionNav from "../../components/layout/PracticeSectionNav";
-import { motion, AnimatePresence } from "motion/react";
+import { motion } from "motion/react";
 import { Render } from "../notes/Notes";
-import { EASE_CURRIO, FlipCard, ProgressRing, SPRING_SNAPPY } from "../../components/ui/Motion";
+import { FlipCard, ProgressRing, SPRING_SNAPPY } from "../../components/ui/Motion";
 import { SlidingNumber, StripeGuides } from "../../components/ui/effects";
+import { SwipeCardDeck } from "../../components/ui/skiper";
+import { NumberFlow } from "../../components/ui/flagship";
 import { onTabKeyDown } from "../../lib/tabs";
 import { pluralize } from "../../lib/format";
 import { studyToday } from "../../lib/date";
@@ -257,7 +259,7 @@ export default function Revision() {
         <div className="grow">
           <h1>Revision Center</h1>
           <p className="text-sm tabular">
-            Spaced repetition · {due.data?.length || 0} due today
+            Spaced repetition · <NumberFlow value={due.data?.length || 0} /> due today
             {overdueCount > 0 ? ` (${overdueCount} overdue)` : ""} ·{" "}
             {pluralize(totalInDeck, "card")} ·{" "}
             {pluralize(decks.data?.length || 0, "deck")}
@@ -544,61 +546,51 @@ export default function Revision() {
                   />
                 </div>
 
-                <div className="deck-3d-wrap">
-                  {due.data.length > 2 && <div className="deck-stack-layer deck-stack-2" aria-hidden="true" />}
-                {due.data.length > 1 && <div className="deck-stack-layer deck-stack-1" aria-hidden="true" />}
-                <AnimatePresence mode="wait">
-                  <motion.div
-                    key={current.id}
-                    initial={{ opacity: 0, y: 14, scale: 0.985 }}
-                    animate={{ opacity: 1, y: 0, scale: 1, rotate: 0 }}
-                    exit={{
-                      opacity: 0,
-                      x: exitDir * 38,
-                      rotate: exitDir * 2.5,
-                      scale: 0.97,
-                    }}
-                    transition={{ duration: 0.22, ease: EASE_CURRIO }}
-                  >
-                    <FlipCard
-                      flipped={revealed}
-                      onToggle={() => setRevealed((v) => !v)}
-                      front={
-                        <div className="flip-card-surface stack justify-between">
-                          <div className="row">
-                            <small>Prompt · Front</small>
-                            <span className="grow" />
-                            <small className="muted">Click or press Space to flip</small>
-                          </div>
-                          <div className="flip-card-body">
-                            {current.kind === "code" ? (
-                              <pre className="text-sm font-mono overflow-x-auto p-3 border border-[var(--line)] rounded bg-[var(--side)]">
-                                <code>{current.front}</code>
-                              </pre>
-                            ) : (
-                              <Render body={current.front} />
-                            )}
-                          </div>
-                          <small className="muted">Recall the answer before revealing</small>
+                <SwipeCardDeck
+                  cardKey={current.id}
+                  depth={due.data.length}
+                  canSwipe={revealed && !busy}
+                  exitDir={exitDir}
+                  onSwipeLeft={() => void rate("again")}
+                  onSwipeRight={() => void rate("good")}
+                >
+                  <FlipCard
+                    flipped={revealed}
+                    onToggle={() => setRevealed((v) => !v)}
+                    front={
+                      <div className="flip-card-surface stack justify-between">
+                        <div className="row">
+                          <small>Prompt · Front</small>
+                          <span className="grow" />
+                          <small className="muted">Click or press Space to flip</small>
                         </div>
-                      }
-                      back={
-                        <div className="flip-card-surface flip-card-surface-back stack justify-between">
-                          <div className="row">
-                            <small className="text-[var(--accent)]">Answer · Back</small>
-                            <span className="grow" />
-                            <small className="muted">Click to view prompt</small>
-                          </div>
-                          <div className="flip-card-body">
-                            <Render body={current.back} />
-                          </div>
-                          <small className="muted">Rate how easily you recalled this card</small>
+                        <div className="flip-card-body">
+                          {current.kind === "code" ? (
+                            <pre className="text-sm font-mono overflow-x-auto p-3 border border-[var(--line)] rounded bg-[var(--side)]">
+                              <code>{current.front}</code>
+                            </pre>
+                          ) : (
+                            <Render body={current.front} />
+                          )}
                         </div>
-                      }
-                    />
-                  </motion.div>
-                </AnimatePresence>
-              </div>
+                        <small className="muted">Recall the answer before revealing</small>
+                      </div>
+                    }
+                    back={
+                      <div className="flip-card-surface flip-card-surface-back stack justify-between">
+                        <div className="row">
+                          <small className="text-[var(--accent)]">Answer · Back</small>
+                          <span className="grow" />
+                          <small className="muted">Click to view prompt</small>
+                        </div>
+                        <div className="flip-card-body">
+                          <Render body={current.back} />
+                        </div>
+                        <small className="muted">Drag right (Good), left (Again), or tap a rating</small>
+                      </div>
+                    }
+                  />
+                </SwipeCardDeck>
 
               {!revealed ? (
                 <div className="stack !gap-2">

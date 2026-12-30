@@ -49,6 +49,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
 import { Icon, Modal, time } from "../../components/ui/common";
+import { DynamicBreadcrumbBar } from "../../components/ui/flagship";
 import ActionMenu from "../../components/ui/ActionMenu";
 import { useData, save, remove, qc } from "../../services/api";
 import { confirmDialog } from "../../stores/confirm";
@@ -663,6 +664,21 @@ function Editor({ c, preview }: { c: Full; preview: boolean }) {
           </Button>
         )}
       </div>
+      <DynamicBreadcrumbBar
+        title={c.title}
+        subtitle={
+          lessons.length > 0
+            ? `${lessons.length} lesson${lessons.length === 1 ? "" : "s"} · ${progress(lessons).percent}% done`
+            : `${pluralize(modules.length, "module")}`
+        }
+        right={
+          <Button variant="secondary" asChild>
+            <Link to={path + (preview ? "/build" : "")}>
+              {preview ? "Edit course" : "Preview"}
+            </Link>
+          </Button>
+        }
+      />
       {preview ? (
         <div className="stack">
           {[
