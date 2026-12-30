@@ -160,6 +160,7 @@ export function Modal({
 }) {
   // Capture initial values once, including unchecked and unnamed controls.
   const host = useRef<HTMLDivElement | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
   const baseline = useRef("");
   const bind = useCallback((node: HTMLDivElement | null) => {
     host.current = node;
@@ -205,6 +206,18 @@ export function Modal({
         <Dialog.Overlay className="overlay" />
         <Dialog.Content
           ref={bind}
+          onOpenAutoFocus={() => {
+            const active = document.activeElement;
+            opener.current = active instanceof HTMLElement ? active : null;
+          }}
+          onCloseAutoFocus={(event) => {
+            // This controlled dialog has no Radix Trigger to restore focus to.
+            const target = opener.current;
+            if (target?.isConnected && !target.matches(":disabled") && target !== document.body) {
+              event.preventDefault();
+              target.focus({ preventScroll: true });
+            }
+          }}
           className={"modal stack" + (xl ? " xl" : wide ? " wide" : "")}
           aria-describedby={undefined}
         >
