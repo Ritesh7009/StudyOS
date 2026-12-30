@@ -15,7 +15,7 @@ import {
   useTransform,
 } from "motion/react";
 import { Link } from "react-router-dom";
-import { Pause, Play, ArrowUpRight, Check, Timer as TimerIcon } from "lucide-react";
+import { Pause, Play, ArrowUpRight, Check, Timer as TimerIcon, NotebookPen, Square, Coffee } from "lucide-react";
 import { EASE_CURRIO, SPRING_SNAPPY, ProgressRing } from "./Motion";
 import {
   elapsed,
@@ -372,42 +372,94 @@ export function DynamicIsland({
               exit={{ opacity: 0, height: 0 }}
               transition={{ duration: 0.18, ease: EASE_CURRIO }}
             >
-              <div className="fx-island-row">
-                {!finished && (
-                  <button
-                    type="button"
-                    className="fx-island-btn"
-                    onClick={() =>
-                      updateSession(
-                        running
-                          ? paused(session, Date.now())
-                          : { ...session, since: Date.now() },
-                      )
-                    }
-                  >
-                    {running ? (
-                      <>
-                        <Pause className="w-3.5 h-3.5" /> Pause
-                      </>
-                    ) : (
-                      <>
-                        <Play className="w-3.5 h-3.5" /> Resume
-                      </>
-                    )}
-                  </button>
+              <div className="fx-island-row flex-wrap">
+                {finished ? (
+                  <>
+                    <button
+                      type="button"
+                      className="fx-island-btn"
+                      onClick={() => {
+                        updateSession({
+                          id: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+                          date: session.date,
+                          mode: "Break",
+                          limit: 5 * 60 * 1000,
+                          accumulated: 0,
+                          since: Date.now(),
+                          course: session.course,
+                          lesson: session.lesson,
+                        });
+                        setExpanded(false);
+                      }}
+                    >
+                      <Coffee className="w-3.5 h-3.5" /> 5m break
+                    </button>
+                    <button
+                      type="button"
+                      className="fx-island-btn is-primary"
+                      onClick={() => {
+                        updateSession(null);
+                        setExpanded(false);
+                      }}
+                    >
+                      <Check className="w-3.5 h-3.5" /> Done
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="fx-island-btn"
+                      onClick={() =>
+                        updateSession(
+                          running
+                            ? paused(session, Date.now())
+                            : { ...session, since: Date.now() },
+                        )
+                      }
+                    >
+                      {running ? (
+                        <>
+                          <Pause className="w-3.5 h-3.5" /> Pause
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-3.5 h-3.5" /> Resume
+                        </>
+                      )}
+                    </button>
+                    <Link
+                      to="/notes"
+                      className="fx-island-btn"
+                      onClick={() => setExpanded(false)}
+                    >
+                      <NotebookPen className="w-3.5 h-3.5" /> Note
+                    </Link>
+                    <Link
+                      to={
+                        session.lesson && (session.course || fallbackCourseId)
+                          ? `/courses/${session.course || fallbackCourseId}/learn/${session.lesson}`
+                          : "/courses"
+                      }
+                      className="fx-island-btn is-primary"
+                      onClick={() => setExpanded(false)}
+                    >
+                      Open lesson
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    </Link>
+                    <button
+                      type="button"
+                      className="fx-island-btn"
+                      aria-label="Finish and dismiss session timer"
+                      onClick={() => {
+                        updateSession(null);
+                        setExpanded(false);
+                      }}
+                    >
+                      <Square className="w-3 h-3" /> Finish
+                    </button>
+                  </>
                 )}
-                <Link
-                  to={
-                    session.lesson && (session.course || fallbackCourseId)
-                      ? `/courses/${session.course || fallbackCourseId}/learn/${session.lesson}`
-                      : "/courses"
-                  }
-                  className="fx-island-btn is-primary"
-                  onClick={() => setExpanded(false)}
-                >
-                  Open lesson
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                </Link>
               </div>
             </motion.div>
           )}

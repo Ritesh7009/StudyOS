@@ -435,9 +435,17 @@ export default function Shell({
               key={path || "home"}
               end={!path}
               to={"/" + path}
-              className={isActive ? "active" : ""}
+              className={isActive ? "active relative" : "relative"}
               aria-current={isActive ? "page" : undefined}
             >
+              {isActive && (
+                <motion.span
+                  layoutId="mobile-bottom-nav-indicator"
+                  className="absolute top-0 left-3 right-3 h-[2px] rounded-full bg-[var(--accent)]"
+                  transition={SPRING_SNAPPY}
+                  aria-hidden="true"
+                />
+              )}
               <I className="w-5 h-5" />
               <span>{label}</span>
             </NavLink>

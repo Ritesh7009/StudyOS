@@ -151,6 +151,11 @@ export default function Auth({
           data.password,
         );
         await updateProfile(cred.user, { displayName });
+        try {
+          localStorage.setItem(`currio:new-user-onboarding:${cred.user.uid}`, "pending");
+        } catch {
+          // ignore storage errors
+        }
         await sendEmailVerification(cred.user);
         toast.success("Account created. Check your inbox to verify your email.");
       } else {

@@ -37,10 +37,16 @@ export default function Home() {
   const user = useAuth((s) => s.user)!;
   const library = useData<Summary[]>("courses");
   const courses = library.data;
+  const [focusCourseId, setFocusCourseId] = useState<string>("");
+  const activeCourses = courses?.filter((c) => !c.archived) || [];
+  const incompleteActive = activeCourses.filter((c) => c.total === 0 || c.done < c.total);
   const current =
-    courses?.find((c) => c.lastLessonId) ??
-    courses?.find((c) => c.count) ??
-    courses?.[0];
+    activeCourses.find((c) => c.id === focusCourseId) ??
+    incompleteActive.find((c) => c.lastLessonId) ??
+    incompleteActive.find((c) => c.count) ??
+    activeCourses.find((c) => c.lastLessonId) ??
+    activeCourses.find((c) => c.count) ??
+    activeCourses[0];
   const full = useData<Full>("courses/" + current?.id, !!current?.count);
   const lesson = full.data && latest(full.data);
   const module = full.data?.modules.find((m) => m.id === lesson?.module_id);
@@ -191,7 +197,7 @@ export default function Home() {
                       ) : null}
                     </div>
                   </div>
-                  <div className="study-next-actions">
+                  <div className="study-next-actions row wrap !gap-2">
                     <Link
                       className="home-hero-cta"
                       to={
@@ -213,6 +219,20 @@ export default function Home() {
                         aria-hidden="true"
                       />
                     </Link>
+                    {activeCourses.length > 1 && (
+                      <select
+                        aria-label="Change focus course"
+                        className="text-xs rounded-md border border-[var(--line)] bg-[var(--surface)] px-2.5 py-2 text-[var(--text-secondary)] max-w-[180px]"
+                        value={current.id}
+                        onChange={(e) => setFocusCourseId(e.target.value)}
+                      >
+                        {activeCourses.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            Focus: {c.title}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </div>
                 </div>
               </>

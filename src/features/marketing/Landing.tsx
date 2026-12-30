@@ -9,13 +9,11 @@ import {
   Layers,
   LayoutDashboard,
   Maximize,
-  Check,
   CheckCircle2,
   Circle,
   Menu,
   Pause,
   Play,
-  Sparkles,
   X,
 } from "lucide-react";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
@@ -23,15 +21,12 @@ import { useAuth } from "../../services/api";
 import { Theme } from "../../components/ui/common";
 import { FlipCard } from "../../components/ui/Motion";
 import KnowledgeMotion from "./KnowledgeMotion";
+import LearningStack3D from "./LearningStack3D";
+import PlaylistTransformation from "./PlaylistTransformation";
 import LegalModal, { type LegalTopic } from "./LegalModal";
 import { ScrollProgress } from "../../components/ui/effects";
-import { ExpandOnHoverRail, SpringAccordion } from "../../components/ui/skiper";
-import {
-  ShowcaseTabProgress,
-  StickyCardStack,
-  SvgScrollSpine,
-  WordRevealText,
-} from "../../components/ui/flagship";
+import { SpringAccordion } from "../../components/ui/skiper";
+import { ShowcaseTabProgress } from "../../components/ui/flagship";
 import { courses, courseNames, subjects, type Subject } from "./sample";
 import editingCover from "../../assets/images/course_cover_editing_1798464870876.webp";
 import photoFallback from "../../assets/images/course_cover_photo_1798464870222.webp";
@@ -83,29 +78,6 @@ const FAQ_ITEMS = [
   },
 ];
 
-const SCATTERED_ITEMS = [
-  { id: "s1", label: "YouTube Watch Later · Part 7 of 19", meta: "42:10", target: "Module 1 · Lesson 3" },
-  { id: "s2", label: "notes-final-v2.md (browser tab #14)", meta: "Notes", target: "Timestamp 04:12" },
-  { id: "s3", label: "Duplicate intro clip — youtu.be/...", meta: "18:04", target: "Filtered out" },
-  { id: "s4", label: "API validation article bookmark", meta: "12 min", target: "Module 2 · Reading" },
-];
-
-const CYCLE_STEPS = [
-  { num: "01", title: "Organize", copy: "Turn playlists, articles, and docs into clear modules." },
-  { num: "02", title: "Plan", copy: "Assign lessons to realistic days and study blocks." },
-  { num: "03", title: "Learn", copy: "Watch and read in a calm, distraction-free room." },
-  { num: "04", title: "Practice", copy: "Capture notes, drafts, and tricky mistakes." },
-  { num: "05", title: "Review", copy: "Lock in concepts with spaced-repetition flashcards." },
-];
-
-const ROADMAP_PHASES = [
-  { step: "01", title: "Python fundamentals", detail: "Functions, types, generators, context managers", weeks: "Weeks 1–3" },
-  { step: "02", title: "Databases & SQL", detail: "Schemas, indexing, transactions, query plans", weeks: "Weeks 4–5" },
-  { step: "03", title: "FastAPI services", detail: "Routing, validation, auth boundaries, async I/O", weeks: "Weeks 6–8" },
-  { step: "04", title: "Backend projects", detail: "Build, test, and deploy two portfolio APIs", weeks: "Weeks 9–10" },
-  { step: "05", title: "Interview preparation", detail: "DSA patterns, system design notes, review deck", weeks: "Weeks 11–12" },
-];
-
 const SAMPLE_WEEK_BARS = [
   { day: "Mon", min: 45, pct: 58 },
   { day: "Tue", min: 60, pct: 78 },
@@ -148,7 +120,6 @@ export default function Landing() {
   const [editPlayhead, setEditPlayhead] = useState(38);
   const [photoEv, setPhotoEv] = useState(0);
   const [mathSlope, setMathSlope] = useState(1.2);
-  const [removedIds, setRemovedIds] = useState<string[]>(["s3"]);
   const [activeTab, setActiveTab] = useState<(typeof SHOWCASE_TABS)[number]["id"]>("workspace");
   const [doneLessons, setDoneLessons] = useState<string[]>(["l1"]);
   const [selectedDay, setSelectedDay] = useState("Tue");
@@ -156,6 +127,7 @@ export default function Landing() {
   const [timerSec, setTimerSec] = useState(25 * 60);
   const [timerOn, setTimerOn] = useState(false);
   const [showcasePaused, setShowcasePaused] = useState(false);
+  const [userPausedRotation, setUserPausedRotation] = useState(false);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
@@ -173,7 +145,7 @@ export default function Landing() {
   }, [timerOn]);
 
   useEffect(() => {
-    if (reduced || showcasePaused || timerOn) return;
+    if (reduced || showcasePaused || userPausedRotation || timerOn) return;
     const id = window.setInterval(() => {
       setActiveTab((prev) => {
         const idx = SHOWCASE_TABS.findIndex((t) => t.id === prev);
@@ -181,10 +153,7 @@ export default function Landing() {
       });
     }, 5200);
     return () => window.clearInterval(id);
-  }, [reduced, showcasePaused, timerOn, activeTab]);
-
-  const toggleRemoved = (id: string) =>
-    setRemovedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }, [reduced, showcasePaused, userPausedRotation, timerOn, activeTab]);
 
   const toggleDemoLesson = (id: string) =>
     setDoneLessons((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -195,8 +164,6 @@ export default function Landing() {
 
   const activeTone =
     SHOWCASE_TABS.find((t) => t.id === activeTab)?.tone ?? "bg-sand";
-
-  const keptItems = SCATTERED_ITEMS.filter((i) => !removedIds.includes(i.id));
 
 
   return (
@@ -534,169 +501,40 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* 4. The Problem — Before & After */}
+        {/* 2. Signature 3D Learning Stack */}
+        <section id="how-it-works" className="lp-section lp-rule-top">
+          <div className="lp-wrap">
+            <div className="lp-section-head">
+              <span className="lp-eyebrow">One connected system</span>
+              <h2 className="lp-section-title">Everything a self-directed course needs.</h2>
+              <p className="lp-section-copy">
+                Video lessons, timestamped notes, active practice, spaced repetition, and daily
+                planning work together in one quiet workspace.
+              </p>
+            </div>
+            <LearningStack3D />
+          </div>
+        </section>
+
+        {/* 3. From Playlist to Course Transformation */}
         <section className="lp-section lp-rule-top">
           <div className="lp-wrap">
             <div className="lp-section-head">
-              <span className="lp-eyebrow">Clarity over clutter</span>
+              <span className="lp-eyebrow">From playlist to course</span>
               <h2 className="lp-section-title">
                 Your learning shouldn’t live across a dozen tabs.
               </h2>
               <p className="lp-section-copy">
-                Toggle any messy link on the left to see how Currio turns scattered
-                bookmarks into an ordered, finishable course.
+                Toggle any resource or replay the transformation to see how Currio turns
+                scattered links into an ordered, finishable curriculum.
               </p>
             </div>
-
-            <div className="lp-transform-grid">
-              <div className="lp-transform-col is-before">
-                <div className="flex items-center justify-between gap-2">
-                  <strong className="text-[14px]">Before · Scattered resources</strong>
-                  <small className="font-mono">{SCATTERED_ITEMS.length} tabs</small>
-                </div>
-                {SCATTERED_ITEMS.map((item) => {
-                  const removed = removedIds.includes(item.id);
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={`lp-tab-chip${removed ? " is-removed" : ""}`}
-                      aria-pressed={!removed}
-                      onClick={() => toggleRemoved(item.id)}
-                    >
-                      <span>{item.label}</span>
-                      <small className="font-mono">{removed ? "Skipped" : item.meta}</small>
-                    </button>
-                  );
-                })}
-                <small>Click any row to include or exclude it from the imported syllabus.</small>
-              </div>
-
-              <div className="lp-transform-arrow" aria-hidden="true">
-                <ArrowRight size={20} />
-              </div>
-
-              <div className="lp-transform-col">
-                <div className="flex items-center justify-between gap-2">
-                  <strong className="text-[14px]">After · Ordered Currio course</strong>
-                  <small className="font-mono">{keptItems.length} kept</small>
-                </div>
-                {keptItems.length === 0 ? (
-                  <p className="text-sm">Select at least one resource to build your module.</p>
-                ) : (
-                  keptItems.map((item, idx) => (
-                    <div className="lp-order-row" key={item.id}>
-                      <span className="lp-order-idx">0{idx + 1}</span>
-                      <div className="min-w-0 grow">
-                        <div className="truncate font-medium">{item.label}</div>
-                        <small>{item.target}</small>
-                      </div>
-                      <Check size={14} className="text-[#5146c7] shrink-0" />
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
+            <PlaylistTransformation />
           </div>
         </section>
 
-        {/* 5. Core Capabilities (Editorial Differentiated Bento) */}
+        {/* 4. Interactive 6-Tab Study Workspace */}
         <section id="features" className="lp-section lp-rule-top">
-          <div className="lp-wrap">
-            <div className="lp-section-head">
-              <span className="lp-eyebrow">Core capabilities</span>
-              <h2 className="lp-section-title">Everything you need to keep learning.</h2>
-            </div>
-
-            <div className="lp-bento">
-              <article className="lp-bento-card lp-bento-wide tone-sand">
-                <div>
-                  <h3>Organize</h3>
-                  <p>
-                    Import a YouTube playlist, paste articles, or assemble custom lessons.
-                    Group everything into modules you control without duplicate clutter.
-                  </p>
-                </div>
-                <div className="lp-mini-surface">
-                  <div className="lp-mini-row">
-                    <span>Module 1 · Python Core Foundations</span>
-                    <small className="font-mono">3 lessons</small>
-                  </div>
-                  <div className="lp-mini-row">
-                    <span>Module 2 · Building Reliable Web APIs</span>
-                    <small className="font-mono">2 lessons</small>
-                  </div>
-                </div>
-              </article>
-
-              <article className="lp-bento-card lp-bento-narrow tone-peach">
-                <div>
-                  <h3>Plan</h3>
-                  <p>
-                    Set your daily study minutes and let Currio pace your syllabus across
-                    the week so nothing piles up.
-                  </p>
-                </div>
-                <div className="lp-mini-surface">
-                  <div className="lp-mini-row">
-                    <span>Mon · 60 min</span>
-                    <small className="font-mono text-[#5146c7]">Scheduled</small>
-                  </div>
-                  <div className="lp-mini-row">
-                    <span>Wed · 45 min</span>
-                    <small className="font-mono">Balanced</small>
-                  </div>
-                </div>
-              </article>
-
-              <article className="lp-bento-card lp-bento-narrow tone-cyan">
-                <div>
-                  <h3>Learn</h3>
-                  <p>
-                    Watch, read, and write timestamped notes side by side. Return to the
-                    exact second a concept clicked.
-                  </p>
-                </div>
-                <div className="lp-mini-surface">
-                  <div className="lp-mini-row">
-                    <span className="font-mono text-[#5146c7]">04:12</span>
-                    <span className="grow truncate">Type hints guide editors, not runtime.</span>
-                  </div>
-                </div>
-              </article>
-
-              <article className="lp-bento-card lp-bento-wide tone-lavender">
-                <div>
-                  <h3>Reinforce</h3>
-                  <p>
-                    Log mistakes you want to avoid, turn notes into flashcards, and review
-                    on a spaced-repetition schedule built for long-term recall.
-                  </p>
-                </div>
-                <div className="lp-mini-surface">
-                  <div className="lp-mini-row">
-                    <span>Q: Why use a generator for large sequences?</span>
-                    <small className="font-mono text-[#5146c7]">Due today</small>
-                  </div>
-                  <div className="lp-mini-row">
-                    <span>Mistake log · Off-by-one binary search bound</span>
-                    <small className="font-mono">Resolved</small>
-                  </div>
-                </div>
-              </article>
-            </div>
-          </div>
-        </section>
-
-        {/* Editorial Word-by-Word Scroll Reveal Statement (skiper70) */}
-        <section className="lp-section lp-rule-top">
-          <div className="lp-wrap">
-            <WordRevealText text="Built for learners who want fewer open tabs, clearer study plans, and ideas that actually stick." />
-          </div>
-        </section>
-
-        {/* 6. Interactive 6-Tab Product Showcase (skiper78 progress carousel) */}
-        <section className="lp-section lp-rule-top">
           <div className="lp-wrap">
             <div className="lp-section-head is-center">
               <span className="lp-eyebrow">Interactive preview</span>
@@ -744,13 +582,25 @@ export default function Landing() {
                         <ShowcaseTabProgress
                           activeKey={activeTab}
                           durationMs={5200}
-                          paused={showcasePaused || timerOn}
+                          paused={showcasePaused || userPausedRotation || timerOn}
                         />
                       )}
                     </TabsPrimitive.Trigger>
                   );
                 })}
               </TabsPrimitive.List>
+
+              <div className="lp-showcase-toolbar">
+                <button
+                  type="button"
+                  className="lp-showcase-pause"
+                  aria-pressed={userPausedRotation}
+                  onClick={() => setUserPausedRotation((p) => !p)}
+                >
+                  {userPausedRotation ? <Play size={12} aria-hidden="true" /> : <Pause size={12} aria-hidden="true" />}
+                  {userPausedRotation ? "Resume preview rotation" : "Pause preview rotation"}
+                </button>
+              </div>
 
               <div className={`lp-showcase-frame ${activeTone}`}>
                 <TabsPrimitive.Content value="workspace" className="lp-showcase-content">
@@ -971,116 +821,7 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* 7. Learning Cycle */}
-        <section id="how-it-works" className="lp-section lp-rule-top">
-          <div className="lp-wrap">
-            <div className="lp-section-head is-center">
-              <span className="lp-eyebrow">How it works</span>
-              <h2 className="lp-section-title">Progress is a process.</h2>
-              <p className="lp-section-copy">
-                Every feature connects into one quiet cycle that takes you from saving a
-                link to truly understanding the material.
-              </p>
-            </div>
-
-            <StickyCardStack
-              items={CYCLE_STEPS.map((step, index) => ({
-                id: step.num,
-                step: `Step ${step.num}`,
-                title: step.title,
-                copy: step.copy,
-                meta: `${index + 1} / ${CYCLE_STEPS.length}`,
-                accent: ["#5146c7", "#c58345", "#527bb5", "#398c83", "#5146c7"][index],
-              }))}
-            />
-          </div>
-        </section>
-
-        {/* 8. AI Roadmap Showcase (Demo preview) */}
-        <section className="lp-section lp-rule-top">
-          <div className="lp-wrap">
-            <div className="lp-roadmap-surface">
-              <div className="flex flex-col gap-4">
-                <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-[#5146c7]">
-                  <Sparkles size={14} />
-                  <span>Demo preview · Sample roadmap</span>
-                </div>
-                <h2 className="lp-section-title">Start with a goal. Build a path.</h2>
-                <p className="lp-section-copy">
-                  Sketch out a structured multi-week sequence before you commit, then connect
-                  your favorite courses and exercises to each milestone.
-                </p>
-                <div className="lp-prompt-card">
-                  “I want to become a Python backend developer in three months.”
-                </div>
-                <small>
-                  Static example roadmap for illustration. You can build and customize paths
-                  directly inside Learning Paths.
-                </small>
-              </div>
-
-              <SvgScrollSpine>
-                <div className="lp-roadmap-list">
-                  {ROADMAP_PHASES.map((phase) => (
-                    <div className="lp-roadmap-item" key={phase.step}>
-                      <span className="font-mono text-xs text-[#5146c7]">{phase.step}</span>
-                      <div className="min-w-0">
-                        <strong>{phase.title}</strong>
-                        <small>{phase.detail}</small>
-                      </div>
-                      <small className="font-mono shrink-0">{phase.weeks}</small>
-                    </div>
-                  ))}
-                </div>
-              </SvgScrollSpine>
-            </div>
-          </div>
-        </section>
-
-        {/* 9. Real Learning Scenarios */}
-        <section className="lp-section lp-rule-top">
-          <div className="lp-wrap">
-            <div className="lp-section-head">
-              <span className="lp-eyebrow">Built for real study</span>
-              <h2 className="lp-section-title">Built for the way you learn.</h2>
-              <p className="lp-section-copy">
-                Combine distinct subjects into one steady daily plan—no juggling separate
-                apps for algorithms, languages, and backend projects.
-              </p>
-            </div>
-
-            <ExpandOnHoverRail
-              items={[
-                {
-                  id: "dsa",
-                  kicker: "Algorithms",
-                  title: "DSA",
-                  copy: "Work through structured problem sheets, save solution drafts, and log edge-case mistakes for later review.",
-                  meta: "Practice drafts · Mistake log",
-                  accent: "#c58345",
-                },
-                {
-                  id: "python",
-                  kicker: "Language",
-                  title: "Python",
-                  copy: "Follow curated video tutorials with timestamped Markdown notes tied directly to the lesson moment.",
-                  meta: "Playlist import · Timestamped notes",
-                  accent: "#527bb5",
-                },
-                {
-                  id: "fastapi",
-                  kicker: "Backend",
-                  title: "FastAPI",
-                  copy: "Pair official documentation with project milestones and keep everything scheduled alongside your daily study goal.",
-                  meta: "Docs links · Unified planner",
-                  accent: "#398c83",
-                },
-              ]}
-            />
-          </div>
-        </section>
-
-        {/* 10. Frequently Asked Questions */}
+        {/* 5. Frequently Asked Questions */}
         <section id="faq" className="lp-section lp-rule-top">
           <div className="lp-wrap">
             <div className="lp-section-head is-center">
@@ -1101,7 +842,7 @@ export default function Landing() {
         <section className="lp-section lp-rule-top">
           <div className="lp-wrap lp-closing">
             <span className="lp-eyebrow">Ready when you are</span>
-            <h2>Study with intention.</h2>
+            <h2>Make your next learning project a course.</h2>
             <p className="lp-section-copy max-w-[46ch]">
               Bring your current playlists and reading lists into one calm workspace built
               for steady, measurable progress.

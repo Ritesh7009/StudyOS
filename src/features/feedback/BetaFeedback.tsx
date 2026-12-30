@@ -3,6 +3,7 @@ import { useLocation } from "react-router-dom";
 import {
   AlertCircle,
   CheckCircle2,
+  Copy,
   Download,
   MessageSquarePlus,
   Pencil,
@@ -239,12 +240,27 @@ export default function BetaFeedback() {
         <div className="grow stack !gap-0.5">
           <h1>Beta feedback</h1>
           <p className="text-sm muted">
-            Private log for your 10-day personal beta. Export anytime as JSON or
-            Markdown — nothing is published externally.
+            Saved privately to your account only. Direct developer submission is not enabled in
+            this build — copy or export a sanitized Markdown/JSON report whenever you want to
+            share feedback.
           </p>
         </div>
         {data.length > 0 && (
           <>
+            <Button
+              variant="secondary"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(formatFeedbackMarkdown(data));
+                  toast.success("Copied sanitized Markdown report to clipboard");
+                } catch {
+                  toast.error("Could not copy report. Use Download Markdown instead.");
+                }
+              }}
+            >
+              <Copy />
+              Copy report
+            </Button>
             <Button
               variant="secondary"
               onClick={() => download("currio-beta-feedback.json", data)}

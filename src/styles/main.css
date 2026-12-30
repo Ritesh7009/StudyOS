@@ -6,83 +6,93 @@
 :root {
   color-scheme: dark;
 
-  /* Editorial Porcelain Marketing Primitives (isolated to .lp-root) */
-  --marketing-background: #faf7f2;
+  /* Editorial Paper Marketing Primitives (isolated to .lp-root) */
+  --marketing-background: #f8f8f5;
   --marketing-surface: #ffffff;
-  --marketing-surface-secondary: #f3efe9;
-  --marketing-foreground: #111111;
-  --marketing-text-secondary: #52504d;
-  --marketing-text-muted: #66625d;
-  --marketing-border: #eae5de;
-  --marketing-border-strong: #d8d2ca;
-  --marketing-primary: #111111;
+  --marketing-surface-secondary: #f0f1ed;
+  --marketing-foreground: #191a1c;
+  --marketing-text-secondary: #545860;
+  --marketing-text-muted: #62666d;
+  --marketing-border: #e2e4df;
+  --marketing-border-strong: #cdd0c9;
+  --marketing-primary: #17191c;
   --marketing-primary-foreground: #ffffff;
-  --marketing-primary-hover: #303030;
-  --marketing-lavender: #ded8f5;
-  --marketing-lavender-soft: #f0edf9;
-  --marketing-cyan: #cfe6e8;
-  --marketing-cyan-soft: #eaf4f5;
-  --marketing-peach: #f2dfcf;
-  --marketing-peach-soft: #f8ede4;
-  --marketing-sand: #e9dfd3;
-  --marketing-sand-soft: #f5f0ea;
-  --marketing-indigo: #5146c7;
+  --marketing-primary-hover: #2e3137;
+  --marketing-lavender: #dfe7f6;
+  --marketing-lavender-soft: #eef2fa;
+  --marketing-cyan: #d6ebe8;
+  --marketing-cyan-soft: #ebf5f4;
+  --marketing-peach: #f3e2d4;
+  --marketing-peach-soft: #f9efe7;
+  --marketing-sand: #eae7e0;
+  --marketing-sand-soft: #f5f3ee;
+  --marketing-indigo: #315fad;
 
-  /* Core surfaces & text (Dark — Obsidian) */
-  --background: #0d0d10;
-  --foreground: #f2f2f5;
-  --sidebar: #111115;
-  --sidebar-foreground: #d4d4d8;
-  --surface: #16161b;
-  --surface-secondary: #1d1d23;
-  --surface-tertiary: #23232a;
-  --primary: #f2f2f5;
-  --primary-foreground: #171719;
-  --primary-hover: #dadae0;
-  --secondary: #23232a;
-  --secondary-foreground: #e4e4e7;
-  --brand-accent: #8a80f5;
-  --brand-accent-hover: #a298ff;
-  --accent-soft-bg: #29253e;
-  --accent-foreground: #b8b1ff;
-  --accent-muted: #7168c9;
-  --muted-surface: #1d1d23;
-  --muted-foreground: #a1a1aa;
-  --text-secondary: #b4b4be;
-  --text-tertiary: #9696a1;
-  --border: #303039;
-  --input: #3a3a44;
-  --ring: #8a80f5;
-  --selection-background: #29253e;
+  /* Core surfaces & text (Dark — Currio 3.0 Graphite) */
+  --background: #101113;
+  --foreground: #f3f3f0;
+  --sidebar: #141518;
+  --sidebar-foreground: #d6d8dd;
+  --surface: #181a1d;
+  --surface-secondary: #22252a;
+  --surface-tertiary: #2a2e34;
+  --primary: #f2f3f0;
+  --primary-foreground: #111316;
+  --primary-hover: #dadcd8;
+  --secondary: #22252a;
+  --secondary-foreground: #e6e7e4;
+  --brand-accent: #93b8ff;
+  --brand-accent-hover: #b0cbff;
+  --accent-soft-bg: #1e293d;
+  --accent-foreground: #b4ceff;
+  --accent-muted: #6994e6;
+  --muted-surface: #22252a;
+  --muted-foreground: #a7abb3;
+  --text-secondary: #b9bdc5;
+  --text-tertiary: #9297a0;
+  --border: #30343a;
+  --input: #3b4048;
+  --ring: #93b8ff;
+  --selection-background: #24344e;
 
   /* Semantic tokens (Dark — AA verified >= 4.5:1) */
-  --success: #6ac296;
-  --success-fg: #6ac296;
-  --success-bg: color-mix(in srgb, #6ac296 14%, transparent);
-  --success-border: color-mix(in srgb, #6ac296 34%, transparent);
-  --warning: #e2b264;
-  --warning-fg: #e2b264;
-  --warning-bg: color-mix(in srgb, #e2b264 14%, transparent);
-  --warning-border: color-mix(in srgb, #e2b264 34%, transparent);
-  --error: #eb8a8a;
-  --error-fg: #eb8a8a;
-  --error-bg: color-mix(in srgb, #eb8a8a 14%, transparent);
-  --error-border: color-mix(in srgb, #eb8a8a 34%, transparent);
-  --info: #82b0ed;
-  --info-fg: #82b0ed;
-  --info-bg: color-mix(in srgb, #82b0ed 14%, transparent);
-  --info-border: color-mix(in srgb, #82b0ed 34%, transparent);
-  --ai: #bfa6de;
-  --ai-fg: #bfa6de;
-  --ai-bg: color-mix(in srgb, #bfa6de 14%, transparent);
-  --ai-border: color-mix(in srgb, #bfa6de 34%, transparent);
+  --success: #72c9a0;
+  --success-fg: #72c9a0;
+  --success-bg: color-mix(in srgb, #72c9a0 14%, transparent);
+  --success-border: color-mix(in srgb, #72c9a0 34%, transparent);
+  --warning: #e9ba69;
+  --warning-fg: #e9ba69;
+  --warning-bg: color-mix(in srgb, #e9ba69 14%, transparent);
+  --warning-border: color-mix(in srgb, #e9ba69 34%, transparent);
+  --error: #f08b91;
+  --error-fg: #f08b91;
+  --error-bg: color-mix(in srgb, #f08b91 14%, transparent);
+  --error-border: color-mix(in srgb, #f08b91 34%, transparent);
+  --info: #93b8ff;
+  --info-fg: #93b8ff;
+  --info-bg: color-mix(in srgb, #93b8ff 14%, transparent);
+  --info-border: color-mix(in srgb, #93b8ff 34%, transparent);
+  --ai: #b9b2f5;
+  --ai-fg: #b9b2f5;
+  --ai-bg: color-mix(in srgb, #b9b2f5 14%, transparent);
+  --ai-border: color-mix(in srgb, #b9b2f5 34%, transparent);
 
-  /* Restrained subject accents (Dark-legible) */
-  --subject-dsa: #d9a068;
-  --subject-python: #7ea3d6;
-  --subject-fastapi: #68b5ac;
-  --subject-db: #b09bd4;
-  --subject-revision: #cf8a98;
+  /* Currio 3.0 Subject Accents — 8 disciplines (Dark-legible) */
+  --subject-programming: #80adff;
+  --subject-math: #a7a2ff;
+  --subject-editing: #f09a7e;
+  --subject-photography: #e5b96f;
+  --subject-design: #e691ad;
+  --subject-languages: #6cc5bc;
+  --subject-science: #72c9a0;
+  --subject-humanities: #d8a088;
+
+  /* Existing course category aliases */
+  --subject-dsa: var(--subject-photography);
+  --subject-python: var(--subject-programming);
+  --subject-fastapi: var(--subject-languages);
+  --subject-db: var(--subject-math);
+  --subject-revision: var(--subject-design);
 
   /* Backward-compatible semantic aliases (IMPORTANT: --muted stays TEXT color!) */
   --bg: var(--background);
@@ -92,13 +102,13 @@
   --edge: var(--input);
   --text: var(--foreground);
   --muted: var(--muted-foreground);
-  /* Restrained indigo reserved for active nav, selected states, focus rings, links, progress */
+  /* Restrained cobalt reserved for active nav, selected states, focus rings, links, progress */
   --accent: var(--brand-accent);
   --accent-hover: var(--brand-accent-hover);
   --accent-2: var(--accent-muted);
   --accent-soft: var(--accent-soft-bg);
   --on: var(--primary-foreground);
-  --specular: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  --specular: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   --green: var(--success-fg);
   --amber: var(--warning-fg);
   --danger: var(--error-fg);
@@ -109,33 +119,35 @@
   --font-sans: "Geist Variable", "Geist", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Shape & restrained flat elevation */
+  /* Shape & restrained 3-level elevation */
   --radius-xs: 6px;
   --radius-sm: 8px;
   --radius-md: 10px;
-  --radius-card: 12px;
-  --radius-lg: 12px;
-  --radius-dialog: 16px;
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.24);
-  --shadow-menu: 0 14px 36px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.28);
+  --radius-card: 14px;
+  --radius-lg: 14px;
+  --radius-dialog: 18px;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.44), 0 1px 3px rgba(0, 0, 0, 0.26);
+  --shadow-menu: 0 16px 40px rgba(0, 0, 0, 0.54), 0 2px 8px rgba(0, 0, 0, 0.3);
 
-  /* Motion */
+  /* Centralized Motion System */
   --ease: cubic-bezier(0.2, 0, 0, 1);
+  --ease-editorial: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --dur-fast: 120ms;
   --dur-base: 160ms;
-  --dur-layout: 220ms;
-  --dur-btn: 120ms;
+  --dur-layout: 240ms;
+  --dur-btn: 100ms;
   --dur-hover: 160ms;
   --dur-menu: 180ms;
-  --dur-tab: 200ms;
-  --dur-expand: 260ms;
-  --dur-modal: 260ms;
+  --dur-tab: 220ms;
+  --dur-expand: 280ms;
+  --dur-modal: 280ms;
   --dur-page: 220ms;
-  --dur-story: 520ms;
+  --dur-story: 600ms;
 
   /* Focus ring */
-  --focus-ring: color-mix(in srgb, var(--ring) 34%, transparent);
+  --focus-ring: color-mix(in srgb, var(--ring) 36%, transparent);
 
   /* Layout */
   --sidebar-w: 248px;
@@ -146,68 +158,78 @@
 :root.light {
   color-scheme: light;
 
-  /* Core surfaces & text (Light — Refined Monochrome) */
-  --background: #fafafa;
-  --foreground: #18181b;
-  --sidebar: #f4f4f5;
-  --sidebar-foreground: #3f3f46;
+  /* Core surfaces & text (Light — Currio 3.0 Warm Paper) */
+  --background: #f8f8f5;
+  --foreground: #191a1c;
+  --sidebar: #f0f1ed;
+  --sidebar-foreground: #3b3e44;
   --surface: #ffffff;
-  --surface-secondary: #f4f4f5;
-  --surface-tertiary: #eeeef0;
-  --primary: #18181b;
+  --surface-secondary: #f0f1ed;
+  --surface-tertiary: #e7e8e3;
+  --primary: #17191c;
   --primary-foreground: #ffffff;
-  --primary-hover: #343439;
-  --secondary: #f4f4f5;
-  --secondary-foreground: #27272a;
-  --brand-accent: #635bde;
-  --brand-accent-hover: #5146c7;
-  --accent-soft-bg: #eeecfc;
-  --accent-foreground: #473db5;
-  --accent-muted: #5146c7;
-  --muted-surface: #f4f4f5;
-  --muted-foreground: #52525b;
-  --text-secondary: #3f3f46;
-  --text-tertiary: #63636c;
-  --border: #e4e4e7;
-  --input: #d4d4d8;
-  --ring: #635bde;
-  --selection-background: #eeecfc;
+  --primary-hover: #2e3137;
+  --secondary: #f0f1ed;
+  --secondary-foreground: #22252a;
+  --brand-accent: #315fad;
+  --brand-accent-hover: #264c8c;
+  --accent-soft-bg: #e9effa;
+  --accent-foreground: #234a8a;
+  --accent-muted: #315fad;
+  --muted-surface: #f0f1ed;
+  --muted-foreground: #595d65;
+  --text-secondary: #474b52;
+  --text-tertiary: #5e626a;
+  --border: #e2e4df;
+  --input: #cdd0c9;
+  --ring: #315fad;
+  --selection-background: #dce6f7;
   --on: #ffffff;
 
   /* Semantic tokens (Light — AA verified >= 4.5:1) */
-  --success: #26835b;
-  --success-fg: #1f6e4c;
-  --success-bg: color-mix(in srgb, #26835b 10%, transparent);
-  --success-border: color-mix(in srgb, #26835b 26%, transparent);
-  --warning: #b7791f;
-  --warning-fg: #8c5a0e;
-  --warning-bg: color-mix(in srgb, #b7791f 10%, transparent);
-  --warning-border: color-mix(in srgb, #b7791f 28%, transparent);
-  --error: #c44343;
-  --error-fg: #b03232;
-  --error-bg: color-mix(in srgb, #c44343 9%, transparent);
-  --error-border: color-mix(in srgb, #c44343 26%, transparent);
-  --info: #3974c6;
-  --info-fg: #295ca3;
-  --info-bg: color-mix(in srgb, #3974c6 10%, transparent);
-  --info-border: color-mix(in srgb, #3974c6 26%, transparent);
-  --ai: #8064a2;
-  --ai-fg: #684b8a;
-  --ai-bg: color-mix(in srgb, #8064a2 10%, transparent);
-  --ai-border: color-mix(in srgb, #8064a2 26%, transparent);
+  --success: #287653;
+  --success-fg: #216446;
+  --success-bg: color-mix(in srgb, #287653 10%, transparent);
+  --success-border: color-mix(in srgb, #287653 26%, transparent);
+  --warning: #956007;
+  --warning-fg: #7c4f05;
+  --warning-bg: color-mix(in srgb, #956007 10%, transparent);
+  --warning-border: color-mix(in srgb, #956007 28%, transparent);
+  --error: #b83d44;
+  --error-fg: #9f3238;
+  --error-bg: color-mix(in srgb, #b83d44 9%, transparent);
+  --error-border: color-mix(in srgb, #b83d44 26%, transparent);
+  --info: #315fad;
+  --info-fg: #234a8a;
+  --info-bg: color-mix(in srgb, #315fad 10%, transparent);
+  --info-border: color-mix(in srgb, #315fad 26%, transparent);
+  --ai: #554fd1;
+  --ai-fg: #443eb5;
+  --ai-bg: color-mix(in srgb, #554fd1 10%, transparent);
+  --ai-border: color-mix(in srgb, #554fd1 26%, transparent);
 
-  /* Restrained subject accents (Light) */
-  --subject-dsa: #c58345;
-  --subject-python: #527bb5;
-  --subject-fastapi: #398c83;
-  --subject-db: #8c73b5;
-  --subject-revision: #ad6070;
+  /* Currio 3.0 Subject Accents — 8 disciplines (Light) */
+  --subject-programming: #315fad;
+  --subject-math: #554fd1;
+  --subject-editing: #c4583b;
+  --subject-photography: #9b6610;
+  --subject-design: #b5456c;
+  --subject-languages: #227a72;
+  --subject-science: #287653;
+  --subject-humanities: #9d5336;
+
+  /* Existing course category aliases */
+  --subject-dsa: var(--subject-photography);
+  --subject-python: var(--subject-programming);
+  --subject-fastapi: var(--subject-languages);
+  --subject-db: var(--subject-math);
+  --subject-revision: var(--subject-design);
 
   /* Light elevation & ring */
-  --specular: inset 0 1px 0 rgba(255, 255, 255, 0.72);
-  --shadow-sm: 0 1px 2px rgba(24, 24, 27, 0.04);
-  --shadow-md: 0 8px 24px rgba(24, 24, 27, 0.07), 0 1px 3px rgba(24, 24, 27, 0.04);
-  --shadow-menu: 0 16px 38px rgba(24, 24, 27, 0.12), 0 2px 8px rgba(24, 24, 27, 0.05);
+  --specular: inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  --shadow-sm: 0 1px 2px rgba(25, 26, 28, 0.04);
+  --shadow-md: 0 8px 24px rgba(25, 26, 28, 0.07), 0 1px 3px rgba(25, 26, 28, 0.04);
+  --shadow-menu: 0 16px 40px rgba(25, 26, 28, 0.12), 0 2px 8px rgba(25, 26, 28, 0.05);
   --focus-ring: color-mix(in srgb, var(--ring) 26%, transparent);
 }
 

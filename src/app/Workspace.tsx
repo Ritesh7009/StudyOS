@@ -33,8 +33,9 @@ import {
 import ConfirmDialog from "../components/ui/ConfirmDialog";
 import { open, close, useDialog } from "../stores/dialog";
 import { CourseForm, LessonForm, ModuleForm } from "../features/courses/Forms";
-import { useData } from "../services/api";
+import { useAuth, useData } from "../services/api";
 import useDebounce from "../hooks/useDebounce";
+import NewUserOnboarding, { isNewUserOnboardingPending } from "../features/dashboard/NewUserOnboarding";
 import type { Item, Summary } from "../types";
 
 const List = lazy(() => import("../features/courses/List")),
@@ -481,9 +482,21 @@ export default function Workspace() {
   const studio = useMatch("/courses/import");
   const learning = useMatch("/courses/:id/learn/:lid");
   const loc = useLocation();
+  const uid = useAuth((s) => s.user?.id);
+  const [showOnboarding, setShowOnboarding] = useState(false);
+  useEffect(() => {
+    if (uid && isNewUserOnboardingPending(uid)) {
+      setShowOnboarding(true);
+    } else {
+      setShowOnboarding(false);
+    }
+  }, [uid]);
   return (
     <>
       <ConfirmDialog />
+      {uid && showOnboarding && (
+        <NewUserOnboarding uid={uid} onClose={() => setShowOnboarding(false)} />
+      )}
       <Suspense fallback={<Loading />}>
         <Dialogs />
       </Suspense>

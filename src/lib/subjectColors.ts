@@ -4,6 +4,14 @@ export type SubjectKey =
   | "fastapi"
   | "databases"
   | "revision"
+  | "programming"
+  | "math"
+  | "editing"
+  | "photography"
+  | "design"
+  | "languages"
+  | "science"
+  | "humanities"
   | "default";
 
 export interface SubjectAccent {
@@ -11,44 +19,38 @@ export interface SubjectAccent {
   label: string;
   cssVar: string;
   tintVar: string;
+  gradient: string;
 }
 
+const makeAccent = (key: SubjectKey, label: string, cssVar: string): SubjectAccent => ({
+  key,
+  label,
+  cssVar,
+  tintVar: `color-mix(in srgb, ${cssVar} 14%, transparent)`,
+  gradient: `linear-gradient(135deg, color-mix(in srgb, ${cssVar} 22%, var(--surface)) 0%, var(--surface-secondary) 100%)`,
+});
+
 const SUBJECT_MAP: Record<SubjectKey, SubjectAccent> = {
-  dsa: {
-    key: "dsa",
-    label: "DSA",
-    cssVar: "var(--subject-dsa)",
-    tintVar: "color-mix(in srgb, var(--subject-dsa) 14%, transparent)",
-  },
-  python: {
-    key: "python",
-    label: "Python",
-    cssVar: "var(--subject-python)",
-    tintVar: "color-mix(in srgb, var(--subject-python) 14%, transparent)",
-  },
-  fastapi: {
-    key: "fastapi",
-    label: "FastAPI",
-    cssVar: "var(--subject-fastapi)",
-    tintVar: "color-mix(in srgb, var(--subject-fastapi) 14%, transparent)",
-  },
-  databases: {
-    key: "databases",
-    label: "Databases",
-    cssVar: "var(--subject-db)",
-    tintVar: "color-mix(in srgb, var(--subject-db) 14%, transparent)",
-  },
-  revision: {
-    key: "revision",
-    label: "Revision",
-    cssVar: "var(--subject-revision)",
-    tintVar: "color-mix(in srgb, var(--subject-revision) 14%, transparent)",
-  },
+  programming: makeAccent("programming", "Programming", "var(--subject-programming)"),
+  math: makeAccent("math", "Mathematics", "var(--subject-math)"),
+  editing: makeAccent("editing", "Video editing", "var(--subject-editing)"),
+  photography: makeAccent("photography", "Photography", "var(--subject-photography)"),
+  design: makeAccent("design", "Design", "var(--subject-design)"),
+  languages: makeAccent("languages", "Languages", "var(--subject-languages)"),
+  science: makeAccent("science", "Science", "var(--subject-science)"),
+  humanities: makeAccent("humanities", "Humanities", "var(--subject-humanities)"),
+  dsa: makeAccent("dsa", "DSA", "var(--subject-dsa)"),
+  python: makeAccent("python", "Python", "var(--subject-python)"),
+  fastapi: makeAccent("fastapi", "FastAPI", "var(--subject-fastapi)"),
+  databases: makeAccent("databases", "Databases", "var(--subject-db)"),
+  revision: makeAccent("revision", "Revision", "var(--subject-revision)"),
   default: {
     key: "default",
     label: "Course",
-    cssVar: "var(--primary)",
-    tintVar: "var(--secondary)",
+    cssVar: "var(--accent)",
+    tintVar: "var(--accent-soft)",
+    gradient:
+      "linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, var(--surface)) 0%, var(--surface-secondary) 100%)",
   },
 };
 
@@ -69,6 +71,30 @@ export function resolveSubjectKey(text?: string | null): SubjectKey {
   }
   if (/\b(revision|flashcard|review|recall|spaced)\b/.test(s)) {
     return "revision";
+  }
+  if (/\b(video|editing|premiere|davinci|resolve|color grading|film|cinema|montage|after effects)\b/.test(s)) {
+    return "editing";
+  }
+  if (/\b(photo|photography|camera|exposure|lightroom|composition|portrait|lens|aperture)\b/.test(s)) {
+    return "photography";
+  }
+  if (/\b(math|mathematics|calculus|algebra|geometry|statistics|probability|linear|equation)\b/.test(s)) {
+    return "math";
+  }
+  if (/\b(design|ui|ux|figma|typography|branding|graphic|illustration|bezier|layout)\b/.test(s)) {
+    return "design";
+  }
+  if (/\b(language|spanish|french|japanese|german|korean|chinese|mandarin|vocabulary|grammar|english)\b/.test(s)) {
+    return "languages";
+  }
+  if (/\b(science|physics|chemistry|biology|neuroscience|astronomy|earth|anatomy|genetics)\b/.test(s)) {
+    return "science";
+  }
+  if (/\b(history|literature|philosophy|writing|psychology|economics|humanities|art history|music)\b/.test(s)) {
+    return "humanities";
+  }
+  if (/\b(code|coding|programming|javascript|typescript|react|rust|go|java|cpp|web dev|software)\b/.test(s)) {
+    return "programming";
   }
   return "default";
 }

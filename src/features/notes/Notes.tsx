@@ -162,7 +162,8 @@ export function Editor({
     [hasDraftNotice, setHasDraftNotice] = useState(false),
     [slashIdx, setSlashIdx] = useState(0),
     [slashOpen, setSlashOpen] = useState(false),
-    [slashQuery, setSlashQuery] = useState("");
+    [slashQuery, setSlashQuery] = useState(""),
+    [hasSelection, setHasSelection] = useState(false);
 
   const area = useRef<HTMLTextAreaElement>(null),
     stored = useRef(note),
@@ -566,12 +567,80 @@ export function Editor({
 
           return (
             <div className="note-editor-wrap">
+              {hasSelection && (
+                <div
+                  className="row !gap-0.5 mb-1.5 px-1.5 py-1 rounded-lg border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow-sm)] w-fit"
+                  role="toolbar"
+                  aria-label="Selection formatting"
+                >
+                  <button
+                    type="button"
+                    className="px-2 py-0.5 text-xs font-semibold rounded hover:bg-[var(--surface-secondary)]"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      insertSnippet("**", "**", "bold");
+                      setHasSelection(false);
+                    }}
+                  >
+                    B
+                  </button>
+                  <button
+                    type="button"
+                    className="px-2 py-0.5 text-xs italic rounded hover:bg-[var(--surface-secondary)]"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      insertSnippet("*", "*", "italic");
+                      setHasSelection(false);
+                    }}
+                  >
+                    I
+                  </button>
+                  <button
+                    type="button"
+                    className="px-2 py-0.5 text-xs rounded hover:bg-[var(--surface-secondary)]"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      insertSnippet("`", "`", "code");
+                      setHasSelection(false);
+                    }}
+                  >
+                    Code
+                  </button>
+                  <button
+                    type="button"
+                    className="px-2 py-0.5 text-xs rounded hover:bg-[var(--surface-secondary)]"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      insertSnippet("==", "==", "highlight");
+                      setHasSelection(false);
+                    }}
+                  >
+                    Highlight
+                  </button>
+                  <button
+                    type="button"
+                    className="px-2 py-0.5 text-xs rounded hover:bg-[var(--surface-secondary)]"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      insertSnippet("[", "](https://)", "label");
+                      setHasSelection(false);
+                    }}
+                  >
+                    Link
+                  </button>
+                </div>
+              )}
               <textarea
                 rows={12}
                 ref={area}
                 aria-label="Note content"
                 placeholder="Write in Markdown — type / for quick blocks (headings, checklists, code, callouts)…"
                 value={body}
+                onSelect={(e) => {
+                  const el = e.currentTarget;
+                  setHasSelection(el.selectionEnd > el.selectionStart);
+                }}
+                onBlur={() => setHasSelection(false)}
                 onChange={(e) => {
                   const val = e.target.value;
                   setBody(val);

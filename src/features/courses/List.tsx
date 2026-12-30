@@ -146,7 +146,10 @@ export function CourseCover({
         .filter(Boolean)
         .join(" ")}
       data-subject={subject.key}
-      style={{ ["--subject-color" as string]: subject.cssVar }}
+      style={{
+        ["--subject-color" as string]: subject.cssVar,
+        background: showThumbnail ? undefined : subject.gradient,
+      }}
       aria-hidden="true"
     >
       {showThumbnail ? (
