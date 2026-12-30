@@ -111,6 +111,7 @@
 
 /* ── Top Command Bar ─────────────────────────────────────────────────────── */
 .dm-topbar {
+  flex-wrap: wrap;
   min-height: 58px;
   padding: 8px clamp(12px, 2vw, 24px);
   display: flex;
@@ -841,6 +842,21 @@
 
 .dm-order-btn:disabled {
   opacity: 0.35;
+}
+
+/* The organizer joins the header at 1024px. Give the subject switcher
+   its own row before the action group runs out of room. */
+@media (min-width: 821px) and (max-width: 1160px) {
+  .dm-subject-bar {
+    order: 1;
+    flex: 0 0 100%;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  .dm-topbar-right {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
 }
 
 @media (max-width: 1120px) {
