@@ -1,36 +1,124 @@
 .scene {
   position: relative;
+  background: var(--surface);
+  overflow: hidden;
+  width: 100%;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.scene-media-viewport {
+  position: relative;
   background: #0d0d10;
   overflow: hidden;
   aspect-ratio: 16 / 9;
   width: 100%;
-  margin: 0;
 }
+
+.scene-svg-wrap {
+  background: var(--surface);
+  width: 100%;
+  overflow: hidden;
+}
+
 .scene img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
+  transition: filter 160ms var(--ease), transform 180ms var(--ease);
 }
-.scene-trim img {
-  transform: scale(1.12);
-  transform-origin: 72% 62%;
-}
+
 .scene-color img {
-  filter: saturate(1.28) contrast(1.06);
+  filter: saturate(1.22) contrast(1.06);
 }
 .scene-light img {
-  filter: brightness(0.86) contrast(1.05);
+  filter: brightness(0.9) contrast(1.04);
 }
 .scene-depth img {
-  transform: scale(1.14);
+  transform: scale(1.08);
   transform-origin: bottom left;
 }
 .scene-crop img {
-  transform: scale(1.06);
+  transform: scale(1.05);
 }
 .scene-tones img {
-  filter: contrast(1.1) saturate(1.14);
+  filter: contrast(1.08) saturate(1.12);
+}
+
+/* Interactive Subject Lab Bar (Watermelon UI adaptive slider aesthetic) */
+.scene-lab-bar {
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--side);
+}
+
+.scene-lab-split {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.scene-lab-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.scene-lab-control span {
+  white-space: nowrap;
+  flex: none;
+}
+
+.scene-lab-control input[type="range"] {
+  flex: 1 1 auto;
+  min-width: 64px;
+  accent-color: var(--accent);
+  height: 22px;
+  cursor: pointer;
+}
+
+.scene-lab-control output {
+  font-size: 11.5px;
+  color: var(--text);
+  white-space: nowrap;
+  flex: none;
+  min-width: 52px;
+  text-align: right;
+}
+
+.scene-grid-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--edge);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex: none;
+  transition: color 140ms var(--ease), border-color 140ms var(--ease), background-color 140ms var(--ease);
+}
+
+.scene-grid-toggle:hover {
+  color: var(--text);
+}
+
+.scene-grid-toggle[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--edge));
+  background: var(--accent-soft);
 }
 
 /* Minimalist NLE timeline overlay */
@@ -38,35 +126,41 @@
   position: absolute;
   inset: auto 0 0;
   padding: 18px 14px 12px;
-  background: linear-gradient(180deg, transparent 0%, rgba(13, 13, 16, 0.86) 38%, rgba(13, 13, 16, 0.96) 100%);
+  background: linear-gradient(180deg, transparent 0%, rgba(13, 13, 16, 0.84) 40%, rgba(13, 13, 16, 0.96) 100%);
   display: flex;
   flex-direction: column;
   gap: 5px;
   font-family: var(--font-mono);
 }
+
 .nle-ruler {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   font-size: 9.5px;
-  color: rgba(242, 242, 245, 0.65);
+  color: rgba(242, 242, 245, 0.72);
   letter-spacing: 0.02em;
   padding-bottom: 2px;
 }
+
 .nle-timecode {
-  color: #a298ff;
-  font-weight: 500;
+  color: #93b8ff;
+  font-weight: 600;
 }
+
 .nle-track {
   display: grid;
   grid-template-columns: 1.45fr 1fr 0.72fr;
   gap: 3px;
   height: 20px;
 }
+
 .nle-audio-row {
   grid-template-columns: 2.1fr 1.07fr;
   height: 11px;
 }
+
 .nle-clip {
   border-radius: 4px;
   padding: 0 7px;
@@ -76,27 +170,36 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: rgba(248, 250, 252, 0.94);
+  color: rgba(248, 250, 252, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.14);
+  transition: border-color 160ms var(--ease), opacity 160ms var(--ease);
+  opacity: 0.74;
 }
+
+.nle-clip.is-hot {
+  opacity: 1;
+  border-color: rgba(147, 184, 255, 0.78);
+}
+
 .nle-v1 {
-  background: linear-gradient(90deg, rgba(81, 70, 199, 0.88), rgba(99, 91, 222, 0.74));
+  background: linear-gradient(90deg, rgba(49, 95, 173, 0.9), rgba(74, 121, 198, 0.78));
 }
 .nle-v2 {
-  background: linear-gradient(90deg, rgba(41, 37, 62, 0.9), rgba(81, 70, 199, 0.56));
+  background: linear-gradient(90deg, rgba(35, 42, 56, 0.92), rgba(49, 95, 173, 0.62));
 }
 .nle-v3 {
-  background: linear-gradient(90deg, rgba(183, 121, 31, 0.72), rgba(197, 131, 69, 0.52));
+  background: linear-gradient(90deg, rgba(155, 102, 16, 0.8), rgba(183, 121, 31, 0.56));
 }
 .nle-a1 {
   background:
     repeating-linear-gradient(
       90deg,
-      rgba(162, 152, 255, 0.76) 0 1px,
+      rgba(147, 184, 255, 0.76) 0 1px,
       transparent 1px 4px
     ),
-    rgba(99, 91, 222, 0.25);
-  border-color: rgba(162, 152, 255, 0.36);
+    rgba(49, 95, 173, 0.28);
+  border-color: rgba(147, 184, 255, 0.36);
+  opacity: 0.9;
 }
 .nle-a2 {
   background:
@@ -107,16 +210,20 @@
     ),
     rgba(113, 113, 122, 0.24);
   border-color: rgba(228, 228, 231, 0.3);
+  opacity: 0.9;
 }
+
 .nle-playhead {
   position: absolute;
   top: 22px;
   bottom: 8px;
-  left: 52%;
+  left: 48%;
   width: 1.5px;
   background: #f2f2f5;
-  box-shadow: 0 0 8px rgba(138, 128, 245, 0.65);
+  box-shadow: 0 0 8px rgba(147, 184, 255, 0.72);
+  pointer-events: none;
 }
+
 .nle-playhead::before {
   content: "";
   position: absolute;
@@ -125,13 +232,7 @@
   width: 8px;
   height: 8px;
   border-radius: 2px;
-  background: #a298ff;
-}
-.scene-trim .nle-playhead {
-  left: 28%;
-}
-.scene-color .nle-playhead {
-  left: 66%;
+  background: #93b8ff;
 }
 
 /* Photography rule-of-thirds overlay */
@@ -144,18 +245,20 @@
   background-size: 33.333% 33.333%;
   pointer-events: none;
 }
+
 .thirds-badge {
   position: absolute;
   bottom: 10px;
   right: 12px;
   padding: 3px 8px;
   border-radius: 5px;
-  background: rgba(14, 15, 20, 0.72);
+  background: rgba(14, 15, 20, 0.76);
   backdrop-filter: blur(8px);
   border: 1px solid rgba(255, 255, 255, 0.16);
   font: 500 10.5px var(--font-mono);
   color: #f3f4f8;
 }
+
 .sample-snippet {
   color: var(--text);
   background: var(--side);
@@ -163,4 +266,22 @@
   border-radius: 8px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 460px) {
+  .scene-lab-bar {
+    padding: 8px 12px;
+  }
+  .scene-lab-split {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .scene-lab-control {
+    font-size: 11.5px;
+    gap: 8px;
+  }
+  .scene-lab-control output {
+    min-width: 44px;
+    font-size: 11px;
+  }
 }
