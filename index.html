@@ -6,6 +6,7 @@
     <style>
       /* Start the sequence before React loads and keep it on one timeline. */
       .app-boot-curtain {
+        --startup-lift-duration: 720ms;
         position: fixed;
         z-index: 70;
         inset: 0;
@@ -14,6 +15,10 @@
         background: #0d0d10;
         color: #fafafa;
         pointer-events: none;
+      }
+
+      .app-boot-curtain.workspace-timing {
+        --startup-lift-duration: 520ms;
       }
 
       html:not(.light) .app-boot-curtain.over-workspace {
@@ -55,12 +60,16 @@
           animation: startup-words 2350ms step-end both;
         }
 
+        .workspace-timing .startup-word-list {
+          animation: workspace-startup-words 2000ms step-end both;
+        }
+
         .app-boot-curtain.is-leaving {
-          animation: startup-lift 720ms cubic-bezier(0.76, 0, 0.24, 1) forwards;
+          animation: startup-lift var(--startup-lift-duration) cubic-bezier(0.76, 0, 0.24, 1) forwards;
         }
 
         .app-boot-curtain.is-leaving::after {
-          animation: startup-flatten 720ms cubic-bezier(0.76, 0, 0.24, 1) forwards;
+          animation: startup-flatten var(--startup-lift-duration) cubic-bezier(0.76, 0, 0.24, 1) forwards;
         }
       }
 
@@ -75,6 +84,14 @@
         53% { transform: translateY(-40%); }
         64% { transform: translateY(-60%); }
         75%, 100% { transform: translateY(-80%); }
+      }
+
+      @keyframes workspace-startup-words {
+        0% { transform: translateY(0); }
+        49% { transform: translateY(-20%); }
+        62% { transform: translateY(-40%); }
+        75% { transform: translateY(-60%); }
+        89%, 100% { transform: translateY(-80%); }
       }
 
       @keyframes startup-lift {
@@ -139,7 +156,9 @@
         const light = localStorage.theme === "light" ||
           (localStorage.theme === "system" && matchMedia("(prefers-color-scheme: light)").matches);
         document.documentElement.classList.toggle("light", light);
-        document.querySelector(".app-boot-curtain").classList.toggle("over-workspace", !landing);
+        const curtain = document.querySelector(".app-boot-curtain");
+        curtain.classList.toggle("over-workspace", !landing);
+        curtain.classList.toggle("workspace-timing", Boolean(localStorage.workspace) && !landing && path !== "/demo");
       } catch {
         // The public landing page uses the default dark curtain.
       }

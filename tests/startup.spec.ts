@@ -101,6 +101,12 @@ for (const theme of ["light", "dark"] as const) {
       await expect(curtain).toHaveCSS("background-color", background);
       await expect(curtain).toHaveCSS("color", text);
       await expect(curtain.locator(".startup-word-list > span")).toHaveText(words);
+      const finalWordHold = await curtain.locator(".startup-word-list").evaluate((list) => {
+        const effect = list.getAnimations()[0]?.effect as KeyframeEffect;
+        const finalWord = effect.getKeyframes().at(-2)!;
+        return effect.getComputedTiming().activeDuration * (1 - finalWord.computedOffset);
+      });
+      expect(finalWordHold).toBeCloseTo(220);
       await expect(curtain).toHaveCount(0);
       await expect(page.getByRole("heading", { name: /^Welcome( back)?,/ })).toBeVisible();
     }

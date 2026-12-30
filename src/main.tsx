@@ -89,7 +89,8 @@ function Startup() {
     }
     previousUser.current = userId;
     activeCurtain.current?.classList.toggle("over-workspace", !landing);
-  }, [ready, userId, renderedFor, reduceMotion, online, landing]);
+    activeCurtain.current?.classList.toggle("workspace-timing", Boolean(userId) && !landing && path !== "/demo");
+  }, [ready, userId, renderedFor, reduceMotion, online, landing, path]);
 
   useLayoutEffect(() => {
     const curtain = activeCurtain.current;
