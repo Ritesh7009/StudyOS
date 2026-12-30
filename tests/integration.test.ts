@@ -369,3 +369,33 @@ test("deleting a linked course archives its routine and removes its appointments
   assert.equal(backup.tasks.length,0);
   assert.equal(backup.courses.length,0);
 });
+
+test("archiving pauses future work without losing tasks, history or exports", async () => {
+  await login();
+  const course = await create("courses", {title:"Old course"});
+  const path = "courses/" + course.id;
+  const module = await create(path + "/modules", {title:"Intro"});
+  await create("modules/" + module.id + "/lessons", {title:"Video",duration:600});
+  const date = "2099-01-05";
+  const task = {date, minutes:30, course_id:course.id};
+  const open = await create("tasks", {...task,title:"Pending"});
+  const completed = await create("tasks", {...task,title:"Completed",done:true});
+  await create("tasks", {date,title:"Applications",kind:"Career",minutes:20});
+  await create("tasks", {date,title:"Appointment",kind:"Personal",minutes:15});
+  await create("tasks", {date,title:"Independent study",minutes:10});
+  const before = await api("analytics");
+  assert.equal(before.estimated_remaining_seconds,600);
+  assert.equal(before.planned_total_minutes,40);
+  await patch(path,{archived:true});
+  const active = await api("tasks");
+  assert.equal(active.length,4);
+  assert.ok(active.some((t:{id:string}) => t.id === completed.id));
+  assert.ok(!active.some((t:{id:string}) => t.id === open.id));
+  const afterArchive = await api("analytics");
+  assert.equal(afterArchive.estimated_remaining_seconds,0);
+  assert.equal(afterArchive.planned_total_minutes,10);
+  assert.equal((await api("users/me/export")).tasks.length,5);
+  await patch(path,{archived:false});
+  assert.equal((await api("tasks")).length,5);
+  assert.equal((await api("analytics")).planned_total_minutes,40);
+});

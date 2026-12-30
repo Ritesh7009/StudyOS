@@ -1,3 +1,4 @@
+import { archivedCourseIds, countsTowardStudy, inSchedule } from "../lib/workload";
 import {
   collection,
   deleteDoc,
@@ -807,6 +808,12 @@ async function buildCourseFull(
     return { ...m, description: typeof m.description === "string" ? m.description : "", lessons: modLessons };
   });
   return { ...mapDoc(snap.id, snap.data()), modules: fullModules };
+}
+
+async function scheduledTasks(userId: string) {
+  const [tasks, courses] = await Promise.all([view(userId, "tasks"), view(userId, "courses")]);
+  const archived = archivedCourseIds(courses);
+  return tasks.filter(t => inSchedule(t, archived));
 }
 
 async function listCoursesSummary(userId: string) {
@@ -2046,8 +2053,9 @@ async function request<T>(
     });
     const ensureNoOverlap = async (next: Timing, skip?: string) => {
       if (next.startMinute == null) return;
-      const tasks = await listAllCol(userId, "tasks");
-      const conflict = tasks.find(t => !t.cancelled && t.id !== skip && overlaps(next, timingFrom(t)));
+      const [tasks, courses] = await Promise.all([listAllCol(userId, "tasks"), view(userId, "courses")]);
+      const archived = archivedCourseIds(courses);
+      const conflict = tasks.find(t => inSchedule(t, archived) && t.id !== skip && overlaps(next, timingFrom(t)));
       if (conflict) throw new Error("This study session overlaps " + String(conflict.title) + ". Choose a different time.");
     };
     const resolveCourse = async (lessonId: string | null, courseId: unknown) => {
@@ -2062,7 +2070,7 @@ async function request<T>(
       if (!course.exists()) throw new Error("The selected course no longer exists.");
       return id;
     };
-    if (seg.length === 1 && method === "GET") return (await view(userId, "tasks")).filter(t => !t.cancelled).map(t => ({...t, generated:generatedTask(String(t.id))})) as T;
+    if (seg.length === 1 && method === "GET") return (await scheduledTasks(userId)).map(t => ({...t, generated:generatedTask(String(t.id))})) as T;
     if (seg.length === 1 && method === "POST") {
       const id = makeId();
       const lessonId = data.lesson_id ? String(data.lesson_id) : null;
@@ -2117,7 +2125,10 @@ async function request<T>(
 
   // Routine templates and bounded, idempotent dated occurrences.
   if (seg[0] === "routines") {
-    if (seg.length === 1 && method === "GET") return await view(userId, "routines") as T;
+    if (seg.length === 1 && method === "GET") {
+      const archived = archivedCourseIds(await view(userId, "courses"));
+      return (await view(userId, "routines")).filter(r => !archived.has(String(r.courseId))) as T;
+    }
     if ((seg[1] === "preview" || seg[1] === "apply") && method === "POST") {
       const raw = data.routine as Record<string, unknown>;
       if (!raw || typeof raw !== "object") throw new Error("Missing routine.");
@@ -2139,12 +2150,13 @@ async function request<T>(
       const current = await getDoc(templateRef);
       if (current.exists() && current.get("archived")) throw new Error("This routine is archived.");
       const existing = await listAllCol(userId,"tasks");
+      const archived = archivedCourseIds(await view(userId, "courses"));
       const known = existing.map(t => ({
         id:String(t.id), title:String(t.title), kind:String(t.kind),
         date:typeof t.date === "string" ? t.date : null, minutes:Number(t.minutes),
         startMinute:t.startMinute == null ? null : Number(t.startMinute),
         timeZone:typeof t.timeZone === "string" ? t.timeZone : null,
-        cancelled:Boolean(t.cancelled),
+        cancelled:!inSchedule(t, archived),
       }));
       const preview = previewRoutine(r,from,known);
       if (seg[1] === "preview") return preview as T;
@@ -2225,7 +2237,12 @@ async function request<T>(
       const candidates: { lesson_id: string; course_id: string; title: string; minutes: number; reason: string }[] = [];
       let skippedCompleted = 0;
       let skippedScheduled = 0;
+      const archived = archivedCourseIds(await view(userId, "courses"));
       for (const cid of courseIds) {
+        if (archived.has(cid)) {
+          warnings.push("Skipped an archived course.");
+          continue;
+        }
         let full;
         try {
           full = await buildCourseFull(userId, cid);
@@ -2266,16 +2283,25 @@ async function request<T>(
       }
       const items: { title: string; lesson_id: string | null; course_id: string | null; date: string; minutes: number; kind: string; reason: string }[] = [];
       const used: Record<string, number> = Object.fromEntries(studyDates.map((d) => [d, 0]));
+      const revisionDates = new Set<string>();
+      for (const t of tasks) {
+        const date = String(t.date);
+        if (!Object.hasOwn(used, date) || !inSchedule(t, archived) || !countsTowardStudy(t.kind)) continue;
+        used[date] += Number(t.minutes || 0);
+        if (t.kind === "Revision") revisionDates.add(date);
+      }
       if (includeRevision && dueCount > 0) {
         const revMin = Math.min(daily, Math.max(10, Math.min(25, dueCount * 2)));
         for (const d of studyDates) {
-          items.push({ title: `Flashcard revision (${dueCount} due)`, lesson_id: null, course_id: null, date: d, minutes: revMin, kind: "Revision", reason: "Daily spaced repetition block" });
-          used[d] += revMin;
+          if (revisionDates.has(d) || used[d] >= daily) continue;
+          const reserved = Math.min(revMin, daily - used[d]);
+          items.push({ title: `Flashcard revision (${dueCount} due)`, lesson_id: null, course_id: null, date: d, minutes: reserved, kind: "Revision", reason: "Daily spaced repetition block" });
+          used[d] += reserved;
         }
       }
       let idx = 0;
       const requiredMinutes = candidates.reduce((s, c) => s + c.minutes, 0);
-      const availableMinutes = studyDates.length * daily;
+      const availableMinutes = studyDates.reduce((n, d) => n + Math.max(0, daily - used[d]), 0);
       for (const c of candidates) {
         let rem = c.minutes;
         let part = 1;
@@ -2310,9 +2336,11 @@ async function request<T>(
     if (seg[1] === "apply" && method === "POST") {
       const list = Array.isArray(body) ? (body as Record<string, unknown>[]) : [];
       const ops: BatchOp[] = [];
+      const archived = archivedCourseIds(await view(userId, "courses"));
       for (const item of list) {
         const lid = item.lesson_id ? String(item.lesson_id) : null;
         const cid = item.course_id ? String(item.course_id) : null;
+        if (cid && archived.has(cid)) throw new Error("A course was archived. Preview the plan again.");
         ops.push({ type: "set", ref: userDoc(userId, "tasks", "plan-" + makeId()), data: {
           ownerId: userId,
           courseId: cid,
@@ -2331,7 +2359,7 @@ async function request<T>(
     }
     if (seg[1] === "recover" && method === "POST") {
       const targetStart = String(data.start || todayStr());
-      const tasks = await listAllCol(userId, "tasks");
+      const tasks = await scheduledTasks(userId);
       const overdue = tasks.filter((t: Record<string, unknown>) => !t.cancelled && !t.done && t.date && t.startMinute == null && String(t.date) < targetStart);
       const ops: BatchOp[] = overdue.map((t: Record<string, unknown>, i: number) => ({
         type: "update" as const,
@@ -2626,7 +2654,7 @@ async function request<T>(
 
   // Analytics (100% real data from Firestore)
   if (seg[0] === "analytics" && method === "GET") {
-    const [sessions, tasks, courses, progressList, practice, cards, reviews, resources, bookmarks, notes] =
+    const [sessions, tasks, allCourses, progressList, practice, cards, reviews, resources, bookmarks, notes] =
       await Promise.all([
         view(userId, "sessions"),
         view(userId, "tasks"),
@@ -2648,9 +2676,12 @@ async function request<T>(
       actualTotal += sec;
     }
     const today = todayStr();
+    const archived = archivedCourseIds(allCourses);
+    const courses = allCourses.filter(c => !archived.has(c.id));
     const plannedDays: Record<string, number> = {};
     let plannedTotalMinutes = 0;
     for (const t of tasks) {
+      if (!inSchedule(t, archived) || !countsTowardStudy(t.kind)) continue;
       if (t.date) {
         const d = String(t.date);
         plannedDays[d] = (plannedDays[d] || 0) + Number(t.minutes || 0);
