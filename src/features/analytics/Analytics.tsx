@@ -255,14 +255,14 @@ export default function Analytics() {
         <div className="kpi-cell">
           <small>Planned (upcoming)</small>
           <strong className="tabular">{formatDurationMinutes(data.planned_total_minutes)}</strong>
-          <small>From open planner tasks</small>
+          <small>Open study tasks in your plan</small>
         </div>
         <div className="kpi-cell">
           <small>Estimated remaining</small>
           <strong className="tabular">
             {mins(data.estimated_remaining_seconds)}
           </strong>
-          <small>Incomplete required lessons</small>
+          <small>Required lessons left in active courses</small>
         </div>
         <div className="kpi-cell">
           <small>Current streak</small>

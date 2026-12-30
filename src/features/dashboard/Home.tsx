@@ -8,7 +8,6 @@ import {
   FileText,
   Layers,
   Plus,
-  Search,
   X,
 } from "lucide-react";
 import { useState } from "react";
@@ -32,10 +31,6 @@ import {
 import { Courses, CourseCover, Meter } from "../courses/List";
 import { Tasks, type Task } from "../planner/Planner";
 import { compareTasks } from "../../lib/studySchedule";
-
-const IS_MAC =
-  typeof navigator !== "undefined" &&
-  /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 
 export default function Home() {
   const user = useAuth((s) => s.user)!;
@@ -149,16 +144,12 @@ export default function Home() {
             Welcome{current?.accessed ? " back" : ""}, {firstName}
           </h1>
         </div>
-        <button
-          type="button"
-          className="desk-cmd-btn"
-          onClick={() => open("search")}
-          aria-label="Open command palette"
-        >
-          <Search aria-hidden="true" />
-          <span>Jump to…</span>
-          <kbd>{IS_MAC ? "⌘K" : "Ctrl K"}</kbd>
-        </button>
+        {a.due_cards > 0 && (
+          <Link className="desk-cmd-btn" to="/revision?mode=due">
+            <Layers aria-hidden="true" />
+            Review {a.due_cards} {a.due_cards === 1 ? "card" : "cards"}
+          </Link>
+        )}
       </header>
       <div className="desk">
         <div className="desk-column">

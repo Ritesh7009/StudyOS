@@ -1,3 +1,4 @@
+import { countsTowardStudy } from "../../lib/workload";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
@@ -107,6 +108,7 @@ export default function QuickStudy() {
   }, []);
 
   const recommended = useMemo(() => {
+    const active = new Set(courses.data?.filter(c => !c.archived).map(c => c.id));
     // Only infer practice scheduling from incomplete Practice tasks matched to the exact lesson.
     // Never copy unrelated course-level or video-lesson task dates onto other practice exercises.
     const earliestPracticeTaskByLesson = new Map<string, string>();
@@ -116,7 +118,7 @@ export default function QuickStudy() {
       if (!prev || t.date < prev) earliestPracticeTaskByLesson.set(t.lesson_id, t.date);
     }
     const pendingPractice = (practice.data || [])
-      .filter((p) => !p.done)
+      .filter(p => !p.done && (!p.course_id || active.has(p.course_id)))
       .map((p) => ({
         id: p.id,
         title: p.title,
@@ -130,7 +132,7 @@ export default function QuickStudy() {
           null,
       }));
     const unresolvedMistakes = (mistakes.data || [])
-      .filter((m) => !m.resolved)
+      .filter(m => !m.resolved && (!m.course_id || active.has(m.course_id)))
       .map((m) => ({
         id: m.id,
         title: m.title,
@@ -140,7 +142,7 @@ export default function QuickStudy() {
         next_review: m.next_review,
       }));
     const todayTasks = (tasks.data || [])
-      .filter((t) => !!t.date && t.date <= today && !t.done)
+      .filter((t) => !!t.date && t.date <= today && !t.done && countsTowardStudy(t.kind))
       .map((t) => ({
         id: t.id,
         title: t.title,
@@ -187,6 +189,7 @@ export default function QuickStudy() {
     currentLesson,
     analytics.data?.due_cards,
     practice.data,
+    courses.data,
     mistakes.data,
     tasks.data,
     full.data,
