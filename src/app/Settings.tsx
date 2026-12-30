@@ -24,7 +24,8 @@ import { Button } from "../components/ui/button";
 import {
   values,
   applyThemeMode,
-  type ThemeMode,
+  useLightTheme,
+  useThemeMode,
 } from "../components/ui/common";
 import { SPRING_SNAPPY } from "../components/ui/Motion";
 import {
@@ -48,15 +49,8 @@ export default function Settings() {
   const { data, error } = useData<Prefs>("preferences");
   const sessions = useData<ActiveSession[]>("users/me/sessions");
   const [busy, setBusy] = useState(false);
-  const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
-    try {
-      const saved = localStorage.theme;
-      if (saved === "light" || saved === "dark" || saved === "system") return saved;
-    } catch {
-      // ignore storage errors
-    }
-    return "dark";
-  });
+  const themeMode = useThemeMode();
+  const light = useLightTheme();
 
   const providerIds = new Set(
     (auth.currentUser?.providerData || []).map((p) => p.providerId),
@@ -209,10 +203,7 @@ export default function Settings() {
                     type="button"
                     className="settings-theme-opt"
                     aria-pressed={themeMode === val}
-                    onClick={() => {
-                      setThemeMode(val);
-                      applyThemeMode(val);
-                    }}
+                    onClick={() => applyThemeMode(val)}
                   >
                     {themeMode === val && (
                       <motion.span
@@ -232,6 +223,18 @@ export default function Settings() {
                     <span>{title}</span>
                     <small>{desc}</small>
                   </button>
+                ))}
+              </div>
+
+              <div className="appearance-sample" data-light={light} aria-hidden="true">
+                {(["dark", "light"] as const).map((palette) => (
+                  <div className={`appearance-sample-palette appearance-sample-${palette}`} key={palette}>
+                    <div className="appearance-sample-lesson">
+                      <small>Lesson preview</small>
+                      <strong>Python foundations</strong>
+                      <span className="appearance-sample-progress" />
+                    </div>
+                  </div>
                 ))}
               </div>
 

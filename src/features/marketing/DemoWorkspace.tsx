@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigationType, useSearchParams } from "react-router-dom";
 import { motion } from "motion/react";
 import {
   ArrowDown,
@@ -55,6 +55,11 @@ function formatTotal(seconds: number): string {
 }
 
 export default function DemoWorkspace() {
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  const [revealOnEntry] = useState(
+    () => navigationType === "PUSH" && location.state?.revealDemo === true,
+  );
   const signedIn = useAuth((s) => Boolean(s.user));
   const [params, setParams] = useSearchParams();
   const initialSubject = readSubject(
@@ -219,7 +224,7 @@ export default function DemoWorkspace() {
   );
 
   return (
-    <div className="dm-shell">
+    <div className={revealOnEntry ? "dm-shell dm-reveal" : "dm-shell"}>
       <div className="dm-banner" role="status">
         <span>
           <strong>Interactive demo</strong> · Temporary changes only—nothing is saved to an account.

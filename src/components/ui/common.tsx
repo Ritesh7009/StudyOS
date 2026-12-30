@@ -3,6 +3,7 @@ import { X, Sun, Moon, RefreshCw } from "lucide-react";
 import {
   useCallback,
   useRef,
+  useState,
   useEffect,
   useSyncExternalStore,
   type ReactNode,
@@ -28,25 +29,63 @@ export function Icon({
   onClick,
   children,
   disabled = false,
+  tooltip = false,
+  shortcuts,
 }: {
   pressed?: boolean;
   title: string;
   onClick: () => void;
   children: ReactNode;
   disabled?: boolean;
+  tooltip?: boolean;
+  shortcuts?: string[];
 }) {
+  const [hintHovered, setHintHovered] = useState(false);
+  const [hintFocused, setHintFocused] = useState(false);
+  const [hintDismissed, setHintDismissed] = useState(false);
+
+  useEffect(() => {
+    if (!tooltip || hintDismissed || (!hintHovered && !hintFocused)) return;
+    function dismiss(event: KeyboardEvent) {
+      if (event.key === "Escape") setHintDismissed(true);
+    }
+    window.addEventListener("keydown", dismiss);
+    return () => window.removeEventListener("keydown", dismiss);
+  }, [tooltip, hintHovered, hintFocused, hintDismissed]);
+
   return (
     <Button
       type="button"
       variant="ghost"
-      className="icon"
-      title={title}
+      className={tooltip ? "icon icon-with-hint" : "icon"}
+      title={tooltip ? undefined : title}
       aria-label={title}
       aria-pressed={pressed}
+      aria-keyshortcuts={shortcuts?.join(" ")}
+      data-hint-dismissed={tooltip && hintDismissed ? "" : undefined}
+      onPointerEnter={tooltip ? (event) => {
+        if (event.pointerType === "touch") return;
+        setHintHovered(true);
+        setHintDismissed(false);
+      } : undefined}
+      onPointerLeave={tooltip ? () => setHintHovered(false) : undefined}
+      onFocus={tooltip ? () => {
+        setHintFocused(true);
+        setHintDismissed(false);
+      } : undefined}
+      onBlur={tooltip ? () => setHintFocused(false) : undefined}
       disabled={disabled}
       onClick={onClick}
     >
       {children}
+      {tooltip && (
+        <span className="icon-hint" aria-hidden="true">
+          {title}
+          {shortcuts?.map((key) => (
+            <kbd key={key}>{key === "Escape" ? "Esc" : key}</kbd>
+          ))}
+        </span>
+      )}
     </Button>
   );
 }
@@ -85,13 +124,32 @@ export function toggleTheme() {
     : "light";
   applyThemeMode(next);
 }
-export function Theme() {
-  const light = useSyncExternalStore(subscribe, () =>
+export function useThemeMode(): ThemeMode {
+  return useSyncExternalStore(subscribe, () => {
+    try {
+      const saved = localStorage.theme;
+      if (saved === "light" || saved === "dark" || saved === "system") return saved;
+    } catch {
+      // Use the applied theme when storage is unavailable.
+    }
+    return document.documentElement.classList.contains("light") ? "light" : "dark";
+  });
+}
+
+export function useLightTheme() {
+  return useSyncExternalStore(subscribe, () =>
     document.documentElement.classList.contains("light"),
   );
+}
+
+export function Theme() {
+  const light = useLightTheme();
   return (
     <Icon title="Toggle theme" onClick={toggleTheme}>
-      {light ? <Moon /> : <Sun />}
+      <span className="theme-glyph" data-light={light} aria-hidden="true">
+        <Sun />
+        <Moon />
+      </span>
     </Icon>
   );
 }

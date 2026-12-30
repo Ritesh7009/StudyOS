@@ -323,3 +323,44 @@
     flex-wrap: nowrap;
   }
 }
+
+.study-disclosure {
+  padding-block: 0;
+}
+
+.study-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.study-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.study-disclosure > summary svg {
+  width: 16px;
+  height: 16px;
+}
+
+.study-disclosure-arrow {
+  margin-inline-start: auto;
+  transition: transform var(--dur-base) var(--ease);
+}
+
+.study-disclosure[open] .study-disclosure-arrow {
+  transform: rotate(90deg);
+}
+
+.study-disclosure-content {
+  padding-block: 4px 14px;
+  transform-origin: top;
+  animation: currio-enter var(--dur-base) var(--ease) both;
+}
+
+.study-disclosure:not([open]) .study-disclosure-content {
+  display: none;
+}

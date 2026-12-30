@@ -99,6 +99,19 @@ function splitLines(raw: string): string[] {
     .filter(Boolean);
 }
 
+function isYouTubeSource(raw: string, playlist = false): boolean {
+  try {
+    const url = new URL(raw);
+    return (
+      ["https:", "http:"].includes(url.protocol) &&
+      ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"].includes(url.hostname) &&
+      (!playlist || Boolean(url.searchParams.get("list")))
+    );
+  } catch {
+    return false;
+  }
+}
+
 function toImportItem(v: PreviewVideo): ImportVideoItem {
   return {
     url: `https://www.youtube.com/watch?v=${v.video_id}`,
@@ -453,6 +466,9 @@ export default function Import({ scratch = false }: { scratch?: boolean }) {
     }
   }
 
+  const canPreviewPlaylist =
+    !fetching && !importing && youtube && isYouTubeSource(playlistUrl, true);
+
   async function runPreview() {
     if (lastPreview.current === sourceKey && videos.length) {
       setStep(2);
@@ -462,26 +478,7 @@ export default function Import({ scratch = false }: { scratch?: boolean }) {
       tab === "playlist"
         ? [playlistUrl]
         : splitLines(multiPlaylistText + " " + multiVideoText);
-    if (
-      links.some((raw) => {
-        try {
-          const u = new URL(raw);
-          return (
-            !["https:", "http:"].includes(u.protocol) ||
-            ![
-              "youtube.com",
-              "www.youtube.com",
-              "m.youtube.com",
-              "music.youtube.com",
-              "youtu.be",
-            ].includes(u.hostname) ||
-            (tab === "playlist" && !u.searchParams.get("list"))
-          );
-        } catch {
-          return true;
-        }
-      })
-    ) {
+    if (links.some((raw) => !isYouTubeSource(raw, tab === "playlist"))) {
       setPreviewError(
         "Use a complete YouTube " +
           (tab === "playlist" ? "playlist " : "") +
@@ -1457,6 +1454,16 @@ export default function Import({ scratch = false }: { scratch?: boolean }) {
                       YouTube playlist URL
                       <input
                         type="url"
+                        aria-describedby={canPreviewPlaylist ? "playlist-enter-hint" : undefined}
+                        onKeyDown={(event) => {
+                          if (
+                            event.key !== "Enter" ||
+                            event.nativeEvent.isComposing ||
+                            !canPreviewPlaylist
+                          ) return;
+                          event.preventDefault();
+                          if (!event.repeat) void runPreview();
+                        }}
                         value={playlistUrl}
                         onChange={(e) => {
                           setPlaylistUrl(e.target.value);
@@ -1465,6 +1472,11 @@ export default function Import({ scratch = false }: { scratch?: boolean }) {
                         placeholder="https://www.youtube.com/playlist?list=..."
                       />
                     </label>
+                    {canPreviewPlaylist && (
+                      <small id="playlist-enter-hint" className="playlist-enter-hint">
+                        <kbd>Enter</kbd> to preview
+                      </small>
+                    )}
                   </div>
                 ) : (
                   <div className="pair">
