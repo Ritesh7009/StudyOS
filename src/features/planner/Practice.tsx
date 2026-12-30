@@ -1,7 +1,12 @@
-import { studyToday } from "../../lib/date";
-import { practiceOrder } from "../../lib/workload";
+import { shiftCalendarDate, studyToday } from "../../lib/date";
+import {
+  inferExerciseWeek,
+  practiceOrder,
+  suggestPracticeSchedule,
+} from "../../lib/workload";
+import type { Prefs } from "../../lib/preferences";
 import { confirmDialog } from "../../stores/confirm";
-import { useState, useEffect, useRef } from "react";
+import { useMemo, useState, useEffect, useRef } from "react";
 import { motion } from "motion/react";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -12,6 +17,7 @@ import {
   Code2,
   Pencil,
   RotateCcw,
+  CalendarClock,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
@@ -21,7 +27,7 @@ import ActionMenu from "../../components/ui/ActionMenu";
 import PracticeSectionNav from "../../components/layout/PracticeSectionNav";
 import { validateMcqOptions } from "../../lib/validation";
 import { onTabKeyDown } from "../../lib/tabs";
-import { save, useData, remove, useAuth } from "../../services/api";
+import { qc, save, useData, remove, useAuth } from "../../services/api";
 import { Render } from "../notes/Notes";
 import {
   CopyConfirmButton,
@@ -29,6 +35,16 @@ import {
 } from "../../components/ui/effects";
 import { SPRING_SNAPPY } from "../../components/ui/Motion";
 import type { AttemptItem, Lesson, PracticeItem, Summary } from "../../types";
+
+const WEEKDAY_OPTIONS = [
+  [1, "Mon"],
+  [2, "Tue"],
+  [3, "Wed"],
+  [4, "Thu"],
+  [5, "Fri"],
+  [6, "Sat"],
+  [0, "Sun"],
+] as const;
 
 const PRACTICE_KINDS = [
   "Coding exercise",
@@ -618,6 +634,282 @@ function PracticeModal({
   );
 }
 
+function ScheduleExistingModal({
+  items,
+  today,
+  defaultWeekdays,
+  close,
+}: {
+  items: PracticeItem[];
+  today: string;
+  defaultWeekdays: number[];
+  close: () => void;
+}) {
+  const [selected, setSelected] = useState<string[]>(() =>
+    items.map((item) => item.id),
+  );
+  const [startDate, setStartDate] = useState(today);
+  const [weekdays, setWeekdays] = useState<number[]>(() =>
+    defaultWeekdays.length ? defaultWeekdays : [1, 2, 3, 4, 5],
+  );
+  const [weekInputs, setWeekInputs] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      items.map((item) => {
+        const inferred = inferExerciseWeek(item);
+        return [item.id, inferred !== null ? String(inferred) : ""];
+      }),
+    ),
+  );
+  const [busy, setBusy] = useState(false);
+
+  const selectedItems = useMemo(
+    () => items.filter((item) => selected.includes(item.id)),
+    [items, selected],
+  );
+
+  const weekOverrides = useMemo(() => {
+    const out: Record<string, number | null> = {};
+    for (const item of selectedItems) {
+      const raw = (weekInputs[item.id] ?? "").trim();
+      if (!raw) {
+        out[item.id] = null;
+      } else {
+        const num = Number(raw);
+        out[item.id] =
+          Number.isInteger(num) && num >= 1 && num <= 999 ? num : null;
+      }
+    }
+    return out;
+  }, [selectedItems, weekInputs]);
+
+  const invalidWeek = selectedItems.some((item) => {
+    const raw = (weekInputs[item.id] ?? "").trim();
+    if (!raw) return false;
+    const num = Number(raw);
+    return !Number.isInteger(num) || num < 1 || num > 999;
+  });
+
+  const preview = useMemo(() => {
+    if (!selectedItems.length || !startDate) return [];
+    return suggestPracticeSchedule(selectedItems, {
+      startDate,
+      weekdays,
+      weekOverrides,
+    });
+  }, [selectedItems, startDate, weekdays, weekOverrides]);
+
+  const previewById = useMemo(
+    () => new Map(preview.map((row) => [row.id, row])),
+    [preview],
+  );
+
+  const toggleDay = (dayNum: number) => {
+    setWeekdays((prev) =>
+      prev.includes(dayNum)
+        ? prev.length > 1
+          ? prev.filter((d) => d !== dayNum)
+          : prev
+        : [...prev, dayNum].sort((a, b) => a - b),
+    );
+  };
+
+  const toggleItem = (id: string) => {
+    setSelected((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
+
+  return (
+    <Modal
+      title="Schedule existing exercises"
+      close={close}
+      wide
+      lockClose={busy}
+    >
+      <div className="stack">
+        <p className="text-sm muted">
+          Assign suggested practice dates to unscheduled exercises. Existing
+          scheduled dates, answers, drafts, attempt history, and completion
+          status are never changed.
+        </p>
+
+        <div className="pair">
+          <label>
+            Start date
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+            />
+          </label>
+          <div className="stack !gap-1">
+            <span className="text-xs font-medium">Practice days</span>
+            <div className="row wrap !gap-1.5" role="group" aria-label="Preferred practice days">
+              {WEEKDAY_OPTIONS.map(([dayNum, label]) => (
+                <button
+                  key={dayNum}
+                  type="button"
+                  className={
+                    "btn text-xs !px-2.5 !py-1 " +
+                    (weekdays.includes(dayNum) ? "primary" : "secondary")
+                  }
+                  aria-pressed={weekdays.includes(dayNum)}
+                  onClick={() => toggleDay(dayNum)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="row wrap !gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => setSelected(items.map((i) => i.id))}
+          >
+            Select all
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => setSelected([])}
+          >
+            Clear selection
+          </Button>
+          <small className="muted tabular">
+            {selectedItems.length} of {items.length} selected
+          </small>
+        </div>
+
+        <div className="overflow-x-auto max-h-[300px] overflow-y-auto border border-[var(--line)] rounded-[var(--radius-sm)]">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left border-b border-[var(--line)]">
+                <th className="p-2 w-8">
+                  <span className="sr-only">Include</span>
+                </th>
+                <th className="p-2">Exercise</th>
+                <th className="p-2 w-24">Week</th>
+                <th className="p-2 w-32">Suggested date</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => {
+                const checked = selected.includes(item.id);
+                const plan = previewById.get(item.id);
+                const inferred = inferExerciseWeek(item);
+                return (
+                  <tr
+                    key={item.id}
+                    className="border-b border-[var(--line)] last:border-b-0"
+                  >
+                    <td className="p-2">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        aria-label={`Select ${item.title}`}
+                        onChange={() => toggleItem(item.id)}
+                      />
+                    </td>
+                    <td className="p-2">
+                      <div className="font-medium">{item.title}</div>
+                      {item.week == null && inferred !== null && (
+                        <small className="muted">
+                          Detected from title: Week {inferred}
+                        </small>
+                      )}
+                    </td>
+                    <td className="p-2">
+                      <input
+                        type="number"
+                        min={1}
+                        max={999}
+                        aria-label={`Week number for ${item.title}`}
+                        placeholder="—"
+                        value={weekInputs[item.id] ?? ""}
+                        onChange={(e) =>
+                          setWeekInputs((prev) => ({
+                            ...prev,
+                            [item.id]: e.target.value,
+                          }))
+                        }
+                      />
+                    </td>
+                    <td className="p-2 tabular">
+                      {checked && plan ? plan.date : "—"}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        {invalidWeek && (
+          <small role="alert" className="danger-text">
+            Week numbers must be whole numbers between 1 and 999 (or blank).
+          </small>
+        )}
+
+        <div className="row justify-end !gap-2">
+          <Button type="button" variant="ghost" disabled={busy} onClick={close}>
+            Cancel
+          </Button>
+          <Button
+            disabled={busy || !preview.length || !startDate || invalidWeek}
+            onClick={async () => {
+              if (busy || !preview.length || !startDate || invalidWeek) return;
+              setBusy(true);
+              let saved = 0;
+              let failed = 0;
+              const byId = new Map(items.map((item) => [item.id, item]));
+              for (const row of preview) {
+                const orig = byId.get(row.id);
+                if (!orig || orig.scheduled_date) continue;
+                const patch: { scheduled_date: string; week?: number | null } = {
+                  scheduled_date: row.date,
+                };
+                if ((orig.week ?? null) !== (row.week ?? null)) {
+                  patch.week = row.week ?? null;
+                }
+                const ok = await save(
+                  "practice/" + row.id,
+                  patch,
+                  "PATCH",
+                  false,
+                );
+                if (ok) saved++;
+                else failed++;
+              }
+              await qc.invalidateQueries({
+                predicate: (q) =>
+                  ["practice", "analytics", "search"].includes(
+                    String(q.queryKey[0]).split(/[/?]/)[0],
+                  ),
+              });
+              setBusy(false);
+              if (failed > 0) {
+                toast.warning(
+                  `Scheduled ${saved} exercise${saved === 1 ? "" : "s"}. ${failed} could not be updated — please retry.`,
+                );
+              } else {
+                toast.success(
+                  `Scheduled ${saved} exercise${saved === 1 ? "" : "s"}.`,
+                );
+                close();
+              }
+            }}
+          >
+            {busy ? "Scheduling…" : `Apply schedule (${preview.length})`}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 const PRACTICE_TABS = [
   "all",
   "coding",
@@ -630,11 +922,13 @@ type PracticeTab = (typeof PRACTICE_TABS)[number];
 export default function Practice({ lesson }: { lesson?: Lesson }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [add, setAdd] = useState(false);
+  const [schedulingExisting, setSchedulingExisting] = useState(false);
   const [editing, setEditing] = useState<PracticeItem | null>(null);
   const [tab, setTab] = useState<PracticeTab>("all");
   const [search, setSearch] = useState("");
   const [topicFilter, setTopicFilter] = useState("");
   const today = studyToday();
+  const weekEnd = shiftCalendarDate(today, 6);
   const [statusFilter, setStatusFilter] = useState<string>(
     "all",
   );
@@ -645,6 +939,7 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
 
   const { data, error } = useData<PracticeItem[]>("practice");
   const attempts = useData<AttemptItem[]>("attempts");
+  const prefs = useData<Prefs>("users/me/preferences", !lesson);
   const requestedItem = !lesson ? searchParams.get("item") || "" : "";
 
   useEffect(() => {
@@ -694,8 +989,10 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
     if (tab === "assignments" && t.kind !== "Assignment") return false;
     if (tab === "milestones" && t.kind !== "Project milestone") return false;
     if (statusFilter === "today" && (t.done || t.scheduled_date !== today)) return false;
+    if (statusFilter === "this_week" && (t.done || !t.scheduled_date || t.scheduled_date < today || t.scheduled_date > weekEnd)) return false;
     if (statusFilter === "overdue" && (t.done || !t.scheduled_date || t.scheduled_date >= today)) return false;
     if (statusFilter === "upcoming" && (t.done || !t.scheduled_date || t.scheduled_date <= today)) return false;
+    if (statusFilter === "unscheduled" && (t.done || Boolean(t.scheduled_date))) return false;
     if (statusFilter === "open" && t.done) return false;
     if (statusFilter === "done" && !t.done) return false;
     if (q && !`${t.title} ${t.topic || ""} ${t.kind}`.toLowerCase().includes(q))
@@ -705,6 +1002,7 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
 
   const openCount = data?.filter((t) => !t.done).length || 0;
   const doneCount = data?.filter((t) => t.done).length || 0;
+  const unscheduledItems = data?.filter((t) => !t.done && !t.scheduled_date) || [];
 
   return (
     <div className="stack">
@@ -719,6 +1017,15 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
             </p>
           </div>
         )}
+        {!lesson && unscheduledItems.length > 0 && (
+          <Button
+            variant="secondary"
+            onClick={() => setSchedulingExisting(true)}
+          >
+            <CalendarClock />
+            Schedule existing exercises
+          </Button>
+        )}
         <Button onClick={() => setAdd(true)}>
           <Plus />
           Add practice
@@ -732,6 +1039,7 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
           ["today","Today",data.filter(p=>!p.done && p.scheduled_date===today).length],
           ["overdue","Overdue",data.filter(p=>!p.done && p.scheduled_date && p.scheduled_date<today).length],
           ["upcoming","Upcoming",data.filter(p=>!p.done && p.scheduled_date && p.scheduled_date>today).length],
+          ["unscheduled","Unscheduled",unscheduledItems.length],
           ["done","Completed",doneCount],
         ] as const).map(([id,label,n])=>
           <button key={id} aria-pressed={statusFilter===id} onClick={()=>{
@@ -817,8 +1125,10 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
           >
             <option value="all">All statuses</option>
             <option value="today">Today</option>
+            <option value="this_week">Current week</option>
             <option value="overdue">Overdue</option>
             <option value="upcoming">Upcoming</option>
+            <option value="unscheduled">Unscheduled</option>
             <option value="open">Incomplete</option>
             <option value="done">Completed</option>
           </select>
@@ -883,7 +1193,16 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
                     {t.title}
                   </span>
                 </label>
-                <small>{[t.kind, t.topic, t.week && "Week "+t.week, t.scheduled_date].filter(Boolean).join(" · ")}</small>
+                <small>{[
+                  t.kind,
+                  t.topic,
+                  t.week
+                    ? "Week " + t.week
+                    : !t.scheduled_date && inferExerciseWeek(t) !== null
+                      ? `Detected: Week ${inferExerciseWeek(t)}`
+                      : "",
+                  t.scheduled_date,
+                ].filter(Boolean).join(" · ")}</small>
                 <div className="row !gap-0">
                   <Icon
                     title="Edit practice"
@@ -1084,6 +1403,14 @@ export default function Practice({ lesson }: { lesson?: Lesson }) {
             setAdd(false);
             setEditing(null);
           }}
+        />
+      )}
+      {schedulingExisting && unscheduledItems.length > 0 && (
+        <ScheduleExistingModal
+          items={unscheduledItems}
+          today={today}
+          defaultWeekdays={prefs.data?.days || [1, 2, 3, 4, 5]}
+          close={() => setSchedulingExisting(false)}
         />
       )}
     </div>

@@ -1,4 +1,4 @@
-import { capacityError, type Allocation } from "../../lib/plan";
+import { capacityError, distributeMissedTasks, type Allocation } from "../../lib/plan";
 import { countsTowardStudy, taskKinds } from "../../lib/workload";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -31,7 +31,7 @@ import { open } from "../../stores/dialog";
 import { onTabKeyDown } from "../../lib/tabs";
 import { save, useData, remove } from "../../services/api";
 import { download } from "../../services/api";
-import type { Full, Item, Path, PlannedItem, PlannerPreview, Summary } from "../../types";
+import type { Full, Item, Path, PlannedItem, PlannerPreview, SequenceMode, Summary } from "../../types";
 import { instant, isRoutineOccurrence, buildStudyCalendar, compareTasks, deviceZone, formatClock, parseClock, timeLabel, validateTiming, type Timing } from "../../lib/studySchedule";
 import { formatDurationMinutes, pluralize } from "../../lib/format";
 import { calendarDates, formatCalendarDate } from "../../lib/date";
@@ -296,13 +296,36 @@ function Generate({ close }: { close: () => void }) {
   const [sourceId, setSource] = useState("");
   const selectedSource = sourceId || (paths.data?.length ? "path_id/"+paths.data[0].id : "course_id/"+courses.data?.[0]?.id);
   const [sourceType, selectedId] = selectedSource.split("/");
-  const ids = sourceType === "path_id" ? paths.data?.find(p=>p.id===selectedId)?.courses : [selectedId];
+  const selectedPath = sourceType === "path_id" ? paths.data?.find(p=>p.id===selectedId) : undefined;
+  const ids = selectedPath ? selectedPath.courses : [selectedId];
+  const hasExplicitPrereqs = Boolean(
+    selectedPath?.entries?.some((e) => Array.isArray(e.prerequisites) && e.prerequisites.length > 0),
+  );
   const future = schedule.data?.filter(t => !t.done && t.course_id && ids?.includes(t.course_id) && t.date && t.date >= day()) || [];
-  const matching = future.some(t => isRoutineOccurrence(t.id) && !t.lesson_id && countsTowardStudy(t.kind));
+  const matchingCourseIds = new Set(
+    future.filter(t => isRoutineOccurrence(t.id) && !t.lesson_id && countsTowardStudy(t.kind)).map(t => t.course_id!),
+  );
+  const matching = matchingCourseIds.size > 0;
+  const hasMultipleMatchingRoutines = sourceType === "path_id" && matchingCourseIds.size > 1;
+  const recommendedSequence: SequenceMode = hasMultipleMatchingRoutines
+    ? hasExplicitPrereqs
+      ? "prerequisites"
+      : "parallel"
+    : "strict";
+  const [sequenceMode, setSequenceMode] = useState<SequenceMode>(recommendedSequence);
+  useEffect(() => {
+    setSequenceMode((prev) => {
+      if (options.sequence_mode) return prev;
+      return recommendedSequence;
+    });
+  }, [recommendedSequence, options.sequence_mode]);
   const replacements = future.filter(t=>t.generated && t.date! > day());
 
   const error = previewData && capacityError(items,previewData.capacity);
   const total = items.reduce((n,i)=>n+i.minutes,0);
+  const allocatedLessons = previewData?.allocated_minutes ?? items.filter((it) => it.kind !== "Revision").reduce((n, i) => n + i.minutes, 0);
+  const unallocatedMinutes = previewData ? Math.max(0, previewData.required_minutes - allocatedLessons) : 0;
+  const unusedCapacity = previewData?.unused_capacity_minutes ?? (previewData ? Math.max(0, previewData.available_minutes - total) : 0);
   const needsConsent = previewData && (previewData.unrealistic || previewData.replaceIds.length > 0);
   const defaultEnd = day(new Date(Date.now() + 28 * 86400000));
 
@@ -324,7 +347,8 @@ function Generate({ close }: { close: () => void }) {
               fallback: Number(f.get("fallback") || 20),
               include_optional: f.has("include_optional"),
               include_revision: f.has("include_revision"),
-              respect_prerequisites: f.has("respect_prerequisites"),
+              sequence_mode: sequenceMode,
+              respect_prerequisites: sequenceMode !== "parallel",
             };
             setOptions(input);
             accept(false);
@@ -421,10 +445,46 @@ function Generate({ close }: { close: () => void }) {
               defaultValue={Number(options.fallback || 20)}
             />
           </label>
-          <label className="row text-sm">
-            <input type="checkbox" name="respect_prerequisites" defaultChecked={options.respect_prerequisites !== false} />
-            Follow the recommended course order
-          </label>
+          {sourceType === "path_id" && (
+            <fieldset className="card stack !gap-2">
+              <legend className="text-sm font-medium">Course sequencing</legend>
+              {([
+                [
+                  "parallel",
+                  "Parallel courses",
+                  "Let independent courses fill their matching study blocks at the same time while keeping lessons ordered within each course.",
+                ],
+                [
+                  "prerequisites",
+                  "Respect explicit prerequisites",
+                  "Wait only for declared prerequisites in this path. Independent courses can still progress in parallel.",
+                ],
+                [
+                  "strict",
+                  "Follow the recommended course order",
+                  "Finish scheduling each course before moving on to lessons from the next course.",
+                ],
+              ] as const).map(([val, label, desc]) => (
+                <label key={val} className="row items-start !gap-2 text-sm cursor-pointer">
+                  <input
+                    type="radio"
+                    name="sequence_mode"
+                    value={val}
+                    checked={sequenceMode === val}
+                    onChange={() => setSequenceMode(val)}
+                    className="mt-1"
+                  />
+                  <span className="stack !gap-0.5">
+                    <span className="font-medium">
+                      {label}
+                      {hasMultipleMatchingRoutines && val === recommendedSequence ? " (Recommended)" : ""}
+                    </span>
+                    <small className="muted">{desc}</small>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
           <label className="row text-sm">
             <input type="checkbox" name="include_revision" defaultChecked={!!options.include_revision} disabled={mode === "fill"} />
             Include a daily revision block when flashcards are due
@@ -444,7 +504,10 @@ function Generate({ close }: { close: () => void }) {
             <div className="card row" role="alert">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <div className="text-sm tabular">
-                {previewData.required_minutes} min requested · {previewData.available_minutes} min available.
+                {formatDurationMinutes(previewData.required_minutes)} required ·{" "}
+                {formatDurationMinutes(previewData.available_minutes)} available ·{" "}
+                {formatDurationMinutes(allocatedLessons)} allocated ·{" "}
+                {formatDurationMinutes(unallocatedMinutes)} unallocated.
                 Extend the date range or adjust your study schedule.
               </div>
             </div>
@@ -454,10 +517,27 @@ function Generate({ close }: { close: () => void }) {
               • {w}
             </small>
           ))}
-          <small className="tabular">
-            {total} min · {items.length} proposed blocks · Skipped {previewData.skipped_completed} completed &{" "}
-            {previewData.skipped_scheduled} already scheduled
-          </small>
+          <div className="card stack !gap-1 text-xs tabular">
+            <div className="row wrap !gap-x-4 !gap-y-1">
+              <span><strong>{formatDurationMinutes(previewData.required_minutes)}</strong> required</span>
+              <span><strong>{formatDurationMinutes(previewData.available_minutes)}</strong> available</span>
+              <span><strong>{formatDurationMinutes(allocatedLessons)}</strong> allocated</span>
+              {unallocatedMinutes > 0 && (
+                <span><strong>{formatDurationMinutes(unallocatedMinutes)}</strong> unallocated</span>
+              )}
+              {unusedCapacity > 0 && (
+                <span><strong>{formatDurationMinutes(unusedCapacity)}</strong> unused matching capacity</span>
+              )}
+            </div>
+            <small>
+              {items.length} proposed blocks · Skipped {previewData.skipped_completed} completed &amp;{" "}
+              {previewData.skipped_scheduled} already scheduled
+              {previewData.skipped_optional ? ` · Excluded ${previewData.skipped_optional} optional` : ""}
+            </small>
+            {unusedCapacity > 0 && previewData.unused_reason && (
+              <small className="muted">{previewData.unused_reason}</small>
+            )}
+          </div>
 
           {!items.length && !previewData.unrealistic && (
             <p className="text-sm">No remaining lessons need scheduling.</p>
@@ -544,6 +624,143 @@ function Generate({ close }: { close: () => void }) {
   );
 }
 
+function RecoverOverdueModal({
+  overdue,
+  allTasks,
+  today,
+  prefs,
+  close,
+}: {
+  overdue: Task[];
+  allTasks: Task[];
+  today: string;
+  prefs?: Prefs;
+  close: () => void;
+}) {
+  const [action, setAction] = useState<"distribute" | "reschedule" | "backlog">("distribute");
+  const [targetDate, setTargetDate] = useState(today);
+  const [selected, setSelected] = useState<string[]>(() => overdue.map((t) => t.id));
+  const [busy, setBusy] = useState(false);
+
+  const chosenTasks = overdue.filter((t) => selected.includes(t.id));
+  const existingUsed: Record<string, number> = {};
+  for (const t of allTasks) {
+    if (t.date && countsTowardStudy(t.kind) && !selected.includes(t.id)) {
+      existingUsed[t.date] = (existingUsed[t.date] || 0) + Number(t.minutes || 0);
+    }
+  }
+  const previewRows =
+    action === "distribute"
+      ? distributeMissedTasks(
+          chosenTasks,
+          targetDate,
+          prefs?.days || [1, 2, 3, 4, 5],
+          prefs?.daily || 60,
+          existingUsed,
+        )
+      : chosenTasks.map((task) => ({
+          task,
+          date: action === "backlog" ? "" : targetDate,
+        }));
+
+  return (
+    <Modal title="Recover missed study tasks" close={close} wide lockClose={busy}>
+      <div className="stack">
+        <p className="text-sm muted m-0">
+          Review how your overdue untimed tasks will move before confirming. Nothing is deleted.
+        </p>
+        <div className="pair">
+          <label>
+            Action
+            <select
+              value={action}
+              onChange={(e) => setAction(e.target.value as "distribute" | "reschedule" | "backlog")}
+            >
+              <option value="distribute">Distribute across available future study slots</option>
+              <option value="reschedule">Reschedule all to one date</option>
+              <option value="backlog">Move to backlog (no date)</option>
+            </select>
+          </label>
+          {action !== "backlog" && (
+            <label>
+              {action === "distribute" ? "Start date" : "Target date"}
+              <input
+                type="date"
+                min={today}
+                value={targetDate}
+                onChange={(e) => setTargetDate(e.target.value || today)}
+              />
+            </label>
+          )}
+        </div>
+        <div className="max-h-64 overflow-y-auto stack !gap-1">
+          {overdue.map((t) => {
+            const checked = selected.includes(t.id);
+            const row = previewRows.find((r) => r.task.id === t.id);
+            return (
+              <label key={t.id} className="line row wrap text-sm">
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() =>
+                    setSelected((prev) =>
+                      prev.includes(t.id) ? prev.filter((id) => id !== t.id) : [...prev, t.id],
+                    )
+                  }
+                />
+                <span className="grow min-w-0 truncate">{t.title}</span>
+                <small className="tabular muted">
+                  {formatDurationMinutes(t.minutes)} · {t.date}
+                  {checked && row
+                    ? action === "backlog"
+                      ? " → Backlog"
+                      : ` → ${row.date}`
+                    : ""}
+                </small>
+              </label>
+            );
+          })}
+        </div>
+        <div className="row wrap justify-end !gap-2">
+          <Button type="button" variant="ghost" disabled={busy} onClick={close}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            disabled={busy || !previewRows.length}
+            onClick={async () => {
+              setBusy(true);
+              let updated = 0;
+              for (const row of previewRows) {
+                const nextDate = action === "backlog" ? null : row.date;
+                const ok = await save("tasks/" + row.task.id, { date: nextDate }, "PATCH", false);
+                if (ok) updated++;
+              }
+              setBusy(false);
+              if (updated) {
+                toast.success(
+                  action === "backlog"
+                    ? `Moved ${pluralize(updated, "task")} to backlog`
+                    : `Rescheduled ${pluralize(updated, "task")}`,
+                );
+                close();
+              } else {
+                toast.error("Could not update those tasks. Please retry.");
+              }
+            }}
+          >
+            {busy
+              ? "Updating…"
+              : action === "backlog"
+                ? `Move ${previewRows.length} to backlog`
+                : `Apply to ${previewRows.length} ${previewRows.length === 1 ? "task" : "tasks"}`}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 export default function Planner() {
   const [clock, tick] = useState(Date.now);
   const [taskSaving, waitForTask] = useState(false);
@@ -557,6 +774,7 @@ export default function Planner() {
     [newTaskDate, setNewTaskDate] = useState<string | null>(null),
     [generate, plan] = useState(false),
     [routineModal, setRoutineModal] = useState(false),
+    [recoverOpen, setRecoverOpen] = useState(false),
     [offset, shift] = useState(0),
     [dragId, setDragId] = useState<string | null>(null),
     [dragDay, setDragDay] = useState<string | null>(null);
@@ -625,15 +843,7 @@ export default function Planner() {
         {overdueCount > 0 && (
           <Button
             variant="secondary"
-            onClick={async () => {
-              const res = await save<{ moved: number }>(
-                "planner/recover",
-                { start: today },
-                "POST",
-              );
-              if (res)
-                toast.success(`Rescheduled ${pluralize(res.moved, "overdue task")}`);
-            }}
+            onClick={() => setRecoverOpen(true)}
           >
             <RotateCcw />
             Recover {overdueCount} untimed
@@ -922,6 +1132,15 @@ export default function Planner() {
       {data ? <Tasks items={items} edit={set} /> : <ListPageSkeleton kind="planner" section error={error} />}
       {generate && <Generate close={() => plan(false)} />}
       {routineModal && <Routines close={() => setRoutineModal(false)} />}
+      {recoverOpen && data && (
+        <RecoverOverdueModal
+          overdue={data.filter((t) => t.date && t.date < today && !t.done && t.startMinute == null)}
+          allTasks={data}
+          today={today}
+          prefs={prefs.data}
+          close={() => setRecoverOpen(false)}
+        />
+      )}
 
       {edit !== undefined && (
         <Modal

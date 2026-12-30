@@ -79,3 +79,136 @@ test("configured zone survives device offset differences across midnight, year a
     assert.deepEqual(calendarDates(2,"2028-02-29"),["2028-02-29","2028-03-01"]);
   } finally { setStudyZone(); }
 });
+
+test("fillBlocks supports parallel, prerequisites, and strict course ordering with honest unused capacity", async () => {
+  const { fillBlocks } = await import("../src/lib/plan.ts");
+  const rows = [
+    { id: "routine-python-2027-01-04", title: "Python block", kind: "Study", courseId: "python", date: "2027-01-04", startMinute: 540, minutes: 60 },
+    { id: "routine-dsa-2027-01-04", title: "DSA block", kind: "Study", courseId: "dsa", date: "2027-01-04", startMinute: 600, minutes: 60 },
+    { id: "routine-fastapi-2027-01-04", title: "FastAPI block", kind: "Study", courseId: "fastapi", date: "2027-01-04", startMinute: 660, minutes: 60 },
+  ];
+  const dates = ["2027-01-04"];
+  const lessons = [
+    { course_id: "python", lesson_id: "p1", title: "Python basics", minutes: 90 },
+    { course_id: "dsa", lesson_id: "d1", title: "Arrays", minutes: 45 },
+    { course_id: "fastapi", lesson_id: "f1", title: "Routing", minutes: 30 },
+  ];
+
+  // Parallel mode fills all three matching routine blocks concurrently and preserves 30m overflow for Python.
+  const parallel = fillBlocks(rows, dates, lessons, "parallel");
+  assert.equal(parallel.available, 180);
+  assert.equal(parallel.allocated, 135);
+  assert.equal(parallel.unused, 45);
+  assert.equal(parallel.overflow, 30);
+  assert.deepEqual(
+    parallel.items.map((i) => [i.course_id, i.lesson_id, i.minutes]),
+    [
+      ["python", "p1", 60],
+      ["dsa", "d1", 45],
+      ["fastapi", "f1", 30],
+    ],
+  );
+  assert.match(parallel.unusedReason, /do not match|unused/i);
+
+  // Prerequisites mode blocks FastAPI (depends on Python still having 30m left) while letting DSA proceed.
+  const prereq = fillBlocks(rows, dates, lessons, "prerequisites", { fastapi: ["python"] });
+  assert.deepEqual(
+    prereq.items.map((i) => [i.course_id, i.lesson_id, i.minutes]),
+    [
+      ["python", "p1", 60],
+      ["dsa", "d1", 45],
+    ],
+  );
+  assert.equal(prereq.allocated, 105);
+  assert.equal(prereq.unused, 75);
+  assert.equal(prereq.overflow, 60);
+  assert.match(prereq.unusedReason, /prerequisites/i);
+
+  // When Python finishes inside its block, FastAPI proceeds in prerequisites mode.
+  const prereqUnblocked = fillBlocks(
+    rows,
+    dates,
+    [{ ...lessons[0], minutes: 40 }, lessons[1], lessons[2]],
+    "prerequisites",
+    { fastapi: ["python"] },
+  );
+  assert.equal(prereqUnblocked.overflow, 0);
+  assert.equal(prereqUnblocked.items.filter((i) => i.course_id === "fastapi").length, 1);
+  assert.match(prereqUnblocked.unusedReason, /All pending lessons fit/i);
+
+  // Strict mode holds back DSA and FastAPI blocks until Python is fully scheduled.
+  const strict = fillBlocks(rows, dates, lessons, "strict");
+  assert.deepEqual(
+    strict.items.map((i) => [i.course_id, i.lesson_id, i.minutes]),
+    [["python", "p1", 60]],
+  );
+  assert.equal(strict.allocated, 60);
+  assert.equal(strict.unused, 120);
+  assert.equal(strict.overflow, 105);
+  assert.match(strict.unusedReason, /Strict course sequence/i);
+
+  // 12-lesson cap per block reports honest slot limit reason when overflow remains.
+  const manyLessons = Array.from({ length: 14 }, (_, idx) => ({
+    course_id: "dsa",
+    lesson_id: "l" + idx,
+    title: "Micro " + idx,
+    minutes: 2,
+  }));
+  const capped = fillBlocks([rows[1]], dates, manyLessons, "parallel");
+  assert.equal(capped.items.length, 12);
+  assert.equal(capped.allocated, 24);
+  assert.equal(capped.overflow, 4);
+  assert.match(capped.unusedReason, /12-lesson limit/i);
+});
+
+test("distributeMissedTasks spreads overdue work across active weekdays without dropping tasks", async () => {
+  const { distributeMissedTasks } = await import("../src/lib/plan.ts");
+  const overdue = [
+    { id: "t1", minutes: 30, kind: "Study" },
+    { id: "t2", minutes: 40, kind: "Lesson" },
+    { id: "t3", minutes: 30, kind: "Practice" },
+    { id: "t4", minutes: 20, kind: "Personal" },
+  ];
+  // 2027-01-04 is Monday. Weekdays Mon/Wed/Fri (1, 3, 5), daily limit 60m, Monday already uses 20m.
+  const plan = distributeMissedTasks(overdue, "2027-01-04", [1, 3, 5], 60, { "2027-01-04": 20 });
+  assert.equal(plan.length, 4);
+  const byId = Object.fromEntries(plan.map((p) => [p.task.id, p.date]));
+  assert.equal(byId.t1, "2027-01-04"); // 20 + 30 <= 60
+  assert.equal(byId.t2, "2027-01-06"); // Wed (Mon only has 10m left)
+  assert.equal(byId.t3, "2027-01-08"); // Fri (Wed only has 20m left)
+  assert.equal(byId.t4, "2027-01-04"); // Personal does not count toward study limit
+});
+
+test("inferExerciseWeek, practiceOrder, and suggestPracticeSchedule preserve legacy hints safely", async () => {
+  const { inferExerciseWeek, practiceOrder, suggestPracticeSchedule } = await import("../src/lib/workload.ts");
+  assert.equal(inferExerciseWeek({ title: "W10: Graphs", week: null }), 10);
+  assert.equal(inferExerciseWeek({ title: "Week 2 - Loops", week: null }), 2);
+  assert.equal(inferExerciseWeek({ title: "W9: Legacy", week: 1 }), 1);
+  assert.equal(inferExerciseWeek({ title: "General drill", week: null }), null);
+
+  const w2 = { title: "W2: Strings", done: false, week: null };
+  const w10 = { title: "W10: Trees", done: false, week: null };
+  const doneW1 = { title: "W1: Intro", done: true, week: 1 };
+  assert.ok(practiceOrder(w2, w10) < 0);
+  assert.ok(practiceOrder(w10, doneW1) < 0);
+
+  const items = [
+    { id: "a", title: "W3: FastAPI", week: null, done: false, scheduled_date: null },
+    { id: "b", title: "W2: Functions", week: null, done: false, scheduled_date: null },
+    { id: "c", title: "Unnumbered", week: null, done: false, scheduled_date: null },
+  ];
+  const snapshot = JSON.stringify(items);
+  // 2027-01-04 is Mon; preferred days Mon/Wed/Fri (1, 3, 5).
+  const suggested = suggestPracticeSchedule(items, {
+    startDate: "2027-01-04",
+    weekdays: [1, 3, 5],
+    weekOverrides: { c: 2 },
+  });
+  assert.equal(JSON.stringify(items), snapshot); // input never mutated
+  assert.deepEqual(suggested, [
+    { id: "b", date: "2027-01-04", week: 2 }, // Week 2 (offset 0), first slot Mon
+    { id: "c", date: "2027-01-06", week: 2 }, // Week 2 (offset 0), second slot Wed
+    { id: "a", date: "2027-01-11", week: 3 }, // Week 3 (offset 1), first slot next Mon
+  ]);
+});
+

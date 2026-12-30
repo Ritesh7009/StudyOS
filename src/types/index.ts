@@ -195,7 +195,10 @@ export type AnalyticsData = {
   recent_notes: Item[];
   recent_bookmarks: (Item & {course_id:string;lesson_id:string})[];
   next_review?: string;
+  course_time?: { course_id: string; title: string; seconds: number; archived: boolean }[];
+  unattributed_seconds?: number;
 };
+export type SequenceMode = "parallel" | "prerequisites" | "strict";
 export type PlannedItem = {
   blockId?: string;
   slot?: number;
@@ -218,6 +221,11 @@ export type PlannerPreview = {
   available_minutes: number;
   skipped_completed: number;
   skipped_scheduled: number;
+  skipped_optional?: number;
+  allocated_minutes?: number;
+  unused_capacity_minutes?: number;
+  unused_reason?: string;
+  sequence_mode?: SequenceMode;
 };
 
 export function progress(lessons: Lesson[]) {

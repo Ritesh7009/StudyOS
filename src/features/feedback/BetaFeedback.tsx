@@ -253,7 +253,30 @@ export default function BetaFeedback() {
               toast.success("Copied to clipboard");
             } catch { toast.error("Clipboard unavailable. Select the text to copy it."); }
           }}>Copy reviewed report</Button>
-          {canEmail && report.trim() && <a className="btn secondary" href={"mailto:"+support+"?subject=Currio%20feedback&body="+encodeURIComponent(redactReport(report))}>Open email draft</a>}
+          {canEmail && report.trim() ? (
+            <div className="stack !gap-1.5">
+              <a
+                className="btn secondary"
+                href={
+                  "mailto:" +
+                  support +
+                  "?subject=Currio%20feedback&body=" +
+                  encodeURIComponent(redactReport(report))
+                }
+              >
+                Open email draft
+              </a>
+              <small className="muted">
+                Your email application will open. Review and send the report.
+              </small>
+            </div>
+          ) : (
+            <small className="muted">
+              No support email is configured in this build. Use Copy reviewed
+              report above, or download the sanitized Markdown or JSON export
+              from this page.
+            </small>
+          )}
         </div>
       </Modal>}
       <header className="row wrap !gap-3">

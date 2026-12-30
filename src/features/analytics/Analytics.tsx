@@ -421,6 +421,65 @@ export default function Analytics() {
         </div>
       </div>
 
+      {((data.course_time?.length || 0) > 0 ||
+        (data.unattributed_seconds || 0) > 0) &&
+        (() => {
+          const courseRows = data.course_time || [];
+          const unattributed = data.unattributed_seconds || 0;
+          const totalSeconds =
+            courseRows.reduce((sum, c) => sum + c.seconds, 0) + unattributed;
+          return (
+            <section className="card stack">
+              <div className="stack !gap-0.5">
+                <small className="uppercase tracking-wider">
+                  Recorded time distribution
+                </small>
+                <h2>Time by course</h2>
+              </div>
+              <div className="stack">
+                {courseRows.map((c) => {
+                  const pct =
+                    totalSeconds > 0
+                      ? Math.round((c.seconds * 100) / totalSeconds)
+                      : 0;
+                  return (
+                    <div key={c.course_id} className="stack !gap-1">
+                      <div className="row text-sm wrap !gap-2">
+                        <span className="grow font-medium truncate">
+                          {c.title}
+                          {c.archived ? " (Archived)" : ""}
+                        </span>
+                        <span className="tabular">
+                          {mins(c.seconds)} ({pct}%)
+                        </span>
+                      </div>
+                      <progress value={c.seconds} max={Math.max(1, totalSeconds)} className="w-full" />
+                    </div>
+                  );
+                })}
+                {unattributed > 0 && (
+                  <div className="stack !gap-1">
+                    <div className="row text-sm wrap !gap-2">
+                      <span className="grow font-medium muted">Unassigned</span>
+                      <span className="tabular">
+                        {mins(unattributed)} (
+                        {totalSeconds > 0
+                          ? Math.round((unattributed * 100) / totalSeconds)
+                          : 0}
+                        %)
+                      </span>
+                    </div>
+                    <progress value={unattributed} max={Math.max(1, totalSeconds)} className="w-full" />
+                    <small className="muted">
+                      Study sessions logged without a linked course or lesson.
+                    </small>
+                  </div>
+                )}
+              </div>
+            </section>
+          );
+        })()}
+
       {data.topic_mastery.length > 0 && (
         <section className="card stack">
           <h2>Topic mastery</h2>
