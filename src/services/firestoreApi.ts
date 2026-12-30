@@ -622,9 +622,11 @@ export async function deleteModuleCascade(
 
 export async function clearGeneratedTasks(): Promise<{ deleted: number }> {
   const userId = uid();
-  const tasks = await listAllCol(userId, "tasks");
+  // Read fresh before deleting: another device may just have paused a course.
+  const [tasks, courses] = await Promise.all([listAllCol(userId, "tasks"), listAllCol(userId, "courses")]);
+  const archived = archivedCourseIds(courses);
   const ops: BatchOp[] = tasks
-    .filter((t) => !t.done && generatedTask(String(t.id)))
+    .filter(t => !t.done && inSchedule(t, archived) && generatedTask(String(t.id)))
     .map((t) => ({ type: "delete", ref: userDoc(userId, "tasks", String(t.id)) }));
   await commitOps(ops);
   return { deleted: ops.length };

@@ -378,7 +378,9 @@ test("archiving pauses future work without losing tasks, history or exports", as
   await create("modules/" + module.id + "/lessons", {title:"Video",duration:600});
   const date = "2099-01-05";
   const task = {date, minutes:30, course_id:course.id};
-  const open = await create("tasks", {...task,title:"Pending"});
+  await create("planner/apply", [{...task,title:"Pending"}]);
+  const [open] = await api("tasks");
+  assert.equal(open.generated, true);
   const completed = await create("tasks", {...task,title:"Completed",done:true});
   await create("tasks", {date,title:"Applications",kind:"Career",minutes:20});
   await create("tasks", {date,title:"Appointment",kind:"Personal",minutes:15});
@@ -391,6 +393,7 @@ test("archiving pauses future work without losing tasks, history or exports", as
   assert.equal(active.length,4);
   assert.ok(active.some((t:{id:string}) => t.id === completed.id));
   assert.ok(!active.some((t:{id:string}) => t.id === open.id));
+  assert.equal((await create("planner/clear", {})).deleted, 0);
   const afterArchive = await api("analytics");
   assert.equal(afterArchive.estimated_remaining_seconds,0);
   assert.equal(afterArchive.planned_total_minutes,10);
