@@ -34,6 +34,13 @@ test("production entry, deep links, assets, health, API boundaries and deletion 
   const asset = await get(html.match(/src="(\/assets\/index-.*?\.js)"/)[1]);
   assert.equal(asset.status, 200);
   assert.match(asset.headers.get("cache-control"), /immutable/);
+  assert.equal(asset.headers.get("content-encoding"), "gzip");
+  assert.match(asset.headers.get("vary"), /Accept-Encoding/);
+  const raw = await fetch(asset.url, { headers: { "Accept-Encoding": "identity" } });
+  assert.equal(raw.headers.get("content-encoding"), null);
+  assert.equal(await raw.text(), await asset.text());
+  assert.ok(Number(asset.headers.get("content-length")) < Number(raw.headers.get("content-length")));
+  assert.match((await get("/robots.txt")).headers.get("content-type"), /text\/plain/);
   const worker = await get("/sw.js");
   assert.equal(worker.status, 200);
   assert.equal(worker.headers.get("cache-control"), "no-cache");

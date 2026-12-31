@@ -18,7 +18,7 @@ import { Button } from "../../components/ui/button";
 import { FluidTabs, NumberFlow } from "../../components/ui/flagship";
 import ConsistencyHeatmap from "../../components/ui/ConsistencyHeatmap";
 import { calendarDates, shiftCalendarDate } from "../../lib/date";
-import { day } from "../planner/Planner";
+import { formatCalendarDate as day } from "../../lib/date";
 import { formatDays, formatDurationMinutes, pluralize } from "../../lib/format";
 import type { AnalyticsData, Summary, Item } from "../../types";
 import { Courses } from "../courses/List";

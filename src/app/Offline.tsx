@@ -85,16 +85,19 @@ export function useConnectivity() {
   useEffect(() => {
     if (!online || !user) return;
     const uid = user.id;
+    let active = true;
+    const warnings = new Set<string>();
 
     async function sync(c: OfflineCachedNote) {
       if (c.uid !== uid || c.draft === undefined) return;
       const noteId = c.note.id;
-      if (inFlightRef.current.has(noteId)) return;
-      const lastAttempt = syncAttemptsRef.current.get(noteId) || 0;
+      const key = uid + ":" + noteId;
+      if (inFlightRef.current.has(key)) return;
+      const lastAttempt = syncAttemptsRef.current.get(key) || 0;
       if (Date.now() - lastAttempt < 10_000) return;
 
-      inFlightRef.current.add(noteId);
-      syncAttemptsRef.current.set(noteId, Date.now());
+      inFlightRef.current.add(key);
+      syncAttemptsRef.current.set(key, Date.now());
       const expectedDraft = c.draft;
       const expectedUpdatedAt = c.note.updated_at;
 
@@ -103,24 +106,27 @@ export function useConnectivity() {
           body: expectedDraft,
           modified: expectedUpdatedAt,
         });
+        if (!active || useAuth.getState().user?.id !== uid) return;
         const latest = readOfflineNotes(uid).find((item) => item.entry.note.id === noteId)?.entry;
         if (
-          !latest ||
+          latest &&
           (latest.draft === expectedDraft && latest.note.updated_at === expectedUpdatedAt)
         ) {
           writeOfflineNote({ note, uid });
-          syncAttemptsRef.current.delete(noteId);
+          syncAttemptsRef.current.delete(key);
           void qc.invalidateQueries({
             predicate: (q) => String(q.queryKey[0]).startsWith("notes"),
           });
         }
       } catch {
+        if (!active || useAuth.getState().user?.id !== uid) return;
+        warnings.add("offline-sync-" + key);
         toast.error(
           "Could not merge offline edits to " +
             c.note.title +
             ". Your draft is saved on this device.",
           {
-            id: "offline-sync-" + noteId,
+            id: "offline-sync-" + key,
             duration: Infinity,
             action: {
               label: "Export draft",
@@ -129,11 +135,15 @@ export function useConnectivity() {
           },
         );
       } finally {
-        inFlightRef.current.delete(noteId);
+        inFlightRef.current.delete(key);
       }
     }
 
     readOfflineNotes(uid).forEach(({ entry }) => void sync(entry));
+    return () => {
+      active = false;
+      warnings.forEach(id => toast.dismiss(id));
+    };
   }, [online, user?.id]);
 
   return online;

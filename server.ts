@@ -1,3 +1,4 @@
+import { compressedAssets } from "./server/staticAssets.ts";
 import pkg from "./package.json" with { type: "json" };
 import { accountRoutes } from "./server/accounts.ts";
 import { feedbackRoutes, isFeedbackConfigured, readFeedbackConfig } from "./server/feedback.ts";
@@ -664,6 +665,7 @@ async function start() {
   const useProdStatic = process.env.NODE_ENV === "production" && fs.existsSync(distDir);
   if (process.env.NODE_ENV === "production" && !useProdStatic) throw new Error("Build dist first");
   if (useProdStatic) {
+    app.use(compressedAssets(distDir));
     app.use(express.static(distDir, {
       setHeaders(res, file) {
         const relative = path.relative(distDir, file).split(path.sep).join("/");

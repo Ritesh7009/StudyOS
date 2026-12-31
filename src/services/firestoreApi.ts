@@ -175,6 +175,11 @@ export function clearStudyCache() {
   snapshots.clear();
   lessonCourseCache.clear();
 }
+export function clearAccountCache() {
+  clearStudyCache();
+  processedImportKeys.clear();
+  inFlightImports.clear();
+}
 export const readMetrics = { documents: 0, queries: 0, lessons: 0 };
 function shared(userId: string, name: string, loader: () => Promise<Record<string, unknown>[]>) {
   const key = userId + "/" + name;

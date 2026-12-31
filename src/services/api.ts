@@ -89,7 +89,8 @@ export function accept(s?: Session) {
   else localStorage.removeItem("workspace");
   if (!s || s.user.id !== useAuth.getState().user?.id) {
     qc.clear();
-    if (useAuth.getState().user) void import("./firestoreApi").then(m => m.clearStudyCache());
+    toast.dismiss();
+    if (useAuth.getState().user) void import("./firestoreApi").then(m => m.clearAccountCache());
   }
   useAuth.setState({ user: s?.user, ready: true });
 }
@@ -258,6 +259,7 @@ export async function api<T = unknown>(
     }
     const callOnce = async (forceRefresh: boolean) => {
       const idToken = await fbUser.getIdToken(forceRefresh);
+      if (auth.currentUser !== fbUser) throw Error("Account changed. Reopen feedback.");
       const controller = new AbortController();
       let timedOut = false;
       const timer = setTimeout(() => {
@@ -310,7 +312,9 @@ export async function api<T = unknown>(
   const { firestoreRequest } = await import("./firestoreApi");
   if (!account || account !== auth.currentUser || account.uid !== useAuth.getState().user?.id)
     throw new Error("Account changed. Reopen your workspace.");
-  return firestoreRequest<T>(clean, method, body);
+  const result = await firestoreRequest<T>(clean, method, body);
+  if (auth.currentUser !== account) throw Error("Account changed. Reopen your workspace.");
+  return result;
 }
 
 export function refresh(): Promise<boolean> {
