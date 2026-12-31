@@ -606,13 +606,6 @@ test("runOverdueRecoveryBatch never falls back to zero usage on failed lookup an
           return s;
         },
         studyToday: () => "2026-12-30",
-        loadDateUsage: async (d: string) => {
-          const val = opts.dateUsage?.[d];
-          if (val instanceof Error) throw val;
-          // Like a server query, only include writes committed before this attempt.
-          return (val ?? 0) + writes.filter(w => w.date === d)
-            .reduce((sum, w) => sum + Number(opts.tasks[w.id].minutes), 0);
-        },
         runTx: async (
           fn: Parameters<Parameters<typeof runOverdueRecoveryBatch>[2]["runTx"]>[0],
         ) => {
@@ -623,6 +616,13 @@ test("runOverdueRecoveryBatch never falls back to zero usage on failed lookup an
             attempts++;
             pendingWrite = null;
             const out = await fn({
+              loadDateUsage: async (d: string) => {
+                const val = opts.dateUsage?.[d];
+                if (val instanceof Error) throw val;
+                // Like a server query, only include writes committed before this attempt.
+                return (val ?? 0) + writes.filter(w => w.date === d)
+                  .reduce((sum, w) => sum + Number(opts.tasks[w.id].minutes), 0);
+              },
               getPrefs: async () => prefs,
               getTask: async (id) => {
                 currentId = id;
@@ -914,9 +914,9 @@ test("recovery rechecks target usage on retry and the study date before commit",
         assert.equal(zone, "Asia/Kolkata");
         return rollover && reads ? "2027-01-02" : "2027-01-01";
       },
-      loadDateUsage: async () => reads++ ? 60 : 0,
       runTx: async fn => {
         const tx = {
+          loadDateUsage: async () => reads++ ? 60 : 0,
           getPrefs: async () => ({ daily: 60, days: [5], timezone: "Asia/Kolkata" }),
           getTask: async () => ({ date: "2026-12-29", minutes: 30 }),
           updateTaskDate: () => assert.ok(!rollover && reads === 1),

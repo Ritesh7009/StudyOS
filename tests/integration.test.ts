@@ -589,3 +589,26 @@ test("Auth emulator verifies email, resets password and rejects reused recovery 
   await assert.rejects(signInWithEmailAndPassword(auth, person.email, person.password));
   assert.equal((await signInWithEmailAndPassword(auth, person.email, next)).user.uid, person.uid);
 });
+
+test("single-date recovery respects occupied minutes, archive state and changed preferences", async () => {
+  const root = await login();
+  const date = "2099-01-01";
+  const original = "2020-01-01";
+  await root.update({daily: 30, days: [0,1,2,3,4,5,6]});
+  const tasks = root.collection("tasks");
+  const props = {ownerId:root.id, kind:"Study", title:"Study", minutes:30, done:false, createdAt:new Date(), updatedAt:new Date()};
+  await tasks.doc("target").set({...props, date:original});
+  await tasks.doc("busy").set({...props, courseId:"course", date});
+  const course = root.collection("courses").doc("course");
+  await course.set({ownerId:root.id, archived:false});
+  const run = () => create("planner/recover-batch", {
+    action:"reschedule", items:[{id:"target",date,expected_date:original}],
+  });
+  assert.equal((await run()).unscheduled.length, 1);
+  await course.update({archived:true});
+  await root.update({daily:25});
+  assert.equal((await run()).unscheduled.length, 1);
+  await root.update({daily:30});
+  assert.deepEqual((await run()).recovered, ["target"]);
+  assert.equal((await tasks.doc("target").get()).get("date"), date);
+});

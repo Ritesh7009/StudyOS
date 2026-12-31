@@ -24,6 +24,7 @@ import {
   type Query,
   type QueryDocumentSnapshot,
   type QuerySnapshot,
+  type Transaction,
 } from "firebase/firestore";
 import { readRoutineExport } from "../lib/routineAccess";
 import { validateMcqOptions } from "../lib/validation";
@@ -830,6 +831,33 @@ async function buildCourseFull(
     return { ...m, description: typeof m.description === "string" ? m.description : "", lessons: modLessons };
   });
   return { ...mapDoc(snap.id, snap.data()), modules: fullModules };
+}
+
+// The web SDK cannot attach a query to a transaction. The profile read/write
+// serializes membership changes. Course reads also guard against archive changes.
+async function recoveryUsage(tx: Transaction, userId: string, targetDate: string) {
+  const day = query(userCol(userId, "tasks"),
+    where("ownerId", "==", userId), where("date", "==", targetDate), limit(250));
+  const archived = new Set<string>();
+  const checked = new Set<string>();
+  let used = 0;
+  let page = await getDocsFromServer(day);
+  while (true) {
+    if (page.metadata.hasPendingWrites) throw Error("Wait for pending changes.");
+    const tasks = page.docs.map(row => row.data()).filter(t => !t.cancelled && countsTowardStudy(t.kind));
+    const ids = new Set(tasks.filter(t => !t.done && t.courseId).map(t => String(t.courseId)));
+    await Promise.all([...ids].filter(id => !checked.has(id)).map(async id => {
+      if ((await tx.get(userDoc(userId, "courses", id))).get("archived")) archived.add(id);
+      checked.add(id);
+    }));
+    for (const task of tasks) {
+      if (!inSchedule(task, archived)) continue;
+      if (!Number.isFinite(task.minutes) || task.minutes < 0) throw Error("Invalid task duration.");
+      used += task.minutes;
+    }
+    if (page.size < 250) return used;
+    page = await getDocsFromServer(query(day, startAfter(page.docs[page.size - 1])));
+  }
 }
 
 async function scheduledTasks(userId: string) {
@@ -2623,27 +2651,10 @@ async function request<T>(
         userId,
         parseDate,
         studyToday,
-        loadDateUsage: async (targetDate) => {
-          const day = query(userCol(userId, "tasks"),
-            where("ownerId", "==", userId), where("date", "==", targetDate), limit(250));
-          let used = 0;
-          let page = await getDocsFromServer(day);
-          while (true) {
-            if (page.metadata.hasPendingWrites) throw Error("Wait for pending changes.");
-            for (const row of page.docs) {
-              const t = row.data();
-              if (t.cancelled || !countsTowardStudy(t.kind)) continue;
-              if (!Number.isFinite(t.minutes) || t.minutes < 0) throw Error("Invalid task duration.");
-              used += t.minutes;
-            }
-            if (page.size < 250) break;
-            page = await getDocsFromServer(query(day, startAfter(page.docs[page.size - 1])));
-          }
-          return used;
-        },
         runTx: (fn) =>
           runTransaction(db, async (tx) =>
             fn({
+              loadDateUsage: date => recoveryUsage(tx, userId, date),
               getPrefs: async () => {
                 const profileSnap = await tx.get(doc(db, "users", userId));
                 if (!profileSnap.exists()) throw Error("Study preferences unavailable. Retry.");
@@ -2654,6 +2665,9 @@ async function request<T>(
                 const snap = await tx.get(userDoc(userId, "tasks", id));
                 if (!snap.exists()) return null;
                 const d = snap.data() || {};
+                if (d.courseId && (await tx.get(userDoc(userId, "courses", d.courseId))).get("archived")) {
+                  throw Error("This course was archived. Review your schedule.");
+                }
                 return {
                   ownerId: d.ownerId ? String(d.ownerId) : undefined,
                   done: Boolean(d.done),

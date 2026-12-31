@@ -33,6 +33,7 @@ export type RecoveryTaskSnapshot = {
 };
 
 export type RecoveryTxContext = {
+  loadDateUsage: (targetDate: string) => Promise<number>;
   getPrefs: () => Promise<RecoveryPrefs>;
   getTask: (id: string) => Promise<RecoveryTaskSnapshot | null>;
   updateTaskDate: (id: string, targetDate: string | null) => void;
@@ -49,7 +50,6 @@ export type RecoveryDeps = {
   userId: string;
   parseDate: (raw: string) => string;
   studyToday: (timezone?: string) => string;
-  loadDateUsage: (targetDate: string) => Promise<number>;
   runTx: (fn: (tx: RecoveryTxContext) => Promise<RecoveryTxOutcome>) => Promise<RecoveryTxOutcome>;
 };
 
@@ -74,7 +74,7 @@ export async function runOverdueRecoveryBatch(
   const seen = new Set<string>();
   for (const raw of rawItems) {
     const id = String(raw?.id || "").trim();
-    if (!id || seen.has(id)) {
+    if (!/^[\w-]{1,128}$/.test(id) || seen.has(id)) {
       result.skipped.push({ id: id || "unknown", reason: "Duplicate or invalid task ID." });
       continue;
     }
@@ -169,12 +169,11 @@ export async function runOverdueRecoveryBatch(
           };
         }
 
-
-        if (mode === "distribute" && targetDate && countsTowardStudy(existing.kind || "")) {
+        if (targetDate && countsTowardStudy(existing.kind || "")) {
           if (daily <= 0 || !validDays.length) {
             return {
               status: "unscheduled",
-              reason: "Your study preferences do not allow auto-distribution right now.",
+              reason: "Your study preferences do not allow recovery right now.",
             };
           }
           const weekday = new Date(`${targetDate}T12:00:00Z`).getUTCDay();
@@ -184,14 +183,17 @@ export async function runOverdueRecoveryBatch(
               reason: `Target date ${targetDate} is no longer an active study weekday.`,
             };
           }
-          const used = await deps.loadDateUsage(targetDate).catch(() => NaN);
+          const used = await tx.loadDateUsage(targetDate).catch(() => NaN);
           if (!Number.isFinite(used) || used < 0) {
             return {
               status: "failed",
               reason: `Could not verify existing workload for ${targetDate}. Task was left unchanged — please retry.`,
             };
           }
-          const taskMinutes = Math.max(0, Number(existing.minutes || 0));
+          const taskMinutes = Number(existing.minutes);
+          if (!Number.isFinite(taskMinutes) || taskMinutes < 0) {
+            return { status: "failed", reason: "Check the task duration before recovery." };
+          }
           if (taskMinutes > daily) {
             return {
               status: "unscheduled",
@@ -204,7 +206,6 @@ export async function runOverdueRecoveryBatch(
               reason: `Target date ${targetDate} no longer has capacity.`,
             };
           }
-
         }
 
         if (deps.studyToday(prefs.timezone) !== currentToday) {

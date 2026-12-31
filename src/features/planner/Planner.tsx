@@ -718,10 +718,11 @@ function RecoverOverdueModal({
   const canApply = distribution.allocated.length > 0 && (action !== "distribute" || hasLoadedPrefs);
 
   return (
-    <Modal title="Recover missed study tasks" close={close} wide lockClose={busy}>
+    <Modal title="Recover overdue study tasks" close={close} wide lockClose={busy}>
       <div className="stack">
         <p className="text-sm muted m-0">
           Review how your overdue untimed tasks will move before confirming. Nothing is deleted.
+          {action === "reschedule" && " Study tasks that exceed the daily target or fall on an inactive day will stay overdue."}
         </p>
         {action === "distribute" && !hasLoadedPrefs && (
           <div className="card row wrap justify-between !gap-2" role="alert">
@@ -848,7 +849,7 @@ function RecoverOverdueModal({
                   skipped: Array<{ id: string; reason: string }>;
                   failed: Array<{ id: string; reason: string }>;
                   unscheduled: Array<{ id: string; reason: string }>;
-                }>("planner/recover-batch", payload, "POST", false);
+                }>("planner/recover-batch", payload, "POST");
 
                 if (!res) {
                   setLastSummary("Could not recover tasks right now. Your selection is kept so you can retry.");
@@ -884,10 +885,11 @@ function RecoverOverdueModal({
               if (failedCount) parts.push(`${failedCount} failed`);
               if (unscheduledCount) parts.push(`${unscheduledCount} unscheduled`);
               const summary = parts.join(" · ");
+              const reason = res.unscheduled[0]?.reason || res.changed[0]?.reason;
               setLastSummary(
                 failedCount
                   ? `${summary}. Failed tasks remain selected so you can retry.`
-                  : `${summary}. Unchanged tasks were left untouched.`,
+                  : `${summary}. ${reason || "Unchanged tasks were left untouched."}`,
               );
               setSelected([
                 ...res.failed.map((f) => f.id),

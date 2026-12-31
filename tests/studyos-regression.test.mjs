@@ -150,7 +150,8 @@ test("planner validates date range, skips deleted courses, chunks recover, and s
   const recoverBlock = src.slice(src.indexOf('if (seg[1] === "recover" && method === "POST")'), src.indexOf('if (seg[1] === "clear" && method === "POST")'));
   assert.match(recoverBlock, /items\.slice\(i, i \+ 100\)/);
   assert.match(recoverBlock, /runTransaction\(db/);
-  assert.match(recoverBlock, /getDocsFromServer\(day\)/);
+  assert.match(recoverBlock, /recoveryUsage\(tx, userId, date\)/);
+  assert.match(src, /getDocsFromServer\(day\)/);
   assert.doesNotMatch(recoverBlock, /writeBatch\(/);
 });
 
