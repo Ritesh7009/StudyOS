@@ -652,8 +652,17 @@ app.use((err: unknown, req: Request, res: Response, next: NextFunction): void =>
       res.status(err.status).json({ detail: err.message });
       return;
     }
-    const message = err instanceof Error ? err.message : "Server error.";
-    console.error("[Currio Proxy Error]", message);
+    if (err && typeof err === "object" && "type" in err) {
+      if (err.type === "entity.too.large") {
+        res.status(413).json({ detail: "Request is too large." });
+        return;
+      }
+      if (err.type === "entity.parse.failed") {
+        res.status(400).json({ detail: "Invalid JSON request." });
+        return;
+      }
+    }
+    console.error("[Currio Proxy Error] Unexpected request failure.");
     res.status(500).json({ detail: "Unexpected server error." });
     return;
   }

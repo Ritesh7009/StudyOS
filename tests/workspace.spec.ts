@@ -358,7 +358,7 @@ test("501 cards, multi-page review, search, deck counts and CSV", async ({
       ownerId: uid,
       deckId: i === 500 ? "b" : "a",
       kind: "qa",
-      front: i === 500 ? "=Late card" : "Card " + i,
+      front: i === 500 ? "=Late card" : i === 499 ? "  +1+2" : "Card " + i,
       back: "Answer",
       due_date: i === 500 ? "2020-01-01" : "2099-01-01",
       ease_factor: 2.5,
@@ -382,6 +382,7 @@ test("501 cards, multi-page review, search, deck counts and CSV", async ({
   );
   expect(csv.split("\r\n")).toHaveLength(502);
   expect(csv).toContain("'=Late card");
+  expect(csv).toContain("'  +1+2");
   await page.getByRole("tab", { name: "All Cards", exact: true }).click();
   await button(page, "Show more (50 of 501)").click();
   await expect(page.getByText("Card 94", { exact: true })).toBeVisible();
@@ -1459,6 +1460,10 @@ for (const independent of [false, true]) {
       await expect.poll(async () => (await Promise.all(both.map(p => dialog(p).getByText(/1 unscheduled/).count()))).reduce((a,b)=>a+b)).toBe(1);
       expect((await tasks.where("date","==","2020-01-01").get()).size).toBe(2);
       expect((await tasks.doc("Fixed").get()).get("date")).toBe("2020-01-01");
+      for (const p of both) {
+        if (await dialog(p).count()) await button(p, "Cancel").click();
+        await expect(button(p, "Recover 1 untimed")).toBeVisible();
+      }
     } finally {
       await peer.close();
     }

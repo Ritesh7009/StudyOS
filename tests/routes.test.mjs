@@ -64,6 +64,13 @@ test("production entry, deep links, assets, health, API boundaries and deletion 
     method: "POST", headers: { Origin: "https://example.test", "X-StudyOS": "1" },
   });
   assert.equal(crossSite.status, 403);
+  for (const [body, status] of [["{private-content",400], ["x".repeat(262145),413]]) {
+    const rejected = await fetch("http://127.0.0.1:4193/api/v1/feedback", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-StudyOS":"1" }, body,
+    });
+    assert.equal(rejected.status, status);
+    assert.doesNotMatch(await rejected.text(), /private-content/);
+  }
   const disabled = await fetch("http://127.0.0.1:4193/api/v1/account", {
     method: "DELETE",
     headers: { "X-StudyOS": "1" },
