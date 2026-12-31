@@ -817,6 +817,7 @@
 }
 
 /* ── Shared Controls & Mobile Responsiveness ─────────────────────────────── */
+.dm-mobile-title,
 .dm-mobile-bar,
 .dm-drawer-close,
 .dm-drawer-scrim {
@@ -890,6 +891,10 @@
   .dm-step-counter {
     display: none;
   }
+  .dm-mobile-title {
+    display: block;
+    margin-bottom: -10px;
+  }
   .dm-mobile-bar {
     display: flex;
     align-items: center;
@@ -914,10 +919,13 @@
     z-index: 60;
     border-right: 1px solid var(--edge);
     box-shadow: var(--shadow-menu);
+    visibility: hidden;
+    overscroll-behavior: contain;
     transform: translateX(-104%);
     transition: transform 220ms var(--ease);
   }
   .dm-room.is-drawer-open .dm-outline {
+    visibility: visible;
     transform: translateX(0);
   }
   .dm-room.is-drawer-open .dm-drawer-scrim {
@@ -931,13 +939,20 @@
   .dm-drawer-close {
     display: inline-grid;
     place-items: center;
-    width: 32px;
-    height: 32px;
+    width: 44px;
+    height: 44px;
     border-radius: 7px;
     border: 1px solid var(--edge);
     background: var(--surface);
     color: var(--text);
     flex: none;
+  }
+}
+
+/* A wrapped toolbar can occupy half a landscape phone. */
+@media (max-width: 820px), (max-height: 520px) {
+  .dm-topbar {
+    position: static;
   }
 }
 

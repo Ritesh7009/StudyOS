@@ -1,3 +1,4 @@
+import { observeTheme } from "./lib/theme";
 import { useConnectivity, Offline } from "./app/Offline";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from "react-router-dom";
@@ -32,14 +33,8 @@ window.addEventListener("vite:preloadError", () => {
   });
 });
 
-const bootLight =
-  localStorage.theme === "light" ||
-  (localStorage.theme === "system" &&
-    window.matchMedia("(prefers-color-scheme: light)").matches);
-if (bootLight) document.documentElement.classList.add("light");
-document
-  .querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')
-  .forEach((m) => m.setAttribute("content", bootLight ? "#FAFAFA" : "#0D0D10"));
+const stopObservingTheme = observeTheme();
+if (import.meta.hot) import.meta.hot.dispose(stopObservingTheme);
 if (navigator.onLine) void refresh();
 else window.addEventListener("online", () => location.reload(), { once: true });
 

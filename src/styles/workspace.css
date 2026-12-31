@@ -888,9 +888,29 @@
   max-width: 100%;
 }
 @media (max-width: 680px) {
-  .studio-nav li:not([aria-current]) {
-    font-size: 0;
-    flex: 0.16;
+  .studio-nav {
+    margin-top: 6px;
+  }
+  .studio-nav li {
+    flex: 0 0 24px;
+    text-align: center;
+    font-size: 13px;
+  }
+  .studio-nav li[aria-current] {
+    flex: 1;
+  }
+  .studio-nav li:not([aria-current]) span {
+    display: none;
+  }
+  .studio > header {
+    padding-block: 8px;
+  }
+  .studio > footer .grow {
+    flex: 1 0 100%;
+    order: -1;
+  }
+  .studio > footer .btn:last-child {
+    margin-left: auto;
   }
   .studio-main .row {
     flex-wrap: wrap;
@@ -1039,7 +1059,11 @@
     width: 100%;
   }
   .room .lesson .tabs {
-    overflow-x: auto;
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+  .room .lesson .tabs button {
+    min-height: 44px;
   }
 }
 @media (max-width: 600px) {
@@ -1468,15 +1492,26 @@ body:has(.studio) [data-sonner-toaster][data-y-position="bottom"] {
   overflow-x: auto;
 }
 
-/* Fix mobile Import Studio stepper visibility */
-@media (max-width: 680px) {
-  .studio-nav li:not([aria-current]) {
-    font-size: 11px;
-    flex: 0.7;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    opacity: 0.72;
+/* Preserve usable editor height on landscape phones and with the keyboard open. */
+@media (max-height: 500px) {
+  .studio > header, .studio > footer {
+    padding-block: 6px;
+  }
+  .studio > footer {
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
+  }
+  .studio-nav {
+    margin-top: 0;
+  }
+  .studio-nav li {
+    padding-block: 2px;
+  }
+  .studio-main {
+    padding-block: 12px;
+  }
+  .drop-modules {
+    position: static;
+    max-height: none;
   }
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useRef, useMemo, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigationType, useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
@@ -209,19 +209,31 @@ export default function DemoWorkspace() {
     setParams(next, { replace: true });
   }, [subject, activeId, organizing, setParams]);
 
-  // Close mobile drawer on Escape
+  const lessonsTrigger = useRef<HTMLButtonElement>(null);
+  const closeLessons = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!drawerOpen) return;
+    const mobile = matchMedia("(max-width: 820px)");
+    const close = () => setDrawerOpen(false);
+    mobile.addEventListener("change", close);
+    closeLessons.current?.focus();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setDrawerOpen(false);
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      mobile.removeEventListener("change", close);
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = previousOverflow;
+      lessonsTrigger.current?.focus();
+    };
   }, [drawerOpen]);
 
   // Keyboard lesson navigation when not focused in a form field
   useEffect(() => {
-    if (organizing) return;
+    if (organizing || drawerOpen) return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
@@ -249,7 +261,7 @@ export default function DemoWorkspace() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [organizing, allLessons, activeId]);
+  }, [organizing, drawerOpen, allLessons, activeId]);
 
   const activeIdx = Math.max(
     0,
@@ -346,6 +358,7 @@ export default function DemoWorkspace() {
           </div>
           <button
             type="button"
+            ref={closeLessons}
             className="dm-drawer-close"
             aria-label="Close lessons drawer"
             onClick={() => setDrawerOpen(false)}
@@ -422,7 +435,7 @@ export default function DemoWorkspace() {
         accent={SUBJECT_ACCENTS[subject]}
       />
 
-      <div className="dm-banner" role="status">
+      <div inert={drawerOpen} className="dm-banner" role="status">
         <span className="dm-banner-text">
           <strong>Interactive demo</strong> · Temporary changes only—nothing is saved to an account.
         </span>
@@ -434,7 +447,7 @@ export default function DemoWorkspace() {
         </Link>
       </div>
 
-      <header className="dm-topbar">
+      <header inert={drawerOpen} className="dm-topbar">
         <div className="dm-topbar-left">
           <Link to="/welcome" aria-label="Currio home" className="shrink-0">
             <Logo />
@@ -694,16 +707,20 @@ export default function DemoWorkspace() {
             )}
 
             {/* Desktop sidebar / Mobile slide-over drawer */}
-            <aside className="dm-outline fx-edge-scroll" aria-label="Course curriculum">
+            <aside id="demo-curriculum" className="dm-outline fx-edge-scroll" aria-label="Course curriculum">
               {outlineContent}
             </aside>
 
             {/* Center Cinema / Interactive Subject Lab */}
-            <section className="dm-stage">
+            <section inert={drawerOpen} className="dm-stage">
+              <h1 className="dm-course-title dm-mobile-title">{courseNames[subject]}</h1>
               <div className="dm-mobile-bar">
                 <Button
                   type="button"
                   variant="secondary"
+                  ref={lessonsTrigger}
+                  aria-expanded={drawerOpen}
+                  aria-controls="demo-curriculum"
                   onClick={() => setDrawerOpen(true)}
                   className="!min-h-[36px] !text-xs"
                 >
@@ -873,7 +890,7 @@ export default function DemoWorkspace() {
             </section>
 
             {/* Right Companion Dock */}
-            <aside className="dm-companion fx-edge-scroll" aria-label="Lesson companion tools">
+            <aside inert={drawerOpen} className="dm-companion fx-edge-scroll" aria-label="Lesson companion tools">
               <ExpandableTabs
                 layoutId="demo-companion-tab-bg"
                 ariaLabel="Lesson companion tools"

@@ -1288,6 +1288,34 @@ progress + small {
   }
   .toggle .sidebar {
     display: flex;
+    overscroll-behavior: contain;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  .toggle .sidebar > * {
+    flex: none;
+  }
+  .toggle .sidebar .sidebar-import {
+    margin-top: 10px;
+  }
+  .toggle .sidebar nav a,
+  .toggle .sidebar .btn {
+    min-height: 44px;
+  }
+  .toggle .sidebar kbd {
+    display: none;
+  }
+  .shell .currio-tabs-segmented {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+  .shell .currio-tabs-segmented .currio-tab-trigger {
+    min-height: 44px;
+    padding-inline: 10px;
+    justify-content: center;
+    flex: 1 0 auto;
+  }
+  .shell .currio-seg-btn {
+    min-height: 40px;
   }
   .toggle .shade {
     display: block;

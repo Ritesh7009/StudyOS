@@ -27,7 +27,6 @@ import { EASE_CURRIO, SPRING_SNAPPY } from "../components/ui/Motion";
 import {
   Modal,
   Loading,
-  resolveLightTheme,
   toggleTheme,
 } from "../components/ui/common";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
@@ -465,20 +464,9 @@ export default function Workspace() {
         open("search");
       }
     }
-    function onStorage(e: StorageEvent) {
-      if (e.key === "theme") {
-        document.documentElement.classList.toggle(
-          "light",
-          resolveLightTheme(e.newValue),
-        );
-        window.dispatchEvent(new Event("studyos:theme"));
-      }
-    }
     window.addEventListener("keydown", key);
-    window.addEventListener("storage", onStorage);
     return () => {
       window.removeEventListener("keydown", key);
-      window.removeEventListener("storage", onStorage);
     };
   }, []);
   const studio = useMatch("/courses/import");
