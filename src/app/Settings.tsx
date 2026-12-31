@@ -1,5 +1,5 @@
 import {ListPageSkeleton} from "../components/ui/Skeletons";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { motion } from "motion/react";
 import { toast } from "sonner";
 import { ShieldCheck, MailCheck, KeyRound, AlertTriangle, RotateCcw } from "lucide-react";
@@ -102,15 +102,22 @@ export default function Settings() {
     }
   }
 
-  const [deletionEnabled, setDeletionEnabled] = useState(false);
+  const deleting = useRef(false);
+  const [deletionEnabled, setDeletionEnabled] = useState<boolean | null>(null);
+  const privacyEmail = import.meta.env.VITE_PRIVACY_EMAIL?.trim();
   const [password, setPassword] = useState("");
   useEffect(() => {
-    void fetch("/health/ready").then(r => r.json()).then(d => setDeletionEnabled(d.deletion_enabled === true)).catch(() => setDeletionEnabled(false));
+    const controller = new AbortController();
+    void fetch("/health/ready", { signal: controller.signal, cache: "no-store" })
+      .then(async r => r.ok && (await r.json()).deletion_enabled === true)
+      .then(setDeletionEnabled)
+      .catch(() => { if (!controller.signal.aborted) setDeletionEnabled(false); });
+    return () => controller.abort();
   }, []);
 
   async function handleDeleteAccount() {
     const current = auth.currentUser;
-    if (!current || !deletionEnabled) return;
+    if (!current || current.uid !== user.id || deleting.current || !deletionEnabled) return;
     await confirmDialog({
       title: "Delete account permanently?",
       itemName: user.email || user.name,
@@ -119,25 +126,37 @@ export default function Settings() {
       confirmLabel: "Verify and delete",
       destructive: true,
       onConfirm: async report => {
+        if (deleting.current) throw Error("Deletion already in progress.");
+        deleting.current = true;
         setBusy(true);
         try {
           if (auth.currentUser !== current) throw new Error("Account changed. Reopen Settings.");
           report("Verifying your identity…", 5);
-          if (hasGoogle) await reauthenticateWithPopup(current, new GoogleAuthProvider());
-          else await reauthenticateWithCredential(current, EmailAuthProvider.credential(user.email, password));
-          const token = await current.getIdToken(true);
+          let token: string;
+          try {
+            if (hasGoogle) await reauthenticateWithPopup(current, new GoogleAuthProvider());
+            else await reauthenticateWithCredential(current, EmailAuthProvider.credential(user.email, password));
+            token = await current.getIdToken(true);
+          } catch {
+            throw Error("Identity verification failed. Close this dialog and retry with the same account.");
+          }
+          if (auth.currentUser !== current) throw Error("Account changed. Reopen Settings.");
           report("Removing your workspace and login…", 35);
           const res = await fetch("/api/v1/account", {
             method: "DELETE",
             headers: { Authorization: "Bearer " + token, "X-StudyOS": "1" },
           }).catch(() => { throw new Error("Deletion status unknown. Sign in again and retry if your account remains."); });
-          const result = await res.json();
+          const result = await res.json().catch(() => ({ detail: "Deletion status unknown. Check your login before retrying." }));
           if (!res.ok || !result.ok) throw new Error(result.detail || "Deletion incomplete. Retry from Settings.");
           clearUserBrowserStorage(current.uid);
-          await signOut(auth);
-          accept();
-          location.replace("/");
+          if (auth.currentUser === current) {
+            await signOut(auth).catch(() => undefined);
+            accept();
+            try { sessionStorage.setItem("currio:erased", "1"); } catch { /* Storage unavailable. */ }
+            location.replace("/");
+          }
         } finally {
+          deleting.current = false;
           setBusy(false);
         }
       },
@@ -509,13 +528,17 @@ export default function Settings() {
                 Danger zone
               </h2>
             </div>
-            {!deletionEnabled && (
+            {deletionEnabled === null && <p role="status">Checking deletion availability…</p>}
+            {deletionEnabled === false && (
               <p role="status">
-                Self-service account deletion is currently unavailable. You can still
-                export your JSON backup above
-                {import.meta.env.VITE_PRIVACY_EMAIL
-                  ? ` or contact ${import.meta.env.VITE_PRIVACY_EMAIL} to request manual deletion.`
-                  : " or contact the Currio administrator to request manual deletion."}
+                Self-service account deletion is currently unavailable. Export a backup first.
+                {privacyEmail ? (
+                  <> <a className="link" href={"mailto:" + privacyEmail + "?subject=Currio%20account%20deletion"}>Request manual deletion by email</a> from your account address.</>
+                ) : (
+                  <> Use <a className="link" href="/feedback">Send feedback</a> from a verified account,
+                    choose Other, request account deletion and allow contact for verification.
+                    If sending is unavailable, contact your beta organizer privately.</>
+                )} A request still requires operator confirmation. Never send your password.
               </p>
             )}
             {deletionEnabled && !hasGoogle && hasPassword && (
@@ -531,7 +554,8 @@ export default function Settings() {
             )}
             <small>
               Permanently deleting your account removes your profile, courses,
-              modules, lessons, notes, flashcards, progress, and any historical
+              modules, lessons, notes, flashcards, bookmarks, schedules, practice drafts,
+              study sessions, progress, and any historical
               feedback stored in Firestore. Feedback already emailed to the
               developer may remain in the developer&apos;s email system or Resend logs
               and is not automatically deleted by account erasure. Export your JSON

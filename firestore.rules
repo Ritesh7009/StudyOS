@@ -31,8 +31,13 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function canWriteWorkspace(userId) {
+      return !exists(/databases/$(database)/documents/accountCleanup/$(userId))
+        && !exists(/databases/$(database)/documents/accountErased/$(userId));
+    }
+
     function isVerifiedOwner(userId) {
-      return isVerified() && request.auth.uid == userId && !exists(/databases/$(database)/documents/accountCleanup/$(userId));
+      return isVerified() && request.auth.uid == userId && canWriteWorkspace(userId);
     }
 
     function isOptString(data, key, maxLen) {
@@ -426,7 +431,7 @@ service cloud.firestore {
       allow list: if false;
       allow create: if isValidId(userId)
         && isOwner(userId)
-        && !exists(/databases/$(database)/documents/accountCleanup/$(userId))
+        && canWriteWorkspace(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().daily is int
         && incoming().days.size() > 0 && incoming().days.toSet().size() == incoming().days.size()
@@ -436,7 +441,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId)
         && isOwner(userId)
-        && !exists(/databases/$(database)/documents/accountCleanup/$(userId))
+        && canWriteWorkspace(userId)
         && isValidUserProfile(incoming(), userId)
         && (incoming().daily == existing().daily || incoming().daily is int)
         && (incoming().days == existing().days ||

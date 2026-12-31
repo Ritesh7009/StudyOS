@@ -74,6 +74,12 @@ function Startup() {
   const { pathname } = useLocation();
   const path = pathname.toLowerCase().replace(/\/+$/, "") || "/";
   const landing = path === "/welcome" || (path === "/" && !userId);
+  useEffect(() => {
+    if (ready && !userId && sessionStorage.getItem("currio:erased")) {
+      sessionStorage.removeItem("currio:erased");
+      toast.success("Your workspace and account have been deleted.");
+    }
+  }, [ready, userId]);
 
   useLayoutEffect(() => () => activeCurtain.current?.remove(), []);
 

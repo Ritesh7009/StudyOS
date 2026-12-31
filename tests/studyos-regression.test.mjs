@@ -314,7 +314,7 @@ test("Learn sidebar uses non-wrapping duration badges, 2-line title clamp, and r
 // 20. Note editor drafts are cleared on sign-out and untouched editors never warn on close
 test("Note editor uses user-scoped local drafts cleared on sign-out and tracks Untouched state", () => {
   const api = read("src/services/api.ts");
-  assert.match(api, /clearUserBrowserStorage\(\)/);
+  assert.match(api, /clearUserBrowserStorage\(previous\)/);
   const storage = read("src/lib/storage.ts");
   assert.match(storage, /currio:note-draft:/);
   assert.match(storage, /currio:note-cache:/);

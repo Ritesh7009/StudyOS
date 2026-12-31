@@ -245,6 +245,8 @@ for (const verified of [true, false])
     await nested.set({ ownerId: root.id, answer: "private" });
     const device = root.collection("devices").doc("future");
     await device.set({ ownerId: root.id });
+    const history = root.collection("feedback").doc("legacy");
+    await history.set({ ownerId: root.id });
     const job = store.doc("accountCleanup/" + root.id);
     await job.set({ phase: "data" });
     const headers = {
@@ -270,10 +272,15 @@ for (const verified of [true, false])
     const exportResponse = await fetch(url + "/attempts", { headers });
     assert.equal(exportResponse.status, 200);
     assert.equal((await exportResponse.json()).attempts[0].answer, "private");
+    await job.update({ until: Date.now() + 60000 });
+    assert.equal((await fetch(url, { method: "DELETE", headers })).status, 409);
+    assert.ok((await history.get()).exists);
+    await job.update({ until: 0 });
     const result = await fetch(url, { method: "DELETE", headers });
     assert.equal(result.status, 200, await result.text());
-    for (const ref of [root, nested, device, job])
+    for (const ref of [root, nested, device, job, history])
       assert.equal((await ref.get()).exists, false);
+    assert.ok((await store.doc("accountErased/" + root.id).get()).exists);
     assert.equal((await peerDoc.get()).exists, true);
     await assert.rejects(users.getUser(root.id), {
       code: "auth/user-not-found",

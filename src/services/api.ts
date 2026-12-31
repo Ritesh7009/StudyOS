@@ -81,8 +81,9 @@ async function checkServerHealth() {
 }
 
 export function accept(s?: Session) {
-  if (!s || (localStorage.workspace && localStorage.workspace !== s.user.id)) {
-    clearUserBrowserStorage();
+  const previous = useAuth.getState().user?.id || localStorage.workspace;
+  if (previous && previous !== s?.user.id) {
+    clearUserBrowserStorage(previous);
   }
   if (s) localStorage.workspace = s.user.id;
   else localStorage.removeItem("workspace");

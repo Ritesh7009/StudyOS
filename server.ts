@@ -256,12 +256,12 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: "256kb" }));
 
 app.get("/health/live", (_req, res) => res.json({ ok: true }));
-app.get("/health/ready", (_req, res) =>
-  res.json({
+app.get("/health/ready", async (_req, res) =>
+  res.set("Cache-Control", "no-store").json({
     ok: true,
     mode: "firebase-client-sdk",
     firebase_project_configured: Boolean(FIREBASE_PROJECT_ID),
-    deletion_enabled: process.env.ACCOUNT_ERASURE === "erase-all",
+    deletion_enabled: await erasureReady(),
     youtube_configured: Boolean(YOUTUBE_API_KEY),
     feedback_enabled: isFeedbackConfigured(readFeedbackConfig()),
   }),
@@ -276,12 +276,17 @@ api.use((req, res, next) => {
     res.sendStatus(204);
     return;
   }
-  if (!["GET", "HEAD"].includes(req.method) && req.headers["x-studyos"] !== "1") {
+  const origin = req.get("origin");
+  if (!["GET", "HEAD"].includes(req.method) && (
+    req.headers["x-studyos"] !== "1" ||
+    (origin && origin !== req.protocol + "://" + req.get("host")) ||
+    req.get("sec-fetch-site") === "cross-site"
+  )) {
     return next(new HttpError(403, "Request origin rejected."));
   }
   next();
 });
-accountRoutes(api, FIREBASE_PROJECT_ID, databaseId);
+const erasureReady = accountRoutes(api, FIREBASE_PROJECT_ID, databaseId);
 api.use(requireFirebaseAuth);
 feedbackRoutes(api);
 

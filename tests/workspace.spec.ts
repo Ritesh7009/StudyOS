@@ -259,6 +259,7 @@ test("cancel then reauthenticate and delete disposable account", async ({
       "currio:note-draft:" + id + ":example",
       "private draft",
     );
+    localStorage.setItem("currio:note-draft:other:keep", "untouched");
     localStorage.setItem("studyos:lastLesson:" + id, "last lesson");
     sessionStorage.setItem("studyos:courses-filters:" + id, "filters");
   }, uid);
@@ -284,6 +285,7 @@ test("cancel then reauthenticate and delete disposable account", async ({
   ).toEqual([]);
   await page.goto("/courses");
   await expect(page).toHaveURL(/\/login/);
+  expect(await page.evaluate(() => localStorage.getItem("currio:note-draft:other:keep"))).toBe("untouched");
   await expect(users.getUser(uid)).rejects.toMatchObject({
     code: "auth/user-not-found",
   });
