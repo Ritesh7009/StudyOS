@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 test("production entry, deep links, assets, health, API boundaries and deletion gate", async (t) => {
   const proc = spawn(process.execPath, ["server.ts"], {
     env: {
@@ -50,6 +50,13 @@ test("production entry, deep links, assets, health, API boundaries and deletion 
   );
   for (const path of ["/assets/missing.js", "/health/unknown"])
     assert.equal((await get(path)).status, 404);
+  const info = await (await get("/health/ready")).json();
+  assert.equal(info.version, JSON.parse(readFileSync("package.json", "utf8")).version);
+  assert.equal(info.build, undefined);
+  const crossSite = await fetch("http://127.0.0.1:4193/api/v1/feedback", {
+    method: "POST", headers: { Origin: "https://example.test", "X-StudyOS": "1" },
+  });
+  assert.equal(crossSite.status, 403);
   const disabled = await fetch("http://127.0.0.1:4193/api/v1/account", {
     method: "DELETE",
     headers: { "X-StudyOS": "1" },

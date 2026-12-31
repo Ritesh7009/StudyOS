@@ -1020,6 +1020,14 @@ test("Send feedback sends directly via API, sanitizes route, keeps consent unche
   await expect(form.getByRole("alert")).toContainText("Temporary provider failure");
   await expect(titleInput).toHaveValue("Timer alignment check");
 
+  await expect(descInput).toHaveValue("Check spacing at 320px width carefully.");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await form.getByRole("button", { name: "Copy feedback" }).first().click();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toContain("Timer alignment check");
+  expect(copied).not.toContain("token=secret");
+  expect(attempt).toBe(1);
+
   // Retry of unchanged content keeps the exact same submissionId and submittedAt
   await form.getByRole("button", { name: "Send feedback", exact: true }).click();
   await expect.poll(() => capturedBodies.length).toBe(2);

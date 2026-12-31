@@ -1,3 +1,4 @@
+import pkg from "./package.json" with { type: "json" };
 import { accountRoutes } from "./server/accounts.ts";
 import { feedbackRoutes, isFeedbackConfigured, readFeedbackConfig } from "./server/feedback.ts";
 import { getAuth } from "firebase-admin/auth";
@@ -260,6 +261,8 @@ app.get("/health/ready", async (_req, res) =>
   res.set("Cache-Control", "no-store").json({
     ok: true,
     mode: "firebase-client-sdk",
+    version: pkg.version,
+    build: /^[a-f0-9]{7,40}$/i.test(process.env.BUILD_SHA ?? "") ? process.env.BUILD_SHA : undefined,
     firebase_project_configured: Boolean(FIREBASE_PROJECT_ID),
     deletion_enabled: await erasureReady(),
     youtube_configured: Boolean(YOUTUBE_API_KEY),

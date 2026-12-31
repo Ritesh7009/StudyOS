@@ -297,7 +297,7 @@ export async function api<T = unknown>(
     }
     if (!res.ok || data === null || (clean === "feedback" && method === "POST" && data.ok !== true)) {
       const detail = String(data?.detail || "Could not send feedback. Please try again.");
-      const ref = data?.ref ? ` (Ref: ${String(data.ref)})` : "";
+      const ref = typeof data?.ref === "string" && /^[A-Z0-9]{8}$/.test(data.ref) ? ` (Ref: ${String(data.ref)})` : "";
       const err = new Error(detail + ref) as Error & { status?: number; code?: string };
       err.status = res.status;
       if (data?.code) err.code = String(data.code);

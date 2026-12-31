@@ -22,7 +22,7 @@ const ENABLED_CONFIG: FeedbackConfig = {
   apiKey: "re_test_fake_key_123456",
   toEmail: "dev@example.test",
   fromEmail: "Currio Beta <feedback@currio.example.test>",
-  appVersion: "2.2.0",
+  appVersion: "3.1.3",
 };
 
 const DISABLED_CONFIG: FeedbackConfig = {
@@ -229,7 +229,7 @@ test("feedback submit escapes HTML, sanitizes route, hashes idempotency key, and
           deviceCategory: "Desktop",
           browserFamily: "Chrome",
           osFamily: "Linux",
-          appVersion: "2.2.0",
+          appVersion: "3.1.3",
           route: "/planner?token=hide",
         },
         submissionId: "sub_test_87654321",
@@ -336,7 +336,7 @@ test("feedback retries produce byte-for-byte identical Resend payloads across ti
       deviceCategory: "Desktop",
       browserFamily: "Chrome",
       osFamily: "Linux",
-      appVersion: "2.2.0",
+      appVersion: "3.1.3",
       route: "/planner?secret=1",
       submittedAt,
     },
@@ -427,6 +427,18 @@ test("feedback differentiates Resend 409, 401/403, 422, 429, 5xx, empty 200, and
       {
         name: "403 restricted sender",
         response: new Response(JSON.stringify({ name: "restricted_api_key" }), { status: 403 }),
+        expectedStatus: 502,
+        expectedCode: "PROVIDER_AUTH_ERROR",
+      },
+      {
+        name: "403 unverified sending domain",
+        response: Response.json({ name: "validation_error", message: "Sender domain is not verified" }, {status: 403}),
+        expectedStatus: 502,
+        expectedCode: "PROVIDER_AUTH_ERROR",
+      },
+      {
+        name: "403 testing domain recipient restriction",
+        response: Response.json({ name: "validation_error", message: "Testing only allows the account address" }, {status: 403}),
         expectedStatus: 502,
         expectedCode: "PROVIDER_AUTH_ERROR",
       },
@@ -918,4 +930,38 @@ test("recovery rechecks target usage on retry and the study date before commit",
     assert.equal(result.recovered.length, 0);
     assert.equal((rollover ? result.changed : result.unscheduled).length, 1);
   }
+});
+
+test("simultaneous feedback retries reuse the provider key and recover from in-progress responses", async () => {
+  const keys = new Set<string>();
+  const bodies = new Set<string>();
+  let calls = 0;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const handlers = createFeedbackHandlers({
+    getConfig: () => ENABLED_CONFIG,
+    fetchImpl: async (_url, init) => {
+      keys.add(new Headers(init?.headers).get("Idempotency-Key")!);
+      bodies.add(String(init?.body));
+      const n = ++calls;
+      if (n === 1) await gate;
+      if (n === 2) {
+        release();
+        return Response.json({name:"concurrent_idempotent_requests"}, { status: 409 });
+      }
+      return Response.json({id:"same-email"});
+    },
+  });
+  const send = async () => {
+    const result = makeRes();
+    await handlers.submitHandler(makeReq(), result.res, noopNext);
+    return result;
+  };
+  const [a,b] = await Promise.all([send(), send()]);
+  assert.deepEqual([a.getStatus(), b.getStatus()], [200,409]);
+  const retry = await send();
+  assert.equal(retry.getStatus(), 200);
+  assert.equal(retry.getBody().ref, a.getBody().ref);
+  assert.equal(keys.size, 1);
+  assert.equal(bodies.size, 1);
 });
