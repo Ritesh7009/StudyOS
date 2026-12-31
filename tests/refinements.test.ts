@@ -115,3 +115,16 @@ test("practice orders open weeks numerically before completed work", async () =>
   assert.deepEqual(tasks.sort(practiceOrder).map(t => t.title),
     ["W1 · Basics", "W1 · Variables", "Week 2", "W10", "W1 done"]);
 });
+
+test("Quick Study ranks weeks before creation order without displacing due work", () => {
+  const items = [
+    { id: "later", title: "W10 Graphs", created_at: "2026-01-01" },
+    { id: "next", title: "Arrays", week: 2, created_at: "2026-02-01" },
+  ];
+  const selected = (due: boolean) => buildQuickStudyPlan({
+    today: "2026-12-30", targetMinutes: 30,
+    pendingPractice: due ? [...items, { id: "due", title: "W12", scheduled_date: "2026-12-30" }] : items,
+  }).find(s => s.kind === "practice")?.id;
+  assert.equal(selected(false), "practice-next");
+  assert.equal(selected(true), "practice-due");
+});

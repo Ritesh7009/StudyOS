@@ -1,9 +1,11 @@
+import { inferExerciseWeek } from "./workload";
 import type { QuickStudyStep, Summary } from "../types";
 
 export type QuickStudyPracticeItem = {
   id: string;
   title: string;
   done?: boolean;
+  week?: number | null;
   course_id?: string | null;
   lesson_id?: string | null;
   scheduled_date?: string | null;
@@ -109,6 +111,8 @@ function rankPractice(
     if (bucketDiff !== 0) return bucketDiff;
     const dateDiff = compareOptionalDate(a.scheduled_date, b.scheduled_date);
     if (dateDiff !== 0) return dateDiff;
+    const week = (inferExerciseWeek(a) ?? 0) - (inferExerciseWeek(b) ?? 0);
+    if (week) return week;
     const createdDiff = compareOptionalDate(a.created_at, b.created_at);
     if (createdDiff !== 0) return createdDiff;
     const titleDiff = compareText(a.title, b.title);

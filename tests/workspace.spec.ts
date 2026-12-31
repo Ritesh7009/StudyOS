@@ -1408,3 +1408,51 @@ test("revision displays a card missing its legacy ease value without changing th
   await expect(page.getByText("A function calling itself").first()).toBeVisible();
   expect((await card.get()).get("ease_factor")).toBeUndefined();
 });
+
+for (const independent of [false, true]) {
+  test("overdue deep link and competing " + (independent ? "devices" : "tabs"), async ({page, browser}) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const {uid, email, password} = await login(page);
+    const root = store.doc("users/" + uid);
+    await root.update({ daily: 30, days: [0,1,2,3,4,5,6], timezone: "Asia/Kolkata" });
+    const tasks = root.collection("tasks");
+    await Promise.all(["Alpha", "Beta", "Fixed"].map(title => tasks.doc(title).set({
+      title, ownerId: uid, date: "2020-01-01", minutes: 30, kind: "Study", done: false,
+      createdAt: new Date(), updatedAt: new Date(),
+      ...(title === "Fixed" ? { startMinute: 540, timeZone: "Asia/Kolkata" } : {}),
+    })));
+    const peer = independent ? await browser.newPage({ serviceWorkers: "block" }) : await page.context().newPage();
+    try {
+      await peer.route("**/*", route => new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort());
+      await peer.emulateMedia({ reducedMotion: "reduce" });
+      const origin = new URL(page.url()).origin;
+      if (independent) {
+        await peer.goto(origin + "/login");
+        await peer.locator("input[type=email]").fill(email);
+        await peer.locator("input[type=password]").fill(password);
+        await peer.locator("button[type=submit]").click();
+        await expect(peer.locator(".db-overdue-note")).toBeVisible();
+      }
+      await page.reload();
+      await page.locator(".db-overdue-note").click();
+      await expect(page).toHaveURL(/planner\?filter=overdue/);
+      await expect(page.getByText("Manual rescheduling required")).toBeVisible();
+      await expect(page.locator(".task-list").getByText("Fixed", {exact:true})).toBeVisible();
+      await peer.goto(origin + "/planner?filter=overdue");
+      const both = [page, peer];
+      await Promise.all(both.map(async (p, i) => {
+        await button(p, "Recover 2 untimed").click();
+        await dialog(p).getByRole("checkbox", { name: i ? /Alpha/ : /Beta/ }).uncheck();
+        await dialog(p).locator('input[type=date]').fill("2099-01-01");
+        await expect(dialog(p).getByText(/→ 2099-01-01/)).toBeVisible();
+      }));
+      await Promise.all(both.map(p => save(p, "Apply to 1 task")));
+      await expect.poll(async () => (await tasks.where("date","==","2099-01-01").get()).size).toBe(1);
+      await expect.poll(async () => (await Promise.all(both.map(p => dialog(p).getByText(/1 unscheduled/).count()))).reduce((a,b)=>a+b)).toBe(1);
+      expect((await tasks.where("date","==","2020-01-01").get()).size).toBe(2);
+      expect((await tasks.doc("Fixed").get()).get("date")).toBe("2020-01-01");
+    } finally {
+      await peer.close();
+    }
+  });
+}
