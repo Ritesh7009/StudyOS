@@ -264,8 +264,9 @@ test("unsaved dialogs, Ctrl/Cmd+S, Ctrl/Cmd+Z, and Settings shortcut reference a
 
 // 16. Multi-tab sync and workspace state persistence
 test("Workspace syncs theme across tabs and List/Learn persist filters and last lesson", () => {
-  const ws = read("src/app/Workspace.tsx");
-  assert.match(ws, /window\.addEventListener\("storage", onStorage\)/);
+  const theme = read("src/lib/theme.ts");
+  assert.match(theme, /window\.addEventListener\("storage", onStorage\)/);
+  assert.match(read("src/main.tsx"), /observeTheme\(\)/);
   const list = read("src/features/courses/List.tsx");
   assert.match(list, /sessionStorage\.setItem/);
   assert.match(list, /studyos:courses-filters:/);

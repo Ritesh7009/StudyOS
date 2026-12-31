@@ -644,11 +644,11 @@ export function Help() {
           </div>
           <small className="muted pt-2 border-t border-[var(--line)]">
             Embedded videos connect to YouTube.{" "}
-            <a className="link" href="https://www.youtube.com/t/terms">
+            <a className="link inline-block" href="https://www.youtube.com/t/terms">
               YouTube Terms of Service
             </a>{" "}
             ·{" "}
-            <a className="link" href="https://policies.google.com/privacy">
+            <a className="link inline-block" href="https://policies.google.com/privacy">
               Google Privacy Policy
             </a>
           </small>

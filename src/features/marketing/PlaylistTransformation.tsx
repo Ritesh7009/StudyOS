@@ -86,7 +86,7 @@ export default function PlaylistTransformation() {
                   ease: [0.16, 1, 0.3, 1],
                 }}
               >
-                <span className="truncate">{item.label}</span>
+                <span className="min-w-0 break-words">{item.label}</span>
                 <small className="font-mono shrink-0 flex items-center gap-1">
                   {removed ? (
                     <>
@@ -104,7 +104,7 @@ export default function PlaylistTransformation() {
             <small>Select any item to include or skip it.</small>
             <button
               type="button"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#315fad] hover:underline underline-offset-4"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[color:var(--mkt-indigo)] hover:underline underline-offset-4"
               onClick={replay}
             >
               <RotateCcw size={12} aria-hidden="true" />
@@ -144,10 +144,10 @@ export default function PlaylistTransformation() {
                 >
                   <span className="lp-order-idx">0{idx + 1}</span>
                   <div className="min-w-0 grow">
-                    <div className="truncate font-medium text-[#191a1c]">{item.lessonTitle}</div>
+                    <div className="break-words font-medium text-[color:var(--mkt-fg)]">{item.lessonTitle}</div>
                     <small>{item.moduleTitle} · {item.meta}</small>
                   </div>
-                  <Check size={14} className="text-[#315fad] shrink-0" aria-hidden="true" />
+                  <Check size={14} className="text-[color:var(--mkt-indigo)] shrink-0" aria-hidden="true" />
                 </motion.div>
               ))}
             </AnimatePresence>

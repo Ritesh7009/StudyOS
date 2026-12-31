@@ -1508,3 +1508,110 @@ test.describe("installed workspace", () => {
     expect(await page.evaluate(id => Object.keys(localStorage).some(k => k.includes(id)), uid)).toBe(false);
   });
 });
+
+test("landing theme, menu contrast and short-screen playlist navigation", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
+  await page.setViewportSize({ width: 667, height: 320 });
+  await page.goto("/welcome");
+  const root = page.locator(".lp-root");
+  const background = () => root.evaluate(el => getComputedStyle(el).backgroundColor);
+  const dark = await background();
+  const resource = page.locator(".lp-tab-chip").last();
+  await resource.scrollIntoViewIfNeeded();
+  await resource.click();
+  await expect(resource).toHaveAttribute("aria-pressed", "false");
+  await page.evaluate(() => window.scrollTo(0,0));
+  const menu = page.locator(".lp-mobile-toggle");
+  const playlist = page.locator(".lp-mobile-menu .lp-btn-primary");
+  for (const theme of ["dark", "light"]) {
+    if (theme === "light") {
+      await button(page, "Toggle theme").click();
+      await expect.poll(background).not.toBe(dark);
+      const light = await background();
+      await page.reload();
+      await expect.poll(background).toBe(light);
+    }
+    await menu.click();
+    await expect(playlist).toBeInViewport({ ratio: 1 });
+    const contrast = await playlist.evaluate(el => {
+      const style = getComputedStyle(el);
+      const luminance = (rgb: string) => {
+        const [r,g,b] = rgb.match(/\d+/g)!.map(channel => {
+          const c = Number(channel) / 255;
+          return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+        });
+        return .2126*r + .7152*g + .0722*b;
+      };
+      const fg = luminance(style.color), bg = luminance(style.backgroundColor);
+      return (Math.max(fg,bg)+.05) / (Math.min(fg,bg)+.05);
+    });
+    expect(contrast).toBeGreaterThanOrEqual(4.5);
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeFocused();
+    await expect(playlist).toHaveCount(0);
+  }
+  await menu.click();
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(playlist).toHaveCount(0);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await menu.click();
+  await playlist.click();
+  await expect(page).toHaveURL(/login\?next=%2Fcourses%2Fimport%3Fmethod%3Dplaylist/);
+  await expect(page.locator("html")).toHaveClass(/light/);
+  await button(page, "Toggle theme").click();
+  await expect(page.locator("html")).not.toHaveClass(/light/);
+});
+
+test("phone drawer shortcut, library tabs, custom duration and demo focus", async ({page}) => {
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.setViewportSize({width:320,height:568});
+  await login(page);
+  await button(page,"Toggle sidebar").click();
+  const shortcut = page.locator(".sidebar-import");
+  await expect(shortcut).toBeInViewport({ratio:1});
+  await shortcut.click();
+  await expect(page.getByLabel("YouTube playlist URL",{exact:true})).toBeVisible();
+  await page.setViewportSize({width:568,height:320});
+  await expect(button(page,"Preview playlist")).toBeVisible();
+  await button(page,"Preview playlist").scrollIntoViewIfNeeded();
+  await expect(button(page,"Preview playlist")).toBeInViewport({ratio:1});
+  await page.setViewportSize({width:320,height:568});
+  await page.goto("/library");
+  const tabs = page.getByRole("tablist",{name:"Library sections"}).getByRole("tab");
+  await expect(tabs).toHaveCount(5);
+  for (const tab of await tabs.all()) await expect(tab).toBeInViewport({ratio:1});
+  await tabs.last().click();
+  await expect(tabs.last()).toHaveAttribute("aria-selected","true");
+  await page.goto("/quick-study");
+  const minutes = page.getByLabel("Custom session minutes");
+  await minutes.clear();
+  await minutes.pressSequentially("15");
+  await minutes.blur();
+  await expect(minutes).toHaveValue("15");
+  await page.goto("/demo");
+  await page.setViewportSize({width:568,height:320});
+  const lessons = page.getByRole("button",{name:/^Lessons \(/});
+  await expect(page.locator(".dm-outline")).toBeHidden();
+  await lessons.click();
+  await expect(page.locator(".dm-drawer-close")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(lessons).toBeFocused();
+});
+
+test("landing follows system changes and explicit theme choices from another tab", async ({page, context}) => {
+  await page.emulateMedia({reducedMotion:"reduce",colorScheme:"dark"});
+  await page.goto("/welcome");
+  await page.evaluate(() => localStorage.setItem("theme","system"));
+  await page.reload();
+  const html = page.locator("html");
+  await expect(html).not.toHaveClass(/light/);
+  await page.emulateMedia({colorScheme:"light"});
+  await expect(html).toHaveClass(/light/);
+  const other = await context.newPage();
+  await other.route("**/*", route =>
+    new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort());
+  await other.goto("/login");
+  await other.evaluate(() => localStorage.setItem("theme","dark"));
+  await expect(html).not.toHaveClass(/light/);
+  await other.close();
+});

@@ -2,6 +2,8 @@ import StudyReminders from "./StudyReminders";
 import { useRef, useState, type ReactNode, useEffect } from "react";
 import { NavLink, Link, useLocation } from "react-router-dom";
 import {
+  X,
+  ListPlus,
   BookOpen,
   Route,
   CalendarDays,
@@ -95,8 +97,11 @@ export default function Shell({
     const narrow = matchMedia("(max-width: 820px)");
     const close = () => setMobileOpen(false);
     narrow.addEventListener("change", close);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     drawer.current?.querySelector<HTMLElement>("a")?.focus();
     return () => {
+      document.body.style.overflow = previousOverflow;
       narrow.removeEventListener("change", close);
       trigger.current?.focus();
     };
@@ -210,6 +215,11 @@ export default function Shell({
           <Link to="/" aria-label="Currio home" title="Currio">
             <Logo />
           </Link>
+          {mobileOpen && (
+            <Icon title="Close sidebar" onClick={() => setMobileOpen(false)}>
+              <X />
+            </Icon>
+          )}
         </div>
 
         <Button
@@ -227,6 +237,14 @@ export default function Shell({
           <span className="grow search-label" />
           <kbd>{shortcutHint}</kbd>
         </Button>
+
+        {mobileOpen && (
+          <Button asChild className="sidebar-import">
+            <Link to="/courses/import?method=playlist">
+              <ListPlus /> Import playlist
+            </Link>
+          </Button>
+        )}
 
         <nav className="fx-edge-scroll">
           {navGroups.map((group) => (
@@ -247,6 +265,7 @@ export default function Shell({
                 return (
                   <NavLink
                     key={path}
+                    onClick={() => setMobileOpen(false)}
                     end={!path}
                     to={"/" + path}
                     title={compact ? label : undefined}
@@ -363,7 +382,7 @@ export default function Shell({
       <section className="content" inert={mobileOpen}>
         <header className="bar row">
           <Icon
-            title={compact ? "Expand sidebar" : "Toggle sidebar"}
+            title={compact && !mobileOpen ? "Expand sidebar" : "Toggle sidebar"}
             tooltip
             tooltipSide="bottom"
             onClick={toggleSidebar}
@@ -432,7 +451,7 @@ export default function Shell({
         <main className="page">{children}</main>
       </section>
 
-      <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
+      <nav inert={mobileOpen} className="mobile-bottom-nav" aria-label="Mobile navigation">
         {primaryNav.map(([path, label, I, prefixes]) => {
           const isActive = prefixes.some((prefix) =>
             prefix === "/"

@@ -1,3 +1,4 @@
+import { useLightTheme } from "../../components/ui/common";
 import { useEffect, useRef } from "react";
 
 // Multi-discipline learning glyphs spanning code, math, photography, video, design, languages & study
@@ -100,6 +101,7 @@ function washColor(nx: number): [number, number, number] {
 }
 
 export default function KnowledgeMotion() {
+  const light = useLightTheme();
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -252,13 +254,7 @@ export default function KnowledgeMotion() {
         if (now - spotlights[i].start > spotlights[i].duration) spotlights.splice(i, 1);
       }
 
-      // Pure white base fading to warm porcelain at the bottom seam
-      const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
-      bgGrad.addColorStop(0, "#ffffff");
-      bgGrad.addColorStop(0.84, "#fdfcfa");
-      bgGrad.addColorStop(1, "#faf7f2");
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, width, height);
+      ctx.clearRect(0, 0, width, height);
 
       // Soft translucent prism glow aura following cursor
       if (!reducedMotion && pointer.strength > 0.02) {
@@ -458,7 +454,7 @@ export default function KnowledgeMotion() {
           if (!sp.allowCenter && Math.sqrt(sdx * sdx + sdy * sdy) < 0.92) continue;
 
           const halo = ctx.createRadialGradient(sp.x, sp.y, 6, sp.x, sp.y, 96);
-          halo.addColorStop(0, `rgba(255, 255, 255, ${(0.9 * wf).toFixed(3)})`);
+          halo.addColorStop(0, `rgba(${light ? "255,255,255" : "18,19,22"}, ${(0.9 * wf).toFixed(3)})`);
           halo.addColorStop(1, "rgba(255, 255, 255, 0)");
           ctx.fillStyle = halo;
           ctx.beginPath();
@@ -467,7 +463,7 @@ export default function KnowledgeMotion() {
 
           const wordAlpha = Math.min(1, wf * 1.15);
           ctx.font = `450 18px "Newsreader", Georgia, serif`;
-          ctx.fillStyle = `rgba(17, 17, 17, ${wordAlpha.toFixed(3)})`;
+          ctx.fillStyle = `rgba(${light ? "17,17,17" : "245,245,245"}, ${wordAlpha.toFixed(3)})`;
           ctx.fillText(sp.text, sp.x, sp.y);
         }
       }
@@ -528,7 +524,7 @@ export default function KnowledgeMotion() {
       document.removeEventListener("visibilitychange", onVisibility);
       observer?.disconnect();
     };
-  }, []);
+  }, [light]);
 
   return <canvas ref={canvasRef} className="lp-matrix-canvas" aria-hidden="true" />;
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
@@ -163,6 +163,31 @@ export default function Landing() {
   const navigate = useNavigate();
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const desktop = matchMedia("(max-width: 820px)");
+    const close = () => setMenuOpen(false);
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        close();
+        menuTrigger.current?.focus();
+      }
+    };
+    const outside = (event: Event) => {
+      if (event.target instanceof Node && !menuTrigger.current?.closest("header")?.contains(event.target)) close();
+    };
+    desktop.addEventListener("change", close);
+    document.addEventListener("keydown", dismiss);
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    return () => {
+      desktop.removeEventListener("change", close);
+      document.removeEventListener("keydown", dismiss);
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+    };
+  }, [menuOpen]);
   const [legal, setLegal] = useState<LegalTopic | null>(null);
   const [demoPortal, setDemoPortal] = useState<DemoTransitionPayload | null>(null);
 
@@ -267,7 +292,7 @@ export default function Landing() {
       {/* 1. Editorial Navigation */}
       <header className={`lp-header${scrolled ? " is-scrolled" : ""}`}>
         <div className="lp-header-inner">
-          <Link to="/" className="lp-brand" aria-label="Currio home">
+          <Link to="/" className="lp-brand" aria-label="Currio home" onClick={() => setMenuOpen(false)}>
             <img src="/currio-mark.png" alt="" width={28} height={28} />
             <span>Currio</span>
           </Link>
@@ -291,26 +316,39 @@ export default function Landing() {
             </span>
           </div>
 
-          <button
-            type="button"
-            className="lp-mobile-toggle"
-            aria-label={menuOpen ? "Close menu" : "Open menu"}
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((o) => !o)}
-          >
-            {menuOpen ? <X size={18} /> : <Menu size={18} />}
-          </button>
+          <div className="lp-nav-tools">
+            <Theme />
+            <button
+              type="button"
+              ref={menuTrigger}
+              className="lp-mobile-toggle"
+              aria-controls={menuOpen ? "landing-menu" : undefined}
+              aria-label={menuOpen ? "Close menu" : "Open menu"}
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((o) => !o)}
+            >
+              {menuOpen ? <X size={18} /> : <Menu size={18} />}
+            </button>
+          </div>
         </div>
 
         <AnimatePresence>
           {menuOpen && (
             <motion.div
+              id="landing-menu"
               className="lp-mobile-menu"
               initial={reduced ? false : { opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={reduced ? undefined : { opacity: 0, y: -6 }}
               transition={{ duration: 0.16 }}
             >
+              <Link
+                to={signedIn ? workspaceHref : importHref}
+                className="lp-btn lp-btn-primary"
+                onClick={() => setMenuOpen(false)}
+              >
+                {signedIn ? "Open workspace" : "Import a playlist"}
+              </Link>
               <a href="#product" onClick={() => setMenuOpen(false)}>Product</a>
               <a href="#how-it-works" onClick={() => setMenuOpen(false)}>How it works</a>
               <a href="#features" onClick={() => setMenuOpen(false)}>Features</a>
@@ -319,13 +357,6 @@ export default function Landing() {
                   Sign in
                 </Link>
               )}
-              <Link
-                to={signedIn ? workspaceHref : importHref}
-                className="lp-btn lp-btn-primary"
-                onClick={() => setMenuOpen(false)}
-              >
-                {signedIn ? "Open workspace" : "Import a playlist"}
-              </Link>
             </motion.div>
           )}
         </AnimatePresence>
@@ -442,7 +473,7 @@ export default function Landing() {
                   <div className="lp-frame-stage">
                     <div className="lp-frame-stage-head">
                       <h3>{lesson.title}</h3>
-                      <span className="font-mono text-xs text-[#63636c]">
+                      <span className="font-mono text-xs text-[color:var(--mkt-muted)]">
                         {subjects[subject]} · {lesson.duration}
                       </span>
                     </div>
@@ -566,7 +597,7 @@ export default function Landing() {
                   <aside className="lp-frame-note" aria-label="Lesson note and practice">
                     <div className="lp-frame-note-card">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-semibold uppercase tracking-wide text-[#52525b]">
+                        <span className="text-[11px] font-semibold uppercase tracking-wide text-[color:var(--mkt-sec)]">
                           Timestamped note
                         </span>
                         <time>{lesson.timestamp}</time>
@@ -576,7 +607,7 @@ export default function Landing() {
 
                     {lesson.practice && (
                       <div className="lp-frame-note-card">
-                        <span className="text-[11px] font-semibold uppercase tracking-wide text-[#52525b]">
+                        <span className="text-[11px] font-semibold uppercase tracking-wide text-[color:var(--mkt-sec)]">
                           Try this practice
                         </span>
                         <p>{lesson.practice}</p>
@@ -594,7 +625,7 @@ export default function Landing() {
                       </Link>
                       <Link
                         to={demo + "&organize=1"}
-                        className="text-xs font-medium text-[#5146c7] underline underline-offset-4"
+                        className="text-xs font-medium text-[color:var(--mkt-indigo)] underline underline-offset-4"
                         onClick={(e) => handleDemoClick(e, demo + "&organize=1", "Organize sample playlist")}
                       >
                         Organize playlist
@@ -647,15 +678,15 @@ export default function Landing() {
                 <div className="lp-mini-surface" aria-hidden="true">
                   <div className="lp-mini-row">
                     <span>01 · Arrays & Hashing</span>
-                    <small className="font-mono text-[#5146c7]">4 lessons</small>
+                    <small className="font-mono text-[color:var(--mkt-indigo)]">4 lessons</small>
                   </div>
                   <div className="lp-mini-row">
                     <span>02 · Two Pointers</span>
-                    <small className="font-mono text-[#5146c7]">3 lessons</small>
+                    <small className="font-mono text-[color:var(--mkt-indigo)]">3 lessons</small>
                   </div>
                   <div className="lp-mini-row">
                     <span>03 · Sliding Window</span>
-                    <small className="font-mono text-[#5146c7]">5 lessons</small>
+                    <small className="font-mono text-[color:var(--mkt-indigo)]">5 lessons</small>
                   </div>
                 </div>
               </article>
@@ -690,7 +721,7 @@ export default function Landing() {
                 </div>
                 <div className="lp-mini-surface" aria-hidden="true">
                   <div className="lp-mini-row">
-                    <span className="font-mono text-[#5146c7]">04:12</span>
+                    <span className="font-mono text-[color:var(--mkt-indigo)]">04:12</span>
                     <small>Pinned note saved</small>
                   </div>
                   <div className="lp-mini-row">
@@ -711,7 +742,7 @@ export default function Landing() {
                 <div className="lp-mini-surface" aria-hidden="true">
                   <div className="lp-mini-row">
                     <span>Due flashcards</span>
-                    <small className="font-mono text-[#5146c7]">6 ready</small>
+                    <small className="font-mono text-[color:var(--mkt-indigo)]">6 ready</small>
                   </div>
                   <div className="lp-mini-row">
                     <span>Mistake log · Off-by-one boundary</span>
@@ -827,11 +858,11 @@ export default function Landing() {
                           >
                             <span className="flex items-center gap-2">
                               {done ? (
-                                <CheckCircle2 size={15} className="text-[#5146c7]" />
+                                <CheckCircle2 size={15} className="text-[color:var(--mkt-indigo)]" />
                               ) : (
                                 <Circle size={15} className="text-[#a1a1aa]" />
                               )}
-                              <span className={done ? "line-through text-[#66625d]" : ""}>
+                              <span className={done ? "line-through text-[color:var(--mkt-muted)]" : ""}>
                                 {row.title}
                               </span>
                             </span>
@@ -855,14 +886,14 @@ export default function Landing() {
                     <div className="lp-mini-surface">
                       <div className="lp-mini-row">
                         <span className="font-medium">Python Foundations</span>
-                        <small className="font-mono text-[#5146c7]">68%</small>
+                        <small className="font-mono text-[color:var(--mkt-indigo)]">68%</small>
                       </div>
                       <div className="lp-wm-progress">
                         <i style={{ width: "68%" }} />
                       </div>
                       <div className="lp-mini-row">
                         <span className="font-medium">Striver’s A2Z DSA</span>
-                        <small className="font-mono text-[#5146c7]">35%</small>
+                        <small className="font-mono text-[color:var(--mkt-indigo)]">35%</small>
                       </div>
                       <div className="lp-wm-progress">
                         <i style={{ width: "35%" }} />
@@ -905,7 +936,7 @@ export default function Landing() {
                           {selectedDay === "Thu" && "SQL indexing notes · 25m"}
                           {selectedDay === "Fri" && "Weekly flashcard review · 20m"}
                         </span>
-                        <small className="font-mono text-[#5146c7]">Planned</small>
+                        <small className="font-mono text-[color:var(--mkt-indigo)]">Planned</small>
                       </div>
                     </div>
                   </div>
@@ -921,7 +952,7 @@ export default function Landing() {
                       </p>
                     </div>
                     <div className="lp-mini-surface items-center text-center py-6">
-                      <div className="font-mono text-[40px] font-medium tracking-tight text-[#111111]">
+                      <div className="font-mono text-[40px] font-medium tracking-tight text-[color:var(--mkt-fg)]">
                         {formattedTimer}
                       </div>
                       <div className="flex items-center gap-2 mt-2">
@@ -966,20 +997,20 @@ export default function Landing() {
                         onToggle={() => setCardFlipped((f) => !f)}
                         front={
                           <div className="flex flex-col gap-1.5">
-                            <small className="font-mono uppercase tracking-wider text-[#5146c7]">
+                            <small className="font-mono uppercase tracking-wider text-[color:var(--mkt-indigo)]">
                               Question · Active recall
                             </small>
-                            <div className="text-[15px] leading-relaxed text-[#111111]">
+                            <div className="text-[15px] leading-relaxed text-[color:var(--mkt-fg)]">
                               {lesson.question || "Does Python enforce function type hints at runtime?"}
                             </div>
                           </div>
                         }
                         back={
                           <div className="flex flex-col gap-1.5">
-                            <small className="font-mono uppercase tracking-wider text-[#5146c7]">
+                            <small className="font-mono uppercase tracking-wider text-[color:var(--mkt-indigo)]">
                               Answer
                             </small>
-                            <div className="text-[15px] leading-relaxed text-[#111111]">
+                            <div className="text-[15px] leading-relaxed text-[color:var(--mkt-fg)]">
                               {lesson.note}
                             </div>
                           </div>
@@ -1008,7 +1039,7 @@ export default function Landing() {
                           </div>
                         ))}
                       </div>
-                      <div className="flex items-center justify-between text-xs text-[#66625d]">
+                      <div className="flex items-center justify-between text-xs text-[color:var(--mkt-muted)]">
                         <span>330 min total (sample week)</span>
                         <span className="font-mono">Sample data</span>
                       </div>
@@ -1038,7 +1069,7 @@ export default function Landing() {
                 title: s.title,
                 copy: s.copy,
                 meta: s.meta,
-                accent: ["#315fad", "#9b6610", "#315fad", "#227a72", "#315fad"][idx],
+                accent: ["var(--mkt-indigo)", "var(--mkt-gold, #9b6610)", "var(--mkt-indigo)", "var(--mkt-teal, #227a72)", "var(--mkt-indigo)"][idx],
               }))}
             />
           </div>
@@ -1056,7 +1087,7 @@ export default function Landing() {
                   suggested topics you can tailor inside your workspace.
                 </p>
                 <div className="lp-prompt-card">
-                  <div className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[#5146c7] mb-2">
+                  <div className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[color:var(--mkt-indigo)] mb-2">
                     <Sparkles size={12} aria-hidden="true" />
                     Sample learning goal
                   </div>
@@ -1073,7 +1104,7 @@ export default function Landing() {
                         <strong>{phase.title}</strong>
                         <small>{phase.meta}</small>
                       </div>
-                      <span className="font-mono text-[11px] text-[#5146c7]">Phase {phase.n}</span>
+                      <span className="font-mono text-[11px] text-[color:var(--mkt-indigo)]">Phase {phase.n}</span>
                     </div>
                   ))}
                 </div>
@@ -1101,7 +1132,7 @@ export default function Landing() {
                   title: "DSA",
                   copy: "Pair video walkthroughs with timed practice drafts, complexity notes, and a calm mistake log before interviews.",
                   meta: "Striver’s A2Z · 18 modules",
-                  accent: "#315fad",
+                  accent: "var(--mkt-indigo)",
                 },
                 {
                   id: "python",
@@ -1109,7 +1140,7 @@ export default function Landing() {
                   title: "Python",
                   copy: "Keep syntax notebooks, generator exercises, and spaced-repetition cards side by side in one structured track.",
                   meta: "Core Python · 68% sample",
-                  accent: "#227a72",
+                  accent: "var(--mkt-teal, #227a72)",
                 },
                 {
                   id: "fastapi",
@@ -1117,7 +1148,7 @@ export default function Landing() {
                   title: "FastAPI",
                   copy: "Combine docs, endpoint tutorials, and project checklists into a realistic twelve-week build schedule.",
                   meta: "API Systems · 12 weeks",
-                  accent: "#9b6610",
+                  accent: "var(--mkt-gold, #9b6610)",
                 },
               ]}
             />
@@ -1189,7 +1220,6 @@ export default function Landing() {
             <button type="button" onClick={() => setLegal("privacy")}>Privacy</button>
             <button type="button" onClick={() => setLegal("terms")}>Terms</button>
             <button type="button" onClick={() => setLegal("contact")}>Contact</button>
-            <Theme />
           </div>
         </div>
       </footer>

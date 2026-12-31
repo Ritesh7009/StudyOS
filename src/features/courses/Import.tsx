@@ -1279,7 +1279,7 @@ export default function Import({ scratch = false }: { scratch?: boolean }) {
               aria-current={step === i ? "step" : undefined}
               className={i < step ? "past" : ""}
             >
-              {i + 1}. {name}
+              {i + 1}<span>. {name}</span>
             </li>
           ))}
         </ol>

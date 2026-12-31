@@ -81,6 +81,7 @@ export default function QuickStudy() {
   const mistakes = useData<MistakeItem[]>("mistakes");
 
   const [targetMinutes, setTargetMinutes] = useState(initialMin);
+  const [minutesDraft, setMinutesDraft] = useState<string | null>(null);
   const [draftSteps, setDraftSteps] = useState<QuickStudyStep[] | null>(null);
   const [session, setSession] = useState<ActiveSession | null>(() => {
     try {
@@ -566,18 +567,22 @@ export default function QuickStudy() {
                 ))}
               </div>
               <label className="row !gap-1 text-xs">
-                <span className="muted">Custom</span>
+                <span className="muted shrink-0">Custom</span>
                 <input
                   type="number"
                   min={5}
                   max={240}
-                  value={targetMinutes}
+                  value={minutesDraft ?? targetMinutes}
+                  inputMode="numeric"
+                  onBlur={() => setMinutesDraft(null)}
                   aria-label="Custom session minutes"
                   onChange={(e) => {
+                    setMinutesDraft(e.target.value);
+                    if (!e.target.value) return;
                     setTargetMinutes(clampStudyMinutes(Number(e.target.value)));
                     setDraftSteps(null);
                   }}
-                  className="w-20"
+                  className="!w-24"
                 />
               </label>
             </div>

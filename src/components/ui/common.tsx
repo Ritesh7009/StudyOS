@@ -1,3 +1,5 @@
+import { renderTheme, resolveLightTheme, type ThemeMode } from "../../lib/theme";
+export { resolveLightTheme, type ThemeMode } from "../../lib/theme";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X, Sun, Moon, RefreshCw } from "lucide-react";
 import {
@@ -71,30 +73,13 @@ function subscribe(fn: () => void) {
   window.addEventListener("studyos:theme", fn);
   return () => window.removeEventListener("studyos:theme", fn);
 }
-export type ThemeMode = "dark" | "light" | "system";
-export function resolveLightTheme(mode: string | null | undefined): boolean {
-  if (mode === "light") return true;
-  if (mode === "system") {
-    return (
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-color-scheme: light)").matches
-    );
-  }
-  return false;
-}
 function applyThemeImmediate(mode: ThemeMode) {
   try {
     localStorage.theme = mode;
   } catch {
     // ignore storage errors
   }
-  const isLight = resolveLightTheme(mode);
-  document.documentElement.classList.toggle("light", isLight);
-  const color = isLight ? "#FAFAFA" : "#0D0D10";
-  document
-    .querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')
-    .forEach((m) => m.setAttribute("content", color));
-  window.dispatchEvent(new Event("studyos:theme"));
+  renderTheme(mode);
 }
 export function applyThemeMode(
   mode: ThemeMode,
