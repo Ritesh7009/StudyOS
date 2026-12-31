@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 test("production entry, deep links, assets, health, API boundaries and deletion gate", async (t) => {
   const proc = spawn(process.execPath, ["server.ts"], {
     env: {
@@ -34,6 +34,13 @@ test("production entry, deep links, assets, health, API boundaries and deletion 
   const asset = await get(html.match(/src="(\/assets\/index-.*?\.js)"/)[1]);
   assert.equal(asset.status, 200);
   assert.match(asset.headers.get("cache-control"), /immutable/);
+  assert.equal(asset.headers.get("content-encoding"), "gzip");
+  assert.match(asset.headers.get("vary"), /Accept-Encoding/);
+  const raw = await fetch(asset.url, { headers: { "Accept-Encoding": "identity" } });
+  assert.equal(raw.headers.get("content-encoding"), null);
+  assert.equal(await raw.text(), await asset.text());
+  assert.ok(Number(asset.headers.get("content-length")) < Number(raw.headers.get("content-length")));
+  assert.match((await get("/robots.txt")).headers.get("content-type"), /text\/plain/);
   const worker = await get("/sw.js");
   assert.equal(worker.status, 200);
   assert.equal(worker.headers.get("cache-control"), "no-cache");
@@ -50,6 +57,20 @@ test("production entry, deep links, assets, health, API boundaries and deletion 
   );
   for (const path of ["/assets/missing.js", "/health/unknown"])
     assert.equal((await get(path)).status, 404);
+  const info = await (await get("/health/ready")).json();
+  assert.equal(info.version, JSON.parse(readFileSync("package.json", "utf8")).version);
+  assert.equal(info.build, undefined);
+  const crossSite = await fetch("http://127.0.0.1:4193/api/v1/feedback", {
+    method: "POST", headers: { Origin: "https://example.test", "X-StudyOS": "1" },
+  });
+  assert.equal(crossSite.status, 403);
+  for (const [body, status] of [["{private-content",400], ["x".repeat(262145),413]]) {
+    const rejected = await fetch("http://127.0.0.1:4193/api/v1/feedback", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-StudyOS":"1" }, body,
+    });
+    assert.equal(rejected.status, status);
+    assert.doesNotMatch(await rejected.text(), /private-content/);
+  }
   const disabled = await fetch("http://127.0.0.1:4193/api/v1/account", {
     method: "DELETE",
     headers: { "X-StudyOS": "1" },

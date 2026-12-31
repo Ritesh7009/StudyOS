@@ -1,3 +1,4 @@
+import pkg from "../package.json" with { type: "json" };
 import crypto from "node:crypto";
 import type { NextFunction, Request, Response, Router } from "express";
 
@@ -98,7 +99,7 @@ export function readFeedbackConfig(env: NodeJS.ProcessEnv = process.env): Feedba
   const apiKey = String(env.RESEND_API_KEY || "").trim();
   const toEmail = String(env.FEEDBACK_TO_EMAIL || "").trim();
   const fromEmail = String(env.FEEDBACK_FROM_EMAIL || "").trim();
-  const appVersion = String(env.npm_package_version || "2.2.0").slice(0, 32);
+  const appVersion = pkg.version;
   return {
     enabled: enabledFlag,
     apiKey,
@@ -185,7 +186,7 @@ function parseValidatedSubmittedAt(raw: unknown, nowMs: number): string | null |
 
 export function validateFeedbackBody(
   body: unknown,
-  defaultVersion = "2.2.0",
+  defaultVersion = pkg.version,
   nowMs = Date.now(),
 ): { ok: true; data: ValidatedFeedbackPayload } | { ok: false; message: string } {
   if (!body || typeof body !== "object" || Array.isArray(body)) {

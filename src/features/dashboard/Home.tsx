@@ -16,7 +16,7 @@ import {
   type PracticeItem,
   type Summary,
 } from "../../types";
-import { type Task } from "../planner/Planner";
+import type { Task } from "../planner/Planner";
 import { compareTasks, instant, nextTimelineBoundary } from "../../lib/studySchedule";
 import { archivedCourseIds, recommendNextPractice } from "../../lib/workload";
 import { classifyOverdueTasks } from "../../lib/plan";

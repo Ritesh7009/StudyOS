@@ -507,3 +507,15 @@ test("routine allocations require owner, bounded minutes and an unfinished paren
   await assertSucceeds(updateDoc(ref,{done:true,updatedAt:stamp}));
   await assertFails(updateDoc(ref,{allocations:[],updatedAt:stamp}));
 });
+
+test("an issued token cannot recreate a workspace after Auth deletion", async () => {
+  const id = uid + "erased";
+  const client = env.authenticatedContext(id, { email_verified: true }).firestore();
+  const guard = "accountErased/" + id;
+  const courseRef = doc(client, "users/" + id + "/courses/test");
+  await assertSucceeds(setDoc(courseRef, { ...data, ownerId: id }));
+  await assertSucceeds(deleteDoc(courseRef));
+  await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), guard), { expiresAt: serverTimestamp() }));
+  await assertFails(deleteDoc(doc(client, guard)));
+  await assertFails(setDoc(courseRef, { ...data, ownerId: id }));
+});

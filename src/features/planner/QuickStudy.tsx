@@ -26,7 +26,8 @@ import { formatDurationMinutes } from "../../lib/format";
 import { isLessonTimerRunning } from "../../lib/studyClock";
 import { safeRemoveStorageItem, safeSetStorageItem } from "../../lib/storage";
 import { confirmDialog } from "../../stores/confirm";
-import { day, type Task } from "./Planner";
+import type { Task } from "./Planner";
+import { formatCalendarDate as day } from "../../lib/date";
 import {
   latest,
   type AnalyticsData,
@@ -66,12 +67,14 @@ export default function QuickStudy() {
   const courses = useData<Summary[]>("courses");
   const currentCourse =
     courses.data?.find(c=>c.id===params.get("course") && !c.archived && c.count && (!c.total || c.done<c.total)) ??
-    courses.data?.find((c) => c.lastLessonId && !c.archived) ??
-    courses.data?.find((c) => c.count > 0 && !c.archived) ??
+    courses.data?.find((c) => c.lastLessonId && !c.archived && c.done < c.total) ??
+    courses.data?.find((c) => c.count > 0 && !c.archived && c.done < c.total) ??
     null;
   const full = useData<Full>("courses/" + currentCourse?.id, !!currentCourse?.count);
-  const currentLesson = full.data?.modules.flatMap(m=>m.lessons).find(l=>l.id===params.get("lesson") && !l.progress?.completed)
-    ?? (full.data ? latest(full.data) : null);
+  const lessons = full.data?.modules.flatMap(m => m.lessons) ?? [];
+  const recent = full.data ? latest(full.data) : null;
+  const currentLesson = lessons.find(l => l.id === params.get("lesson") && !l.progress?.completed)
+    ?? (recent && !recent.progress?.completed ? recent : lessons.find(l => !l.progress?.completed));
   const analytics = useData<AnalyticsData>("analytics");
   const practice = useData<PracticeItem[]>("practice");
   const tasks = useData<Task[]>("tasks");
@@ -118,7 +121,7 @@ export default function QuickStudy() {
     // Never copy unrelated course-level or video-lesson task dates onto other practice exercises.
     const earliestPracticeTaskByLesson = new Map<string, string>();
     for (const t of tasks.data || []) {
-      if (t.done || !t.date || !t.lesson_id || t.kind !== "Practice") continue;
+      if (t.done || t.cancelled || !t.date || !t.lesson_id || t.kind !== "Practice") continue;
       const prev = earliestPracticeTaskByLesson.get(t.lesson_id);
       if (!prev || t.date < prev) earliestPracticeTaskByLesson.set(t.lesson_id, t.date);
     }
@@ -128,6 +131,7 @@ export default function QuickStudy() {
         id: p.id,
         title: p.title,
         done: p.done,
+        week: p.week,
         course_id: p.course_id,
         lesson_id: p.lesson_id,
         created_at: p.created_at,
@@ -147,7 +151,7 @@ export default function QuickStudy() {
         next_review: m.next_review,
       }));
     const todayTasks = (tasks.data || [])
-      .filter((t) => !!t.date && t.date <= today && !t.done && countsTowardStudy(t.kind))
+      .filter((t) => !!t.date && t.date <= today && !t.done && !t.cancelled && countsTowardStudy(t.kind))
       .map((t) => ({
         id: t.id,
         title: t.title,

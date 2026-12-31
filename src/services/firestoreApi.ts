@@ -9,6 +9,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  getDocsFromServer,
   runTransaction,
   limit,
   query,
@@ -23,6 +24,7 @@ import {
   type Query,
   type QueryDocumentSnapshot,
   type QuerySnapshot,
+  type Transaction,
 } from "firebase/firestore";
 import { readRoutineExport } from "../lib/routineAccess";
 import { validateMcqOptions } from "../lib/validation";
@@ -174,6 +176,11 @@ export function clearStudyCache() {
   snapshots.clear();
   lessonCourseCache.clear();
 }
+export function clearAccountCache() {
+  clearStudyCache();
+  processedImportKeys.clear();
+  inFlightImports.clear();
+}
 export const readMetrics = { documents: 0, queries: 0, lessons: 0 };
 function shared(userId: string, name: string, loader: () => Promise<Record<string, unknown>[]>) {
   const key = userId + "/" + name;
@@ -277,14 +284,22 @@ type BatchOp =
   | { type: "update"; ref: ReturnType<typeof doc>; data: Record<string, unknown> }
   | { type: "delete"; ref: ReturnType<typeof doc> };
 
+// No derived totals. The profile update invalidates in-flight planner reads.
+function markTaskBatch(batch: ReturnType<typeof writeBatch>, ops: BatchOp[]) {
+  const profile = ops.find(op => op.ref.parent.id === "tasks")?.ref.parent.parent;
+  if (profile) batch.update(profile, { updatedAt: serverTimestamp() });
+}
+
 async function commitOps(ops: BatchOp[], chunkSize = 400): Promise<void> {
   for (let i = 0; i < ops.length; i += chunkSize) {
     const batch = writeBatch(db);
-    for (const op of ops.slice(i, i + chunkSize)) {
+    const slice = ops.slice(i, i + chunkSize);
+    for (const op of slice) {
       if (op.type === "set") batch.set(op.ref, op.data);
       else if (op.type === "update") batch.update(op.ref, op.data);
       else batch.delete(op.ref);
     }
+    markTaskBatch(batch, slice);
     await batch.commit();
     clearStudyCache();
   }
@@ -327,6 +342,7 @@ async function commitOpsWithProgress(
       else if (op.type === "update") batch.update(op.ref, op.data);
       else batch.delete(op.ref);
     }
+    markTaskBatch(batch, slice);
     await batch.commit();
     clearStudyCache();
     onProgress?.(label, Math.min(100, Math.round(((i + slice.length) / total) * 100)));
@@ -815,6 +831,33 @@ async function buildCourseFull(
     return { ...m, description: typeof m.description === "string" ? m.description : "", lessons: modLessons };
   });
   return { ...mapDoc(snap.id, snap.data()), modules: fullModules };
+}
+
+// The web SDK cannot attach a query to a transaction. The profile read/write
+// serializes membership changes. Course reads also guard against archive changes.
+async function recoveryUsage(tx: Transaction, userId: string, targetDate: string) {
+  const day = query(userCol(userId, "tasks"),
+    where("ownerId", "==", userId), where("date", "==", targetDate), limit(250));
+  const archived = new Set<string>();
+  const checked = new Set<string>();
+  let used = 0;
+  let page = await getDocsFromServer(day);
+  while (true) {
+    if (page.metadata.hasPendingWrites) throw Error("Wait for pending changes.");
+    const tasks = page.docs.map(row => row.data()).filter(t => !t.cancelled && countsTowardStudy(t.kind));
+    const ids = new Set(tasks.filter(t => !t.done && t.courseId).map(t => String(t.courseId)));
+    await Promise.all([...ids].filter(id => !checked.has(id)).map(async id => {
+      if ((await tx.get(userDoc(userId, "courses", id))).get("archived")) archived.add(id);
+      checked.add(id);
+    }));
+    for (const task of tasks) {
+      if (!inSchedule(task, archived)) continue;
+      if (!Number.isFinite(task.minutes) || task.minutes < 0) throw Error("Invalid task duration.");
+      used += task.minutes;
+    }
+    if (page.size < 250) return used;
+    page = await getDocsFromServer(query(day, startAfter(page.docs[page.size - 1])));
+  }
 }
 
 async function scheduledTasks(userId: string) {
@@ -1318,6 +1361,7 @@ async function request<T>(
               throw new Error("Schedule changed. Review the transfer again.");
             tx.update(snap.ref,{courseId:target,updatedAt:serverTimestamp()});
           });
+          if (blocks.length) tx.update(doc(db, "users", userId), { updatedAt: serverTimestamp() });
           tx.update(source.ref,updates);
         });
       } else await updateDoc(userDoc(userId, "courses", courseId), updates);
@@ -2127,7 +2171,7 @@ async function request<T>(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
-      await setDoc(userDoc(userId, "tasks", id), payload);
+      await commitOps([{ type: "set", ref: userDoc(userId, "tasks", id), data: payload }]);
       return { ...payload, id, course_id: payload.courseId, lesson_id: lessonId, created_at: nowIso, updated_at: nowIso } as T;
     }
     if (seg.length === 2 && method === "PATCH") {
@@ -2164,14 +2208,16 @@ async function request<T>(
               Number(updates.minutes ?? task.get("minutes")) < assigned.reduce((sum,a)=>sum+a.minutes,0)))
             throw new Error("Keep this study block linked to its allocated lessons and course.");
           tx.update(taskRef, updates);
+          tx.update(doc(db, "users", userId), { updatedAt: serverTimestamp() });
         });
-      } else await updateDoc(taskRef, updates);
+      } else await commitOps([{ type: "update", ref: taskRef, data: updates }]);
       return { ok: true } as T;
     }
     if (seg.length === 2 && method === "DELETE") {
       const ref = userDoc(userId, "tasks", seg[1]);
-      if (isRoutineOccurrence(seg[1])) await updateDoc(ref, {cancelled:true, updatedAt:serverTimestamp()});
-      else await deleteDoc(ref);
+      await commitOps([isRoutineOccurrence(seg[1])
+        ? { type: "update", ref, data: { cancelled: true, updatedAt: serverTimestamp() } }
+        : { type: "delete", ref }]);
       return { ok: true } as T;
     }
   }
@@ -2238,6 +2284,7 @@ async function request<T>(
             done:false,cancelled:false,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
           created++;
         });
+        if (created) tx.update(doc(db, "users", userId), { updatedAt: serverTimestamp() });
         return created;
       });
       return {id:routineId,count,existing:preview.existing} as T;
@@ -2573,18 +2620,22 @@ async function request<T>(
     }
     if (seg[1] === "recover" && method === "POST") {
       const targetStart = String(data.start || todayStr());
-      const tasks = await scheduledTasks(userId);
-      const overdue = tasks.filter((t: Record<string, unknown>) => !t.cancelled && !t.done && t.date && t.startMinute == null && !isRoutineOccurrence(String(t.id)) && String(t.date) < targetStart);
-      const ops: BatchOp[] = overdue.map((t: Record<string, unknown>, i: number) => ({
-        type: "update" as const,
-        ref: userDoc(userId, "tasks", String(t.id)),
-        data: {
-          date: addDays(targetStart, Math.floor(i / 2)),
-          updatedAt: serverTimestamp(),
-        },
+      const tasks = (await scheduledTasks(userId)).filter(t =>
+        !t.done && t.date && String(t.date) < todayStr() && t.startMinute == null && !isRoutineOccurrence(String(t.id)));
+      if (!tasks.length) return { moved: 0 } as T;
+      const items = tasks.map((t, i) => ({
+        id: t.id, expected_date: t.date, expected_minutes: t.minutes, expected_updated_at: t.updated_at,
+        date: addDays(parseDate(targetStart), Math.floor(i / 2)),
       }));
-      await commitOps(ops);
-      return { moved: overdue.length } as T;
+      let moved = 0;
+      for (let i = 0; i < items.length; i += 100) {
+        if (uid() !== userId) throw Error("Account changed. Retry.");
+        const result = await request<{ recovered: string[] }>("planner/recover-batch", "POST", {
+          action: "distribute", items: items.slice(i, i + 100),
+        });
+        moved += result.recovered.length;
+      }
+      return { moved } as T;
     }
     if (seg[1] === "recover-batch" && method === "POST") {
       const rawItems = Array.isArray(data.items) ? (data.items as Record<string, unknown>[]) : [];
@@ -2600,31 +2651,23 @@ async function request<T>(
         userId,
         parseDate,
         studyToday,
-        loadDateUsage: async (targetDate) => {
-          const snap = await getDocs(
-            query(userCol(userId, "tasks"), where("date", "==", targetDate)),
-          );
-          let used = 0;
-          snap.forEach((d) => {
-            const t = d.data() || {};
-            if (!t.cancelled && countsTowardStudy(t.kind)) {
-              used += Math.max(0, Number(t.minutes || 0));
-            }
-          });
-          return used;
-        },
         runTx: (fn) =>
           runTransaction(db, async (tx) =>
             fn({
+              loadDateUsage: date => recoveryUsage(tx, userId, date),
               getPrefs: async () => {
                 const profileSnap = await tx.get(doc(db, "users", userId));
-                const prefs = readPreferences(profileSnap.data() || {});
+                if (!profileSnap.exists()) throw Error("Study preferences unavailable. Retry.");
+                const prefs = readPreferences(profileSnap.data());
                 return { daily: prefs.daily, days: prefs.days, timezone: prefs.timezone };
               },
               getTask: async (id) => {
                 const snap = await tx.get(userDoc(userId, "tasks", id));
                 if (!snap.exists()) return null;
                 const d = snap.data() || {};
+                if (d.courseId && (await tx.get(userDoc(userId, "courses", d.courseId))).get("archived")) {
+                  throw Error("This course was archived. Review your schedule.");
+                }
                 return {
                   ownerId: d.ownerId ? String(d.ownerId) : undefined,
                   done: Boolean(d.done),
@@ -2639,6 +2682,8 @@ async function request<T>(
                 };
               },
               updateTaskDate: (id, targetDate) => {
+                if (uid() !== userId) throw Error("Account changed. Retry.");
+                tx.update(doc(db, "users", userId), { updatedAt: serverTimestamp() });
                 tx.update(userDoc(userId, "tasks", id), {
                   date: targetDate,
                   updatedAt: serverTimestamp(),

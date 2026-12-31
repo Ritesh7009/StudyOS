@@ -245,6 +245,8 @@ for (const verified of [true, false])
     await nested.set({ ownerId: root.id, answer: "private" });
     const device = root.collection("devices").doc("future");
     await device.set({ ownerId: root.id });
+    const history = root.collection("feedback").doc("legacy");
+    await history.set({ ownerId: root.id });
     const job = store.doc("accountCleanup/" + root.id);
     await job.set({ phase: "data" });
     const headers = {
@@ -270,10 +272,15 @@ for (const verified of [true, false])
     const exportResponse = await fetch(url + "/attempts", { headers });
     assert.equal(exportResponse.status, 200);
     assert.equal((await exportResponse.json()).attempts[0].answer, "private");
+    await job.update({ until: Date.now() + 60000 });
+    assert.equal((await fetch(url, { method: "DELETE", headers })).status, 409);
+    assert.ok((await history.get()).exists);
+    await job.update({ until: 0 });
     const result = await fetch(url, { method: "DELETE", headers });
     assert.equal(result.status, 200, await result.text());
-    for (const ref of [root, nested, device, job])
+    for (const ref of [root, nested, device, job, history])
       assert.equal((await ref.get()).exists, false);
+    assert.ok((await store.doc("accountErased/" + root.id).get()).exists);
     assert.equal((await peerDoc.get()).exists, true);
     await assert.rejects(users.getUser(root.id), {
       code: "auth/user-not-found",
@@ -522,4 +529,86 @@ test("moving a lesson across modules keeps its ID, bookmark and playback progres
   assert.equal(after.modules[1].lessons[0].id,lesson.id);
   assert.equal(after.modules[1].lessons[0].progress.seconds,37);
   assert.equal((await api("bookmarks"))[0].lesson_id,lesson.id);
+});
+
+test("simultaneous recovery shares the profile revision and reads owner workload", async () => {
+  const root = await login();
+  await root.update({ daily: 60, days: [0,1,2,3,4,5,6], timezone: "Asia/Kolkata" });
+  const date = "2099-01-01";
+  const tasks = root.collection("tasks");
+  // Legacy tasks with no optional timing fields, plus completed revision capacity.
+  for (const id of ["first", "second", "revision"]) {
+    await tasks.doc(id).set({
+      ownerId: root.id, title: id, date: id === "revision" ? date : "2020-01-01",
+      kind: id === "revision" ? "Revision" : "Study", minutes: 30,
+      done: id === "revision", createdAt: new Date(), updatedAt: new Date(),
+    });
+  }
+  const recover = (id: string) => create("planner/recover-batch", {
+    action: "distribute", items: [{ id, date, expected_date: "2020-01-01", expected_minutes: 30 }],
+  });
+  const results = await Promise.all(["first", "second"].map(recover));
+  assert.deepEqual(results.flatMap(r => r.failed), []);
+  const moved = results.flatMap(r => r.recovered);
+  assert.equal(moved.length, 1);
+  assert.equal(results.flatMap(r => r.unscheduled).length, 1);
+  assert.equal((await tasks.where("date", "==", date).get()).size, 2);
+  assert.equal((await recover(moved[0])).changed.length, 1);
+  const other = moved[0] === "first" ? "second" : "first";
+  await tasks.doc(other).update({ minutes: 31 });
+  assert.equal((await recover(other)).changed.length, 1);
+  assert.equal((await tasks.doc(other).get()).get("date"), "2020-01-01");
+});
+
+test("Auth emulator verifies email, resets password and rejects reused recovery codes", async () => {
+  const { applyActionCode, confirmPasswordReset, reload, sendEmailVerification,
+    sendPasswordResetEmail, verifyPasswordResetCode } = await import("firebase/auth");
+  const person = await account(false);
+  const { user } = await signInWithEmailAndPassword(auth, person.email, person.password);
+  async function code(type: string) {
+    const response = await fetch("http://127.0.0.1:9099/emulator/v1/projects/demo-currio/oobCodes");
+    const {oobCodes} = await response.json();
+    const action = oobCodes.find((entry: {email:string; requestType:string}) =>
+      entry.email === person.email && entry.requestType === type);
+    assert.ok(action, "Missing emulator action: " + type);
+    return action.oobCode;
+  }
+  assert.equal(user.emailVerified, false);
+  await sendEmailVerification(user);
+  await applyActionCode(auth, await code("VERIFY_EMAIL"));
+  await reload(user);
+  assert.equal(user.emailVerified, true);
+  await signOut(auth);
+  assert.equal(auth.currentUser, null);
+  await sendPasswordResetEmail(auth, person.email);
+  const reset = await code("PASSWORD_RESET");
+  assert.equal(await verifyPasswordResetCode(auth, reset), person.email);
+  const next = crypto.randomUUID();
+  await confirmPasswordReset(auth, reset, next);
+  await assert.rejects(verifyPasswordResetCode(auth, reset), {code:"auth/invalid-action-code"});
+  await assert.rejects(signInWithEmailAndPassword(auth, person.email, person.password));
+  assert.equal((await signInWithEmailAndPassword(auth, person.email, next)).user.uid, person.uid);
+});
+
+test("single-date recovery respects occupied minutes, archive state and changed preferences", async () => {
+  const root = await login();
+  const date = "2099-01-01";
+  const original = "2020-01-01";
+  await root.update({daily: 30, days: [0,1,2,3,4,5,6]});
+  const tasks = root.collection("tasks");
+  const props = {ownerId:root.id, kind:"Study", title:"Study", minutes:30, done:false, createdAt:new Date(), updatedAt:new Date()};
+  await tasks.doc("target").set({...props, date:original});
+  await tasks.doc("busy").set({...props, courseId:"course", date});
+  const course = root.collection("courses").doc("course");
+  await course.set({ownerId:root.id, archived:false});
+  const run = () => create("planner/recover-batch", {
+    action:"reschedule", items:[{id:"target",date,expected_date:original}],
+  });
+  assert.equal((await run()).unscheduled.length, 1);
+  await course.update({archived:true});
+  await root.update({daily:25});
+  assert.equal((await run()).unscheduled.length, 1);
+  await root.update({daily:30});
+  assert.deepEqual((await run()).recovered, ["target"]);
+  assert.equal((await tasks.doc("target").get()).get("date"), date);
 });

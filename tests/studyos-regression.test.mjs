@@ -148,7 +148,10 @@ test("planner validates date range, skips deleted courses, chunks recover, and s
   assert.match(src, /export async function clearGeneratedTasks/);
   assert.match(src, /if \(seg\[1\] === "clear" && method === "POST"\)/);
   const recoverBlock = src.slice(src.indexOf('if (seg[1] === "recover" && method === "POST")'), src.indexOf('if (seg[1] === "clear" && method === "POST")'));
-  assert.match(recoverBlock, /await commitOps\(ops\)/);
+  assert.match(recoverBlock, /items\.slice\(i, i \+ 100\)/);
+  assert.match(recoverBlock, /runTransaction\(db/);
+  assert.match(recoverBlock, /recoveryUsage\(tx, userId, date\)/);
+  assert.match(src, /getDocsFromServer\(day\)/);
   assert.doesNotMatch(recoverBlock, /writeBatch\(/);
 });
 
@@ -314,7 +317,7 @@ test("Learn sidebar uses non-wrapping duration badges, 2-line title clamp, and r
 // 20. Note editor drafts are cleared on sign-out and untouched editors never warn on close
 test("Note editor uses user-scoped local drafts cleared on sign-out and tracks Untouched state", () => {
   const api = read("src/services/api.ts");
-  assert.match(api, /clearUserBrowserStorage\(\)/);
+  assert.match(api, /clearUserBrowserStorage\(previous\)/);
   const storage = read("src/lib/storage.ts");
   assert.match(storage, /currio:note-draft:/);
   assert.match(storage, /currio:note-cache:/);

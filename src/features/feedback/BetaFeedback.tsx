@@ -1,3 +1,4 @@
+import { version as APP_VERSION } from "../../../package.json";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useLocation } from "react-router-dom";
 import { AlertCircle, CheckCircle2, Copy, Send } from "lucide-react";
@@ -43,7 +44,6 @@ const FEEDBACK_FEATURE_AREAS = [
   "Other",
 ] as const;
 
-const APP_VERSION = "2.2.0";
 
 function inferAreaFromPath(path: string): (typeof FEEDBACK_FEATURE_AREAS)[number] {
   if (path === "/" || path === "") return "Dashboard";
@@ -256,7 +256,7 @@ export default function BetaFeedback() {
     try {
       const res = await api<{ ok: boolean; ref?: string }>("feedback", "POST", outboundPayload);
       if (res?.ok === true) {
-        setSuccessRef(String(res.ref || ""));
+        setSuccessRef(res.ref && /^[A-Z0-9]{8}$/.test(res.ref) ? res.ref : "unavailable");
         clearForm();
         toast.success("Feedback sent");
       } else {

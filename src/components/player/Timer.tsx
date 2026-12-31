@@ -7,7 +7,7 @@ import { Button } from "../ui/button";
 import { time } from "../ui/common";
 import { ProgressRing } from "../ui/Motion";
 import { VoiceWave } from "../ui/effects";
-import { day } from "../../features/planner/Planner";
+import { formatCalendarDate as day } from "../../lib/date";
 import { confirmDialog } from "../../stores/confirm";
 import {
   elapsed,

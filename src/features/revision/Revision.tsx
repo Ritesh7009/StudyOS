@@ -39,7 +39,8 @@ function formatEase(value: number | null | undefined, missing = "—") {
 
 function csvCell(value: string | number | boolean | null | undefined): string {
   const s = String(value ?? "");
-  const safe = /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
+  const formula = /^[=+\-@\t\r]/;
+  const safe = formula.test(s) || formula.test(s.trimStart()) || s.startsWith("\n") ? "'" + s : s;
   return `"${safe.replace(/"/g, '""')}"`;
 }
 

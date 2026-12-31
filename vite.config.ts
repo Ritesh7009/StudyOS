@@ -1,3 +1,4 @@
+import { version } from "./package.json";
 import { rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineConfig } from "vite";
@@ -7,6 +8,12 @@ import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
   plugins: [
+    {
+      name: "currio-release",
+      transformIndexHtml() {
+        return [{ tag: "meta", attrs: { name: "application-version", content: version } }];
+      },
+    },
     {
       name: "exclude-aistudio-attachments",
       apply: "build",

@@ -322,7 +322,9 @@ export default function Shell({
                   type="button"
                   className="row py-1 px-1.5 rounded interactive text-left text-[var(--danger)]"
                   onClick={async () => {
-                    const hasDrafts = collectDeviceDrafts(user.id).some(d => /:(note|practice)-draft:/.test(d.key));
+                    const hasDrafts = collectDeviceDrafts(user.id).some(d =>
+                      /:(note|practice)-draft:/.test(d.key) ||
+                      (d.value && typeof d.value === "object" && "draft" in d.value && typeof d.value.draft === "string"));
                     if (hasDrafts && !await confirmDialog({
                       title:"Sign out and clear local drafts?",
                       description:"This device has note or practice drafts. Save or export them before signing out to keep your work.",

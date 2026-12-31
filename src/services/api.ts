@@ -81,14 +81,16 @@ async function checkServerHealth() {
 }
 
 export function accept(s?: Session) {
-  if (!s || (localStorage.workspace && localStorage.workspace !== s.user.id)) {
-    clearUserBrowserStorage();
+  const previous = useAuth.getState().user?.id || localStorage.workspace;
+  if (previous && previous !== s?.user.id) {
+    clearUserBrowserStorage(previous);
   }
   if (s) localStorage.workspace = s.user.id;
   else localStorage.removeItem("workspace");
   if (!s || s.user.id !== useAuth.getState().user?.id) {
     qc.clear();
-    if (useAuth.getState().user) void import("./firestoreApi").then(m => m.clearStudyCache());
+    toast.dismiss();
+    if (useAuth.getState().user) void import("./firestoreApi").then(m => m.clearAccountCache());
   }
   useAuth.setState({ user: s?.user, ready: true });
 }
@@ -257,6 +259,7 @@ export async function api<T = unknown>(
     }
     const callOnce = async (forceRefresh: boolean) => {
       const idToken = await fbUser.getIdToken(forceRefresh);
+      if (auth.currentUser !== fbUser) throw Error("Account changed. Reopen feedback.");
       const controller = new AbortController();
       let timedOut = false;
       const timer = setTimeout(() => {
@@ -296,7 +299,7 @@ export async function api<T = unknown>(
     }
     if (!res.ok || data === null || (clean === "feedback" && method === "POST" && data.ok !== true)) {
       const detail = String(data?.detail || "Could not send feedback. Please try again.");
-      const ref = data?.ref ? ` (Ref: ${String(data.ref)})` : "";
+      const ref = typeof data?.ref === "string" && /^[A-Z0-9]{8}$/.test(data.ref) ? ` (Ref: ${String(data.ref)})` : "";
       const err = new Error(detail + ref) as Error & { status?: number; code?: string };
       err.status = res.status;
       if (data?.code) err.code = String(data.code);
@@ -309,7 +312,9 @@ export async function api<T = unknown>(
   const { firestoreRequest } = await import("./firestoreApi");
   if (!account || account !== auth.currentUser || account.uid !== useAuth.getState().user?.id)
     throw new Error("Account changed. Reopen your workspace.");
-  return firestoreRequest<T>(clean, method, body);
+  const result = await firestoreRequest<T>(clean, method, body);
+  if (auth.currentUser !== account) throw Error("Account changed. Reopen your workspace.");
+  return result;
 }
 
 export function refresh(): Promise<boolean> {

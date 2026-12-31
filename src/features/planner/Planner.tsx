@@ -3,7 +3,7 @@ import { countsTowardStudy, taskKinds } from "../../lib/workload";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import Routines from "./Routines";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   Pencil,
   Trash2,
@@ -41,6 +41,7 @@ const PLANNER_TABS = ["Today", "Week", "Month", "Upcoming", "Backlog"] as const;
 type PlannerTab = (typeof PLANNER_TABS)[number];
 
 export type Task = Item & Timing & {
+  cancelled?: boolean;
   lesson_id: string | null;
   generated?: boolean;
   allocations?: Allocation[];
@@ -717,10 +718,11 @@ function RecoverOverdueModal({
   const canApply = distribution.allocated.length > 0 && (action !== "distribute" || hasLoadedPrefs);
 
   return (
-    <Modal title="Recover missed study tasks" close={close} wide lockClose={busy}>
+    <Modal title="Recover overdue study tasks" close={close} wide lockClose={busy}>
       <div className="stack">
         <p className="text-sm muted m-0">
           Review how your overdue untimed tasks will move before confirming. Nothing is deleted.
+          {action === "reschedule" && " Study tasks that exceed the daily target or fall on an inactive day will stay overdue."}
         </p>
         {action === "distribute" && !hasLoadedPrefs && (
           <div className="card row wrap justify-between !gap-2" role="alert">
@@ -847,7 +849,7 @@ function RecoverOverdueModal({
                   skipped: Array<{ id: string; reason: string }>;
                   failed: Array<{ id: string; reason: string }>;
                   unscheduled: Array<{ id: string; reason: string }>;
-                }>("planner/recover-batch", payload, "POST", false);
+                }>("planner/recover-batch", payload, "POST");
 
                 if (!res) {
                   setLastSummary("Could not recover tasks right now. Your selection is kept so you can retry.");
@@ -883,10 +885,11 @@ function RecoverOverdueModal({
               if (failedCount) parts.push(`${failedCount} failed`);
               if (unscheduledCount) parts.push(`${unscheduledCount} unscheduled`);
               const summary = parts.join(" · ");
+              const reason = res.unscheduled[0]?.reason || res.changed[0]?.reason;
               setLastSummary(
                 failedCount
                   ? `${summary}. Failed tasks remain selected so you can retry.`
-                  : `${summary}. Unchanged tasks were left untouched.`,
+                  : `${summary}. ${reason || "Unchanged tasks were left untouched."}`,
               );
               setSelected([
                 ...res.failed.map((f) => f.id),
@@ -921,7 +924,19 @@ export default function Planner() {
     const timer = window.setInterval(()=>tick(Date.now()),30000);
     return ()=>window.clearInterval(timer);
   },[]);
-  const [tab, view] = useState<PlannerTab>("Today"),
+  const [params, setParams] = useSearchParams();
+  const overdueOnly = params.get("filter") === "overdue";
+  const [selectedTab, selectTab] = useState<PlannerTab>("Today");
+  const tab = overdueOnly ? "Backlog" : selectedTab;
+  function view(next: PlannerTab) {
+    selectTab(next);
+    if (overdueOnly) {
+      const updated = new URLSearchParams(params);
+      updated.delete("filter");
+      setParams(updated, { replace: true });
+    }
+  }
+  const
     [edit, set] = useState<Task | null>(),
     [newTaskDate, setNewTaskDate] = useState<string | null>(null),
     [generate, plan] = useState(false),
@@ -1292,7 +1307,23 @@ export default function Planner() {
         </>
       )}
 
-      {data ? <Tasks items={items} edit={set} /> : <ListPageSkeleton kind="planner" section error={error} />}
+      {overdueOnly && data ? (
+        <>
+          <div className="row wrap">
+            <h2 className="grow">Overdue tasks</h2>
+            <Button variant="ghost" onClick={() => view("Backlog")}>Show full backlog</Button>
+          </div>
+          {!overdueTotal && <p role="status">No overdue tasks.</p>}
+          {overdueCount > 0 && <>
+            <h3>Eligible for auto-recovery</h3>
+            <Tasks items={overdueSummary.untimed} edit={set} />
+          </>}
+          {overdueManualCount > 0 && <>
+            <h3>Manual rescheduling required</h3>
+            <Tasks items={overdueSummary.manual} edit={set} />
+          </>}
+        </>
+      ) : data ? <Tasks items={items} edit={set} /> : <ListPageSkeleton kind="planner" section error={error} />}
       {generate && <Generate close={() => plan(false)} />}
       {routineModal && <Routines close={() => setRoutineModal(false)} />}
       {recoverOpen && data && (

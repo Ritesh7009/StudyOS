@@ -133,7 +133,7 @@ export function TodayTimeline({
       </div>
 
       {overdueCount > 0 && (
-        <Link className="db-overdue-note" to="/planner">
+        <Link className="db-overdue-note" to="/planner?filter=overdue">
           <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span className="grow">{overdueText}</span>
           <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />

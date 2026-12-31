@@ -259,6 +259,7 @@ test("cancel then reauthenticate and delete disposable account", async ({
       "currio:note-draft:" + id + ":example",
       "private draft",
     );
+    localStorage.setItem("currio:note-draft:other:keep", "untouched");
     localStorage.setItem("studyos:lastLesson:" + id, "last lesson");
     sessionStorage.setItem("studyos:courses-filters:" + id, "filters");
   }, uid);
@@ -284,6 +285,7 @@ test("cancel then reauthenticate and delete disposable account", async ({
   ).toEqual([]);
   await page.goto("/courses");
   await expect(page).toHaveURL(/\/login/);
+  expect(await page.evaluate(() => localStorage.getItem("currio:note-draft:other:keep"))).toBe("untouched");
   await expect(users.getUser(uid)).rejects.toMatchObject({
     code: "auth/user-not-found",
   });
@@ -356,7 +358,7 @@ test("501 cards, multi-page review, search, deck counts and CSV", async ({
       ownerId: uid,
       deckId: i === 500 ? "b" : "a",
       kind: "qa",
-      front: i === 500 ? "=Late card" : "Card " + i,
+      front: i === 500 ? "=Late card" : i === 499 ? "  +1+2" : "Card " + i,
       back: "Answer",
       due_date: i === 500 ? "2020-01-01" : "2099-01-01",
       ease_factor: 2.5,
@@ -380,6 +382,7 @@ test("501 cards, multi-page review, search, deck counts and CSV", async ({
   );
   expect(csv.split("\r\n")).toHaveLength(502);
   expect(csv).toContain("'=Late card");
+  expect(csv).toContain("'  +1+2");
   await page.getByRole("tab", { name: "All Cards", exact: true }).click();
   await button(page, "Show more (50 of 501)").click();
   await expect(page.getByText("Card 94", { exact: true })).toBeVisible();
@@ -1018,6 +1021,14 @@ test("Send feedback sends directly via API, sanitizes route, keeps consent unche
   await expect(form.getByRole("alert")).toContainText("Temporary provider failure");
   await expect(titleInput).toHaveValue("Timer alignment check");
 
+  await expect(descInput).toHaveValue("Check spacing at 320px width carefully.");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await form.getByRole("button", { name: "Copy feedback" }).first().click();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toContain("Timer alignment check");
+  expect(copied).not.toContain("token=secret");
+  expect(attempt).toBe(1);
+
   // Retry of unchanged content keeps the exact same submissionId and submittedAt
   await form.getByRole("button", { name: "Send feedback", exact: true }).click();
   await expect.poll(() => capturedBodies.length).toBe(2);
@@ -1405,4 +1416,95 @@ test("revision displays a card missing its legacy ease value without changing th
   await button(page,"Show answer").click();
   await expect(page.getByText("A function calling itself").first()).toBeVisible();
   expect((await card.get()).get("ease_factor")).toBeUndefined();
+});
+
+for (const independent of [false, true]) {
+  test("overdue deep link and competing " + (independent ? "devices" : "tabs"), async ({page, browser}) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const {uid, email, password} = await login(page);
+    const root = store.doc("users/" + uid);
+    await root.update({ daily: 30, days: [0,1,2,3,4,5,6], timezone: "Asia/Kolkata" });
+    const tasks = root.collection("tasks");
+    await Promise.all(["Alpha", "Beta", "Fixed"].map(title => tasks.doc(title).set({
+      title, ownerId: uid, date: "2020-01-01", minutes: 30, kind: "Study", done: false,
+      createdAt: new Date(), updatedAt: new Date(),
+      ...(title === "Fixed" ? { startMinute: 540, timeZone: "Asia/Kolkata" } : {}),
+    })));
+    const peer = independent ? await browser.newPage({ serviceWorkers: "block" }) : await page.context().newPage();
+    try {
+      await peer.route("**/*", route => new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort());
+      await peer.emulateMedia({ reducedMotion: "reduce" });
+      const origin = new URL(page.url()).origin;
+      if (independent) {
+        await peer.goto(origin + "/login");
+        await peer.locator("input[type=email]").fill(email);
+        await peer.locator("input[type=password]").fill(password);
+        await peer.locator("button[type=submit]").click();
+        await expect(peer.locator(".db-overdue-note")).toBeVisible();
+      }
+      await page.reload();
+      await page.locator(".db-overdue-note").click();
+      await expect(page).toHaveURL(/planner\?filter=overdue/);
+      await expect(page.getByText("Manual rescheduling required")).toBeVisible();
+      await expect(page.locator(".task-list").getByText("Fixed", {exact:true})).toBeVisible();
+      await peer.goto(origin + "/planner?filter=overdue");
+      const both = [page, peer];
+      await Promise.all(both.map(async (p, i) => {
+        await button(p, "Recover 2 untimed").click();
+        await dialog(p).getByRole("checkbox", { name: i ? /Alpha/ : /Beta/ }).uncheck();
+        await dialog(p).locator('input[type=date]').fill("2099-01-01");
+        await expect(dialog(p).getByText(/→ 2099-01-01/)).toBeVisible();
+      }));
+      await Promise.all(both.map(p => save(p, "Apply to 1 task")));
+      await expect.poll(async () => (await tasks.where("date","==","2099-01-01").get()).size).toBe(1);
+      await expect.poll(async () => (await Promise.all(both.map(p => dialog(p).getByText(/1 unscheduled/).count()))).reduce((a,b)=>a+b)).toBe(1);
+      expect((await tasks.where("date","==","2020-01-01").get()).size).toBe(2);
+      expect((await tasks.doc("Fixed").get()).get("date")).toBe("2020-01-01");
+      for (const p of both) {
+        if (await dialog(p).count()) await button(p, "Cancel").click();
+        await expect(button(p, "Recover 1 untimed")).toBeVisible();
+      }
+    } finally {
+      await peer.close();
+    }
+  });
+}
+
+test.describe("installed workspace", () => {
+  test.use({ serviceWorkers: "allow" });
+  test("offline note reconnects and logout isolates the next learner", async ({page, context}) => {
+    await page.emulateMedia({reducedMotion:"reduce"});
+    const { uid } = await login(page);
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+    await page.goto("/notes");
+    await button(page, "New note").click();
+    await page.getByLabel("Note title").fill("Private revision");
+    await page.getByLabel("Note content").fill("Original");
+    await save(page, "Save note");
+    await button(page, "Actions for note Private revision").click();
+    await page.getByText("Save for offline use", {exact:true}).click();
+    const notes = store.collection("users/" + uid + "/notes");
+    await context.setOffline(true);
+    await expect(page.getByText("Offline notes", {exact:true})).toBeVisible();
+    await page.reload();
+    await page.getByLabel("Private revision").fill("Edited offline");
+    await context.setOffline(false);
+    await expect.poll(async () => (await notes.get()).docs[0].get("body")).toBe("Edited offline");
+    const cached = await page.evaluate(async () => {
+      const reg = await navigator.serviceWorker.ready;
+      await reg.update();
+      const requests = await Promise.all((await caches.keys()).map(async k => (await caches.open(k)).keys()));
+      return requests.flat().map(r => new URL(r.url).pathname);
+    });
+    expect(cached).toContain("/index.html");
+    expect(cached.some(path => path.startsWith("/api/"))).toBe(false);
+    await button(page, "Profile menu").click();
+    await button(page, "Sign out").click();
+    await expect(page.getByRole("link", {name:"Sign in",exact:true})).toBeVisible();
+    await login(page);
+    await page.goto("/notes");
+    await expect(page.getByRole("button", {name:"New note"}).first()).toBeVisible();
+    await expect(page.getByText("Private revision")).toHaveCount(0);
+    expect(await page.evaluate(id => Object.keys(localStorage).some(k => k.includes(id)), uid)).toBe(false);
+  });
 });

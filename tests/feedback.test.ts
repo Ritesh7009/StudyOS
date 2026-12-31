@@ -22,7 +22,7 @@ const ENABLED_CONFIG: FeedbackConfig = {
   apiKey: "re_test_fake_key_123456",
   toEmail: "dev@example.test",
   fromEmail: "Currio Beta <feedback@currio.example.test>",
-  appVersion: "2.2.0",
+  appVersion: "3.1.3",
 };
 
 const DISABLED_CONFIG: FeedbackConfig = {
@@ -229,7 +229,7 @@ test("feedback submit escapes HTML, sanitizes route, hashes idempotency key, and
           deviceCategory: "Desktop",
           browserFamily: "Chrome",
           osFamily: "Linux",
-          appVersion: "2.2.0",
+          appVersion: "3.1.3",
           route: "/planner?token=hide",
         },
         submissionId: "sub_test_87654321",
@@ -336,7 +336,7 @@ test("feedback retries produce byte-for-byte identical Resend payloads across ti
       deviceCategory: "Desktop",
       browserFamily: "Chrome",
       osFamily: "Linux",
-      appVersion: "2.2.0",
+      appVersion: "3.1.3",
       route: "/planner?secret=1",
       submittedAt,
     },
@@ -427,6 +427,18 @@ test("feedback differentiates Resend 409, 401/403, 422, 429, 5xx, empty 200, and
       {
         name: "403 restricted sender",
         response: new Response(JSON.stringify({ name: "restricted_api_key" }), { status: 403 }),
+        expectedStatus: 502,
+        expectedCode: "PROVIDER_AUTH_ERROR",
+      },
+      {
+        name: "403 unverified sending domain",
+        response: Response.json({ name: "validation_error", message: "Sender domain is not verified" }, {status: 403}),
+        expectedStatus: 502,
+        expectedCode: "PROVIDER_AUTH_ERROR",
+      },
+      {
+        name: "403 testing domain recipient restriction",
+        response: Response.json({ name: "validation_error", message: "Testing only allows the account address" }, {status: 403}),
         expectedStatus: 502,
         expectedCode: "PROVIDER_AUTH_ERROR",
       },
@@ -594,11 +606,6 @@ test("runOverdueRecoveryBatch never falls back to zero usage on failed lookup an
           return s;
         },
         studyToday: () => "2026-12-30",
-        loadDateUsage: async (d: string) => {
-          const val = opts.dateUsage?.[d];
-          if (val instanceof Error) throw val;
-          return val ?? 0;
-        },
         runTx: async (
           fn: Parameters<Parameters<typeof runOverdueRecoveryBatch>[2]["runTx"]>[0],
         ) => {
@@ -609,6 +616,13 @@ test("runOverdueRecoveryBatch never falls back to zero usage on failed lookup an
             attempts++;
             pendingWrite = null;
             const out = await fn({
+              loadDateUsage: async (d: string) => {
+                const val = opts.dateUsage?.[d];
+                if (val instanceof Error) throw val;
+                // Like a server query, only include writes committed before this attempt.
+                return (val ?? 0) + writes.filter(w => w.date === d)
+                  .reduce((sum, w) => sum + Number(opts.tasks[w.id].minutes), 0);
+              },
               getPrefs: async () => prefs,
               getTask: async (id) => {
                 currentId = id;
@@ -670,7 +684,7 @@ test("runOverdueRecoveryBatch never falls back to zero usage on failed lookup an
   assert.equal(rFull.unscheduled.length, 1);
   assert.equal(fullDay.writes.length, 0);
 
-  // 3. Transaction callback retried 3 times MUST NOT double-count reservedByDate
+  // 3. Transaction callback retried 3 times MUST NOT double-count committed work
   //    Daily cap 60, two 30 min tasks -> both fit even after t1 retries 3 times!
   const retrySafe = makeDeps({
     prefs: { daily: 60, days: [0, 1, 2, 3, 4, 5, 6], timezone: "UTC" },
@@ -888,4 +902,66 @@ test("classifyOverdueTasks and same-day timed checkPrerequisiteOrder", () => {
     { B: ["EXTERNAL_A"] },
   );
   assert.deepEqual(missing, [{ courseId: "B", missingPrereqId: "EXTERNAL_A" }]);
+});
+
+test("recovery rechecks target usage on retry and the study date before commit", async () => {
+  const { runOverdueRecoveryBatch } = await import("../src/lib/recovery");
+  for (const rollover of [true, false]) {
+    let reads = 0;
+    const result = await runOverdueRecoveryBatch([{ id: "a", date: "2027-01-01" }], "distribute", {
+      userId: "u", parseDate: d => d,
+      studyToday: zone => {
+        assert.equal(zone, "Asia/Kolkata");
+        return rollover && reads ? "2027-01-02" : "2027-01-01";
+      },
+      runTx: async fn => {
+        const tx = {
+          loadDateUsage: async () => reads++ ? 60 : 0,
+          getPrefs: async () => ({ daily: 60, days: [5], timezone: "Asia/Kolkata" }),
+          getTask: async () => ({ date: "2026-12-29", minutes: 30 }),
+          updateTaskDate: () => assert.ok(!rollover && reads === 1),
+        };
+        const first = await fn(tx);
+        if (rollover) return first;
+        assert.equal(first.status, "recovered");
+        return fn(tx);
+      },
+    });
+    assert.equal(result.recovered.length, 0);
+    assert.equal((rollover ? result.changed : result.unscheduled).length, 1);
+  }
+});
+
+test("simultaneous feedback retries reuse the provider key and recover from in-progress responses", async () => {
+  const keys = new Set<string>();
+  const bodies = new Set<string>();
+  let calls = 0;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const handlers = createFeedbackHandlers({
+    getConfig: () => ENABLED_CONFIG,
+    fetchImpl: async (_url, init) => {
+      keys.add(new Headers(init?.headers).get("Idempotency-Key")!);
+      bodies.add(String(init?.body));
+      const n = ++calls;
+      if (n === 1) await gate;
+      if (n === 2) {
+        release();
+        return Response.json({name:"concurrent_idempotent_requests"}, { status: 409 });
+      }
+      return Response.json({id:"same-email"});
+    },
+  });
+  const send = async () => {
+    const result = makeRes();
+    await handlers.submitHandler(makeReq(), result.res, noopNext);
+    return result;
+  };
+  const [a,b] = await Promise.all([send(), send()]);
+  assert.deepEqual([a.getStatus(), b.getStatus()], [200,409]);
+  const retry = await send();
+  assert.equal(retry.getStatus(), 200);
+  assert.equal(retry.getBody().ref, a.getBody().ref);
+  assert.equal(keys.size, 1);
+  assert.equal(bodies.size, 1);
 });

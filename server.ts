@@ -1,3 +1,5 @@
+import { compressedAssets } from "./server/staticAssets.ts";
+import pkg from "./package.json" with { type: "json" };
 import { accountRoutes } from "./server/accounts.ts";
 import { feedbackRoutes, isFeedbackConfigured, readFeedbackConfig } from "./server/feedback.ts";
 import { getAuth } from "firebase-admin/auth";
@@ -256,12 +258,14 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: "256kb" }));
 
 app.get("/health/live", (_req, res) => res.json({ ok: true }));
-app.get("/health/ready", (_req, res) =>
-  res.json({
+app.get("/health/ready", async (_req, res) =>
+  res.set("Cache-Control", "no-store").json({
     ok: true,
     mode: "firebase-client-sdk",
+    version: pkg.version,
+    build: /^[a-f0-9]{7,40}$/i.test(process.env.BUILD_SHA ?? "") ? process.env.BUILD_SHA : undefined,
     firebase_project_configured: Boolean(FIREBASE_PROJECT_ID),
-    deletion_enabled: process.env.ACCOUNT_ERASURE === "erase-all",
+    deletion_enabled: await erasureReady(),
     youtube_configured: Boolean(YOUTUBE_API_KEY),
     feedback_enabled: isFeedbackConfigured(readFeedbackConfig()),
   }),
@@ -276,12 +280,17 @@ api.use((req, res, next) => {
     res.sendStatus(204);
     return;
   }
-  if (!["GET", "HEAD"].includes(req.method) && req.headers["x-studyos"] !== "1") {
+  const origin = req.get("origin");
+  if (!["GET", "HEAD"].includes(req.method) && (
+    req.headers["x-studyos"] !== "1" ||
+    (origin && origin !== req.protocol + "://" + req.get("host")) ||
+    req.get("sec-fetch-site") === "cross-site"
+  )) {
     return next(new HttpError(403, "Request origin rejected."));
   }
   next();
 });
-accountRoutes(api, FIREBASE_PROJECT_ID, databaseId);
+const erasureReady = accountRoutes(api, FIREBASE_PROJECT_ID, databaseId);
 api.use(requireFirebaseAuth);
 feedbackRoutes(api);
 
@@ -643,8 +652,17 @@ app.use((err: unknown, req: Request, res: Response, next: NextFunction): void =>
       res.status(err.status).json({ detail: err.message });
       return;
     }
-    const message = err instanceof Error ? err.message : "Server error.";
-    console.error("[Currio Proxy Error]", message);
+    if (err && typeof err === "object" && "type" in err) {
+      if (err.type === "entity.too.large") {
+        res.status(413).json({ detail: "Request is too large." });
+        return;
+      }
+      if (err.type === "entity.parse.failed") {
+        res.status(400).json({ detail: "Invalid JSON request." });
+        return;
+      }
+    }
+    console.error("[Currio Proxy Error] Unexpected request failure.");
     res.status(500).json({ detail: "Unexpected server error." });
     return;
   }
@@ -656,6 +674,7 @@ async function start() {
   const useProdStatic = process.env.NODE_ENV === "production" && fs.existsSync(distDir);
   if (process.env.NODE_ENV === "production" && !useProdStatic) throw new Error("Build dist first");
   if (useProdStatic) {
+    app.use(compressedAssets(distDir));
     app.use(express.static(distDir, {
       setHeaders(res, file) {
         const relative = path.relative(distDir, file).split(path.sep).join("/");
