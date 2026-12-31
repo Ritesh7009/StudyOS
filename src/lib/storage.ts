@@ -70,7 +70,7 @@ function listStorageKeys(storage: StorageLike | undefined): string[] {
   return keys;
 }
 
-function keyBelongsToUser(key: string, uid: string, storage: StorageLike): boolean {
+function keyBelongsToUser(key: string, uid: string, storage: Pick<StorageLike, "getItem">): boolean {
   if (key === `currio:focus:${uid}` || key === `currio:new-user-onboarding:${uid}`) return true;
   if (key === `currio:timer:${uid}`) return true;
   if (key === `currio:quick-study:${uid}`) return true;
@@ -94,8 +94,8 @@ function keyBelongsToUser(key: string, uid: string, storage: StorageLike): boole
 
 /**
  * Clears learner-scoped browser storage entries.
- * - When `uid` is omitted (sign-out / workspace switch), removes all known learner keys.
- * - When `uid` is provided (account deletion), removes only entries belonging to that user.
+ * - Omitting `uid` removes all known learner keys. Account transitions always supply it.
+ * - Supplying `uid` removes only entries belonging to that user.
  */
 export function clearUserBrowserStorage(
   uid?: string,
@@ -156,7 +156,7 @@ export function hasOfflineNote(
   try {
     return Boolean(
       storage.getItem(offlineNoteKey(uid, noteId)) ||
-        storage.getItem(legacyOfflineNoteKey(noteId)),
+        keyBelongsToUser(legacyOfflineNoteKey(noteId), uid, storage),
     );
   } catch {
     return false;
@@ -165,13 +165,13 @@ export function hasOfflineNote(
 
 export function writeOfflineNote(
   entry: OfflineCachedNote,
-  storage: Pick<Storage, "setItem" | "removeItem"> | undefined = typeof localStorage !== "undefined"
+  storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | undefined = typeof localStorage !== "undefined"
     ? localStorage
     : undefined,
 ): boolean {
   const key = offlineNoteKey(entry.uid, entry.note.id);
   const ok = safeSetStorageItem(key, JSON.stringify(entry), storage);
-  if (ok) {
+  if (ok && storage && keyBelongsToUser(legacyOfflineNoteKey(entry.note.id), entry.uid, storage)) {
     // Clean up legacy unscoped duplicate once safely written under the scoped key.
     safeRemoveStorageItem(legacyOfflineNoteKey(entry.note.id), storage);
   }
@@ -181,12 +181,13 @@ export function writeOfflineNote(
 export function removeOfflineNote(
   uid: string,
   noteId: string,
-  storage: Pick<Storage, "removeItem"> | undefined = typeof localStorage !== "undefined"
+  storage: Pick<Storage, "getItem" | "removeItem"> | undefined = typeof localStorage !== "undefined"
     ? localStorage
     : undefined,
 ): void {
   safeRemoveStorageItem(offlineNoteKey(uid, noteId), storage);
-  safeRemoveStorageItem(legacyOfflineNoteKey(noteId), storage);
+  const legacy = legacyOfflineNoteKey(noteId);
+  if (storage && keyBelongsToUser(legacy, uid, storage)) safeRemoveStorageItem(legacy, storage);
 }
 
 export function collectDeviceDrafts(

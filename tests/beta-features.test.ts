@@ -346,6 +346,12 @@ test("scoped offline note cache supports legacy reads, migrates cleanly, and han
   assert.equal(hasOfflineNote("u1", "n1", storage), false);
 
   // Quota errors fail safely without throwing.
+  assert.equal(hasOfflineNote("u1", "n2", storage), false);
+  const peer = storage.getItem("note:n2");
+  assert.ok(peer);
+  writeOfflineNote({ uid: "u1", note: { ...sampleNote, id: "n2" } }, storage);
+  removeOfflineNote("u1", "n2", storage);
+  assert.equal(storage.getItem("note:n2"), peer);
   const fullStorage = memoryStorage({}, true);
   assert.equal(writeOfflineNote({ uid: "u1", note: sampleNote }, fullStorage), false);
 });

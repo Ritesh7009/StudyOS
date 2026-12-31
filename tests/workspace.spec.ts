@@ -1464,3 +1464,42 @@ for (const independent of [false, true]) {
     }
   });
 }
+
+test.describe("installed workspace", () => {
+  test.use({ serviceWorkers: "allow" });
+  test("offline note reconnects and logout isolates the next learner", async ({page, context}) => {
+    await page.emulateMedia({reducedMotion:"reduce"});
+    const { uid } = await login(page);
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+    await page.goto("/notes");
+    await button(page, "New note").click();
+    await page.getByLabel("Note title").fill("Private revision");
+    await page.getByLabel("Note content").fill("Original");
+    await save(page, "Save note");
+    await button(page, "Actions for note Private revision").click();
+    await page.getByText("Save for offline use", {exact:true}).click();
+    const notes = store.collection("users/" + uid + "/notes");
+    await context.setOffline(true);
+    await expect(page.getByText("Offline notes", {exact:true})).toBeVisible();
+    await page.reload();
+    await page.getByLabel("Private revision").fill("Edited offline");
+    await context.setOffline(false);
+    await expect.poll(async () => (await notes.get()).docs[0].get("body")).toBe("Edited offline");
+    const cached = await page.evaluate(async () => {
+      const reg = await navigator.serviceWorker.ready;
+      await reg.update();
+      const requests = await Promise.all((await caches.keys()).map(async k => (await caches.open(k)).keys()));
+      return requests.flat().map(r => new URL(r.url).pathname);
+    });
+    expect(cached).toContain("/index.html");
+    expect(cached.some(path => path.startsWith("/api/"))).toBe(false);
+    await button(page, "Profile menu").click();
+    await button(page, "Sign out").click();
+    await expect(page.getByRole("link", {name:"Sign in",exact:true})).toBeVisible();
+    await login(page);
+    await page.goto("/notes");
+    await expect(page.getByRole("button", {name:"New note"}).first()).toBeVisible();
+    await expect(page.getByText("Private revision")).toHaveCount(0);
+    expect(await page.evaluate(id => Object.keys(localStorage).some(k => k.includes(id)), uid)).toBe(false);
+  });
+});

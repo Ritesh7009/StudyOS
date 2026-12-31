@@ -559,3 +559,33 @@ test("simultaneous recovery shares the profile revision and reads owner workload
   assert.equal((await recover(other)).changed.length, 1);
   assert.equal((await tasks.doc(other).get()).get("date"), "2020-01-01");
 });
+
+test("Auth emulator verifies email, resets password and rejects reused recovery codes", async () => {
+  const { applyActionCode, confirmPasswordReset, reload, sendEmailVerification,
+    sendPasswordResetEmail, verifyPasswordResetCode } = await import("firebase/auth");
+  const person = await account(false);
+  const { user } = await signInWithEmailAndPassword(auth, person.email, person.password);
+  async function code(type: string) {
+    const response = await fetch("http://127.0.0.1:9099/emulator/v1/projects/demo-currio/oobCodes");
+    const {oobCodes} = await response.json();
+    const action = oobCodes.find((entry: {email:string; requestType:string}) =>
+      entry.email === person.email && entry.requestType === type);
+    assert.ok(action, "Missing emulator action: " + type);
+    return action.oobCode;
+  }
+  assert.equal(user.emailVerified, false);
+  await sendEmailVerification(user);
+  await applyActionCode(auth, await code("VERIFY_EMAIL"));
+  await reload(user);
+  assert.equal(user.emailVerified, true);
+  await signOut(auth);
+  assert.equal(auth.currentUser, null);
+  await sendPasswordResetEmail(auth, person.email);
+  const reset = await code("PASSWORD_RESET");
+  assert.equal(await verifyPasswordResetCode(auth, reset), person.email);
+  const next = crypto.randomUUID();
+  await confirmPasswordReset(auth, reset, next);
+  await assert.rejects(verifyPasswordResetCode(auth, reset), {code:"auth/invalid-action-code"});
+  await assert.rejects(signInWithEmailAndPassword(auth, person.email, person.password));
+  assert.equal((await signInWithEmailAndPassword(auth, person.email, next)).user.uid, person.uid);
+});
