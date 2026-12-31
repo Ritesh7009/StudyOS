@@ -39,7 +39,7 @@ export type RecoveryTxContext = {
 };
 
 export type RecoveryTxOutcome =
-  | { status: "recovered"; reservedDate?: string | null; reservedMinutes?: number }
+  | { status: "recovered" }
   | { status: "changed"; reason: string }
   | { status: "skipped"; reason: string }
   | { status: "unscheduled"; reason: string }
@@ -54,19 +54,9 @@ export type RecoveryDeps = {
 };
 
 /**
- * Executes overdue untimed task recovery with strict capacity and retry safety:
- * - Failed target-date workload lookups never fall back to 0 usage; affected tasks fail retryably.
- * - External reservation state is NEVER mutated inside a retryable transaction callback; it is
- *   updated strictly after runTx resolves with status === "recovered".
- * - Current preferences (daily limit, active weekdays, timezone) and task snapshot invariants
- *   (existence, owner, done/cancelled, timing, date, minutes, allocations, updatedAt) are
- *   revalidated inside each transaction.
- *
- * Architectural limitation: client-side Firestore SDK cannot run arbitrary collection queries
- * inside runTransaction without a shared per-day capacity ledger written by every task mutation.
- * This prevents silent zero-usage overbooking, transaction-retry double-counting, and stale
- * writes, while simultaneous cross-device reservation across two different clients would require
- * a dedicated server-side capacity ledger in a future migration.
+ * Read the shared profile revision first, then query committed workload on every
+ * transaction attempt. Every planner mutation advances that revision atomically.
+ * A competing commit invalidates the read and forces a fresh capacity check.
  */
 export async function runOverdueRecoveryBatch(
   rawItems: Record<string, unknown>[],
@@ -82,10 +72,6 @@ export async function runOverdueRecoveryBatch(
   };
 
   const seen = new Set<string>();
-  const reservedByDate: Record<string, number> = {};
-  const dateUsageLoaded = new Map<string, number>();
-  const dateUsageErrors = new Map<string, string>();
-
   for (const raw of rawItems) {
     const id = String(raw?.id || "").trim();
     if (!id || seen.has(id)) {
@@ -120,32 +106,6 @@ export async function runOverdueRecoveryBatch(
         continue;
       }
     }
-
-    if (mode === "distribute" && targetDate) {
-      if (!dateUsageLoaded.has(targetDate) && !dateUsageErrors.has(targetDate)) {
-        try {
-          const used = await deps.loadDateUsage(targetDate);
-          if (!Number.isFinite(used) || used < 0) {
-            throw new Error("Invalid workload usage value.");
-          }
-          dateUsageLoaded.set(targetDate, used);
-        } catch {
-          dateUsageErrors.set(
-            targetDate,
-            `Could not verify existing workload for ${targetDate}. Task was left unchanged — please retry.`,
-          );
-        }
-      }
-      const loadErr = dateUsageErrors.get(targetDate);
-      if (loadErr) {
-        result.failed.push({ id, reason: loadErr });
-        continue;
-      }
-    }
-
-    // Snapshot immutable values before entering the retryable transaction callback.
-    const existingUsageSnapshot = targetDate ? dateUsageLoaded.get(targetDate) ?? null : null;
-    const reservedSnapshot = targetDate ? reservedByDate[targetDate] || 0 : 0;
 
     try {
       const outcome = await deps.runTx(async (tx) => {
@@ -209,8 +169,7 @@ export async function runOverdueRecoveryBatch(
           };
         }
 
-        let reservedMinutes = 0;
-        let reservedDate: string | null = null;
+
         if (mode === "distribute" && targetDate && countsTowardStudy(existing.kind || "")) {
           if (daily <= 0 || !validDays.length) {
             return {
@@ -225,7 +184,8 @@ export async function runOverdueRecoveryBatch(
               reason: `Target date ${targetDate} is no longer an active study weekday.`,
             };
           }
-          if (existingUsageSnapshot === null) {
+          const used = await deps.loadDateUsage(targetDate).catch(() => NaN);
+          if (!Number.isFinite(used) || used < 0) {
             return {
               status: "failed",
               reason: `Could not verify existing workload for ${targetDate}. Task was left unchanged — please retry.`,
@@ -238,30 +198,25 @@ export async function runOverdueRecoveryBatch(
               reason: `Task duration (${taskMinutes} min) exceeds your current daily limit (${daily} min).`,
             };
           }
-          if (existingUsageSnapshot + reservedSnapshot + taskMinutes > daily) {
+          if (used + taskMinutes > daily) {
             return {
               status: "unscheduled",
               reason: `Target date ${targetDate} no longer has capacity.`,
             };
           }
-          reservedDate = targetDate;
-          reservedMinutes = taskMinutes;
+
         }
 
+        if (deps.studyToday(prefs.timezone) !== currentToday) {
+          return { status: "changed", reason: "The study day changed. Preview recovery again." };
+        }
         tx.updateTaskDate(id, targetDate);
         return {
           status: "recovered",
-          reservedDate,
-          reservedMinutes,
         };
       });
 
       if (outcome.status === "recovered") {
-        // Mutate shared reservation state ONLY after the transaction commits.
-        if (outcome.reservedDate && outcome.reservedMinutes && outcome.reservedMinutes > 0) {
-          reservedByDate[outcome.reservedDate] =
-            (reservedByDate[outcome.reservedDate] || 0) + outcome.reservedMinutes;
-        }
         result.recovered.push(id);
       } else if (outcome.status === "changed") {
         result.changed.push({ id, reason: outcome.reason });

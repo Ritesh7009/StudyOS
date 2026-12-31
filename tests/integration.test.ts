@@ -530,3 +530,32 @@ test("moving a lesson across modules keeps its ID, bookmark and playback progres
   assert.equal(after.modules[1].lessons[0].progress.seconds,37);
   assert.equal((await api("bookmarks"))[0].lesson_id,lesson.id);
 });
+
+test("simultaneous recovery shares the profile revision and reads owner workload", async () => {
+  const root = await login();
+  await root.update({ daily: 60, days: [0,1,2,3,4,5,6], timezone: "Asia/Kolkata" });
+  const date = "2099-01-01";
+  const tasks = root.collection("tasks");
+  // Legacy tasks with no optional timing fields, plus completed revision capacity.
+  for (const id of ["first", "second", "revision"]) {
+    await tasks.doc(id).set({
+      ownerId: root.id, title: id, date: id === "revision" ? date : "2020-01-01",
+      kind: id === "revision" ? "Revision" : "Study", minutes: 30,
+      done: id === "revision", createdAt: new Date(), updatedAt: new Date(),
+    });
+  }
+  const recover = (id: string) => create("planner/recover-batch", {
+    action: "distribute", items: [{ id, date, expected_date: "2020-01-01", expected_minutes: 30 }],
+  });
+  const results = await Promise.all(["first", "second"].map(recover));
+  assert.deepEqual(results.flatMap(r => r.failed), []);
+  const moved = results.flatMap(r => r.recovered);
+  assert.equal(moved.length, 1);
+  assert.equal(results.flatMap(r => r.unscheduled).length, 1);
+  assert.equal((await tasks.where("date", "==", date).get()).size, 2);
+  assert.equal((await recover(moved[0])).changed.length, 1);
+  const other = moved[0] === "first" ? "second" : "first";
+  await tasks.doc(other).update({ minutes: 31 });
+  assert.equal((await recover(other)).changed.length, 1);
+  assert.equal((await tasks.doc(other).get()).get("date"), "2020-01-01");
+});
