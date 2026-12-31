@@ -1,4 +1,5 @@
 import { observeTheme } from "./lib/theme";
+import { mountCrowdCanvas } from "./lib/crowdCanvas";
 import { useConnectivity, Offline } from "./app/Offline";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from "react-router-dom";
@@ -39,6 +40,10 @@ if (navigator.onLine) void refresh();
 else window.addEventListener("online", () => location.reload(), { once: true });
 
 const initialCurtain = document.querySelector<HTMLElement>(".app-boot-curtain");
+const initialCrowdCanvas = initialCurtain?.querySelector<HTMLCanvasElement>(".startup-crowd-canvas");
+let initialCrowdDispose = initialCrowdCanvas
+  ? mountCrowdCanvas(initialCrowdCanvas, initialCurtain)
+  : null;
 
 function BootScreen() {
   return (
@@ -64,6 +69,7 @@ function Startup() {
   const userId = user?.id ?? null;
   const [renderedFor, setRenderedFor] = useState<string | null>();
   const activeCurtain = useRef(initialCurtain);
+  const crowdDispose = useRef<(() => void) | null>(initialCrowdDispose);
   const previousUser = useRef<string | null>(null);
   const reduceMotion = useReducedMotion();
   const { pathname } = useLocation();
@@ -76,18 +82,32 @@ function Startup() {
     }
   }, [ready, userId]);
 
-  useLayoutEffect(() => () => activeCurtain.current?.remove(), []);
+  useLayoutEffect(
+    () => () => {
+      crowdDispose.current?.();
+      crowdDispose.current = null;
+      initialCrowdDispose = null;
+      activeCurtain.current?.remove();
+    },
+    [],
+  );
 
   useLayoutEffect(() => {
     if (!ready) return;
     // A restored session already has the HTML curtain. Replay only on sign-in.
     if (initialCurtain && userId && userId !== previousUser.current &&
         renderedFor !== undefined && !reduceMotion && online) {
+      crowdDispose.current?.();
+      crowdDispose.current = null;
       activeCurtain.current?.remove();
       const next = initialCurtain.cloneNode(true) as HTMLElement;
       next.classList.remove("is-leaving");
       document.body.append(next);
       activeCurtain.current = next;
+      const nextCanvas = next.querySelector<HTMLCanvasElement>(".startup-crowd-canvas");
+      if (nextCanvas) {
+        crowdDispose.current = mountCrowdCanvas(nextCanvas, next);
+      }
     }
     previousUser.current = userId;
     activeCurtain.current?.classList.toggle("over-workspace", !landing);
@@ -98,6 +118,8 @@ function Startup() {
     const curtain = activeCurtain.current;
     if (!curtain?.isConnected) return;
     if (!online || (renderedFor === userId && reduceMotion)) {
+      crowdDispose.current?.();
+      crowdDispose.current = null;
       curtain.remove();
       return;
     }
@@ -115,7 +137,11 @@ function Startup() {
       } catch {
         // Changing motion preferences can cancel an in-flight CSS animation.
       } finally {
-        if (!cancelled) element.remove();
+        if (!cancelled) {
+          crowdDispose.current?.();
+          crowdDispose.current = null;
+          element.remove();
+        }
       }
     }
     void finishStartup(curtain);
